@@ -406,9 +406,20 @@ func (s *Store) ListQualityAgentTranscriptMessages(ctx context.Context, find *Fi
 		args = append(args, int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL))
 		args = append(args, int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT))
 		args = append(args, int16(storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER))
-		where += ` AND ((role = $` + strconv.Itoa(len(args)-4) + ` AND origin IN ($` +
-			strconv.Itoa(len(args)-3) + `, $` + strconv.Itoa(len(args)-2) + `)) OR (role = $` +
-			strconv.Itoa(len(args)-1) + ` AND audience = $` + strconv.Itoa(len(args)) + `))`
+		ownerAudience := len(args)
+		assistantRole := len(args) - 1
+		channelOrigin := len(args) - 2
+		askOrigin := len(args) - 3
+		userRole := len(args) - 4
+		args = append(args, int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ENGINE))
+		engineRole := len(args)
+		args = append(args, int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE))
+		noticeOrigin := len(args)
+		where += ` AND ((role = $` + strconv.Itoa(userRole) + ` AND origin IN ($` +
+			strconv.Itoa(askOrigin) + `, $` + strconv.Itoa(channelOrigin) + `)) OR (role = $` +
+			strconv.Itoa(assistantRole) + ` AND audience = $` + strconv.Itoa(ownerAudience) +
+			`) OR (role = $` + strconv.Itoa(engineRole) + ` AND origin = $` + strconv.Itoa(noticeOrigin) +
+			` AND audience = $` + strconv.Itoa(ownerAudience) + `))`
 	}
 	limit := find.Limit
 	if limit <= 0 {

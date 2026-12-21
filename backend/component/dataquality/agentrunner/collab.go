@@ -214,7 +214,8 @@ func (b *collabBatch) render(wake int32) string {
 	_, _ = builder.WriteString("- A subscribed thread with unread replies must be read with read_thread_messages(room=..., thread_root=...) and acknowledged with ack_thread(room=..., thread_root=..., processed_version=<latest_version>) before its room can be acknowledged; ack_room is refused while any subscribed thread in the room is unread.\n")
 	_, _ = builder.WriteString("- reply_room checks base_version. When newer messages arrived, it posts nothing and returns conflict=true, current_version and new_messages: read them and retry with the new room_version if a reply is still needed.\n")
 	_, _ = builder.WriteString("- Never acknowledge a room or thread you did not read. Leave unfinished work unacknowledged; the next wake picks it up.\n")
-	_, _ = builder.WriteString("- This is the read-only group lane: you can read the agent's quality data, but you cannot change checks, contracts, proposals, approvals, memory, subagents or the owner's direct messages.\n")
+	_, _ = builder.WriteString("- Each room line states its policy. In a read_only room you can only read, answer or stay silent. In a collaborate room a linked workspace member may ask for draft_checks, propose_revision or a publish request (run_check, repair_check, control_check, adopt_pending_drafts); pass room and request_message_id. A publish request never executes: it freezes a plan for the agent owner's approval, and the group is told it is waiting. Do not claim anything was executed or approved.\n")
+	_, _ = builder.WriteString("- You cannot read the owner's direct messages, memory, subagents or other agents, and you cannot write checks directly, escalate, flag or withdraw drafts, or send owner messages.\n")
 
 	if len(b.Rooms) > 0 {
 		_, _ = builder.WriteString("\nRooms with unread work (newest first):\n")

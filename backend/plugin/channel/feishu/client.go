@@ -249,6 +249,19 @@ func (c *Client) ReplyCard(ctx context.Context, messageID, cardJSON, uuid string
 	return c.replyMessage(ctx, messageID, "interactive", cardJSON, uuid, inThread)
 }
 
+// UpdateCard replaces the content of an interactive card the bot already sent.
+// Feishu answers the PATCH without a message id; the target keeps its id.
+func (c *Client) UpdateCard(ctx context.Context, messageID, cardJSON string) error {
+	if strings.TrimSpace(messageID) == "" {
+		return &APIError{HTTPStatus: http.StatusBadRequest, Msg: "update card needs a message id"}
+	}
+	request := struct {
+		Content string `json:"content"`
+	}{Content: cardJSON}
+	path := "/open-apis/im/v1/messages/" + url.PathEscape(messageID)
+	return c.call(ctx, http.MethodPatch, path, nil, request, nil)
+}
+
 type createMessageRequest struct {
 	ReceiveID string `json:"receive_id"`
 	MsgType   string `json:"msg_type"`

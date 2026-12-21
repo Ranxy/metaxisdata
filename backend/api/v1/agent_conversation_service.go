@@ -14,6 +14,7 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
+	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -38,13 +39,20 @@ const (
 // view in this release.
 type QualityAgentImService struct {
 	v1connect.UnimplementedQualityAgentImServiceHandler
-	store *store.Store
-	iam   PermissionChecker
+	store   *store.Store
+	iam     PermissionChecker
+	metrics *metrics.Metrics
 }
 
 // NewQualityAgentImService creates the service.
 func NewQualityAgentImService(stores *store.Store, iamChecker PermissionChecker) *QualityAgentImService {
 	return &QualityAgentImService{store: stores, iam: iamChecker}
+}
+
+// SetMetrics wires the action approval and report share counters. Nil disables
+// instrumentation.
+func (s *QualityAgentImService) SetMetrics(m *metrics.Metrics) {
+	s.metrics = m
 }
 
 // ListQualityAgentConversations lists one agent's rooms (its owner direct message

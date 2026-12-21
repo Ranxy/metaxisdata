@@ -153,6 +153,12 @@ func (r *Runner) SetGroupBindingNotifier(notifier agentim.GroupBindingNotifier) 
 	r.reconciler.SetGroupBindingNotifier(notifier)
 }
 
+// SetCardActionHandler wires the parsed card callback handler. Nil leaves card
+// callbacks ignored; product approval remains the authority.
+func (r *Runner) SetCardActionHandler(handler agentim.CardActionHandler) {
+	r.bridge.SetCardActionHandler(handler)
+}
+
 // SetMetrics wires the channel event and outbound delivery counters. Nil
 // disables instrumentation.
 func (r *Runner) SetMetrics(m *metrics.Metrics) {
@@ -199,6 +205,7 @@ func (r *Runner) runOnce(ctx context.Context) {
 		return
 	}
 	r.reconcileConnections(ctx, channels)
+	r.observeConnectionMetrics()
 	r.processEvents(ctx, channels)
 	if err := r.outbox.Process(ctx); err != nil {
 		slog.Warn("failed to process the agent outbound queue", log.WithError(err))
@@ -402,6 +409,14 @@ func (r *Runner) stopAllConnections() {
 	}
 	r.mu.Unlock()
 	r.wg.Wait()
+	r.metrics.SetAgentChannelConnections(0)
+}
+
+func (r *Runner) observeConnectionMetrics() {
+	r.mu.Lock()
+	count := len(r.connections)
+	r.mu.Unlock()
+	r.metrics.SetAgentChannelConnections(count)
 }
 
 // acceptEvent persists one raw event inside the SDK callback and signals the

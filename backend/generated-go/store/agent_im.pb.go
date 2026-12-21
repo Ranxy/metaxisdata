@@ -664,6 +664,8 @@ const (
 	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED QualityAgentOutboundKind = 0
 	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_TEXT        QualityAgentOutboundKind = 1
 	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD        QualityAgentOutboundKind = 2
+	// Update the card identified by reply_to_external_id.
+	QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE QualityAgentOutboundKind = 3
 )
 
 // Enum value maps for QualityAgentOutboundKind.
@@ -672,11 +674,13 @@ var (
 		0: "QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED",
 		1: "QUALITY_AGENT_OUTBOUND_KIND_TEXT",
 		2: "QUALITY_AGENT_OUTBOUND_KIND_CARD",
+		3: "QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE",
 	}
 	QualityAgentOutboundKind_value = map[string]int32{
 		"QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED": 0,
 		"QUALITY_AGENT_OUTBOUND_KIND_TEXT":        1,
 		"QUALITY_AGENT_OUTBOUND_KIND_CARD":        2,
+		"QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE": 3,
 	}
 )
 
@@ -764,6 +768,138 @@ func (x QualityAgentOutboundState) Number() protoreflect.EnumNumber {
 // Deprecated: Use QualityAgentOutboundState.Descriptor instead.
 func (QualityAgentOutboundState) EnumDescriptor() ([]byte, []int) {
 	return file_store_agent_im_proto_rawDescGZIP(), []int{13}
+}
+
+// QualityAgentActionKind is the frozen-plan action a group member asked the
+// agent to perform. Every kind is a publish action: it changes a check, a
+// case, or the review queue and therefore needs the owner's approval.
+type QualityAgentActionKind int32
+
+const (
+	QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_UNSPECIFIED          QualityAgentActionKind = 0
+	QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_RUN_CHECK            QualityAgentActionKind = 1
+	QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK         QualityAgentActionKind = 2
+	QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK        QualityAgentActionKind = 3
+	QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS QualityAgentActionKind = 4
+)
+
+// Enum value maps for QualityAgentActionKind.
+var (
+	QualityAgentActionKind_name = map[int32]string{
+		0: "QUALITY_AGENT_ACTION_KIND_UNSPECIFIED",
+		1: "QUALITY_AGENT_ACTION_KIND_RUN_CHECK",
+		2: "QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK",
+		3: "QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK",
+		4: "QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS",
+	}
+	QualityAgentActionKind_value = map[string]int32{
+		"QUALITY_AGENT_ACTION_KIND_UNSPECIFIED":          0,
+		"QUALITY_AGENT_ACTION_KIND_RUN_CHECK":            1,
+		"QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK":         2,
+		"QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK":        3,
+		"QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS": 4,
+	}
+)
+
+func (x QualityAgentActionKind) Enum() *QualityAgentActionKind {
+	p := new(QualityAgentActionKind)
+	*p = x
+	return p
+}
+
+func (x QualityAgentActionKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentActionKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[14].Descriptor()
+}
+
+func (QualityAgentActionKind) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[14]
+}
+
+func (x QualityAgentActionKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentActionKind.Descriptor instead.
+func (QualityAgentActionKind) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{14}
+}
+
+// QualityAgentActionApprovalStatus is the action approval lifecycle. PENDING
+// can become APPROVED, DENIED, EXPIRED or CANCELLED; APPROVED becomes EXECUTING,
+// and EXECUTING ends EXECUTED, FAILED or STALE. EXECUTED/FAILED/STALE/DENIED/
+// EXPIRED/CANCELLED are terminal.
+type QualityAgentActionApprovalStatus int32
+
+const (
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED QualityAgentActionApprovalStatus = 0
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING     QualityAgentActionApprovalStatus = 1
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED    QualityAgentActionApprovalStatus = 2
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING   QualityAgentActionApprovalStatus = 3
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED    QualityAgentActionApprovalStatus = 4
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED      QualityAgentActionApprovalStatus = 5
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE       QualityAgentActionApprovalStatus = 6
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED      QualityAgentActionApprovalStatus = 7
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED     QualityAgentActionApprovalStatus = 8
+	QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED   QualityAgentActionApprovalStatus = 9
+)
+
+// Enum value maps for QualityAgentActionApprovalStatus.
+var (
+	QualityAgentActionApprovalStatus_name = map[int32]string{
+		0: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED",
+		1: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING",
+		2: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED",
+		3: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING",
+		4: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED",
+		5: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED",
+		6: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE",
+		7: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED",
+		8: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED",
+		9: "QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED",
+	}
+	QualityAgentActionApprovalStatus_value = map[string]int32{
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED": 0,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING":     1,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED":    2,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING":   3,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED":    4,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED":      5,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE":       6,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED":      7,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED":     8,
+		"QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED":   9,
+	}
+)
+
+func (x QualityAgentActionApprovalStatus) Enum() *QualityAgentActionApprovalStatus {
+	p := new(QualityAgentActionApprovalStatus)
+	*p = x
+	return p
+}
+
+func (x QualityAgentActionApprovalStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QualityAgentActionApprovalStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[15].Descriptor()
+}
+
+func (QualityAgentActionApprovalStatus) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[15]
+}
+
+func (x QualityAgentActionApprovalStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QualityAgentActionApprovalStatus.Descriptor instead.
+func (QualityAgentActionApprovalStatus) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{15}
 }
 
 // QualityAgentRoomMention is one @mention parsed from an inbound message. It keeps
@@ -883,6 +1019,488 @@ func (x *QualityAgentRoomMentionList) GetMentions() []*QualityAgentRoomMention {
 	return nil
 }
 
+// QualityAgentPlannedDraft is one pending draft a frozen adoption plan names.
+type QualityAgentPlannedDraft struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: workspaces/{workspace}/qualitySuggestions/{suggestion}
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title         string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Number        int64  `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
+	Target        string `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
+	TargetType    int32  `protobuf:"varint,5,opt,name=target_type,json=targetType,proto3" json:"target_type,omitempty"`
+	Summary       string `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QualityAgentPlannedDraft) Reset() {
+	*x = QualityAgentPlannedDraft{}
+	mi := &file_store_agent_im_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityAgentPlannedDraft) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityAgentPlannedDraft) ProtoMessage() {}
+
+func (x *QualityAgentPlannedDraft) ProtoReflect() protoreflect.Message {
+	mi := &file_store_agent_im_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityAgentPlannedDraft.ProtoReflect.Descriptor instead.
+func (*QualityAgentPlannedDraft) Descriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *QualityAgentPlannedDraft) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *QualityAgentPlannedDraft) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *QualityAgentPlannedDraft) GetNumber() int64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *QualityAgentPlannedDraft) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *QualityAgentPlannedDraft) GetTargetType() int32 {
+	if x != nil {
+		return x.TargetType
+	}
+	return 0
+}
+
+func (x *QualityAgentPlannedDraft) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+// QualityAgentActionPlan is the materialized action the owner approves. It
+// carries both what the owner sees (target, check, current -> proposed) and the
+// facts the executor rechecks before applying it. Empty expected fields mean the
+// fact does not apply to this action.
+type QualityAgentActionPlan struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The target GUID the action is scoped to; empty when an adoption spans targets.
+	Target string `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	// Stored as metaxisdata.store.MetaType.
+	TargetType int32 `protobuf:"varint,2,opt,name=target_type,json=targetType,proto3" json:"target_type,omitempty"`
+	// Human-readable target path and label.
+	TargetDisplay string `protobuf:"bytes,3,opt,name=target_display,json=targetDisplay,proto3" json:"target_display,omitempty"`
+	// Format: workspaces/{workspace}/qualityAgentCases/{case}.
+	Case        string `protobuf:"bytes,4,opt,name=case,proto3" json:"case,omitempty"`
+	CaseDisplay string `protobuf:"bytes,5,opt,name=case_display,json=caseDisplay,proto3" json:"case_display,omitempty"`
+	// Format: workspaces/{workspace}/qualityRules/{rule}.
+	Check                  string                      `protobuf:"bytes,6,opt,name=check,proto3" json:"check,omitempty"`
+	CheckNumber            int64                       `protobuf:"varint,7,opt,name=check_number,json=checkNumber,proto3" json:"check_number,omitempty"`
+	CheckTitle             string                      `protobuf:"bytes,8,opt,name=check_title,json=checkTitle,proto3" json:"check_title,omitempty"`
+	Field                  string                      `protobuf:"bytes,9,opt,name=field,proto3" json:"field,omitempty"`
+	CurrentValue           string                      `protobuf:"bytes,10,opt,name=current_value,json=currentValue,proto3" json:"current_value,omitempty"`
+	ProposedValue          string                      `protobuf:"bytes,11,opt,name=proposed_value,json=proposedValue,proto3" json:"proposed_value,omitempty"`
+	DraftIds               []string                    `protobuf:"bytes,12,rep,name=draft_ids,json=draftIds,proto3" json:"draft_ids,omitempty"`
+	Drafts                 []*QualityAgentPlannedDraft `protobuf:"bytes,13,rep,name=drafts,proto3" json:"drafts,omitempty"`
+	ExpectedRuleRevision   int32                       `protobuf:"varint,14,opt,name=expected_rule_revision,json=expectedRuleRevision,proto3" json:"expected_rule_revision,omitempty"`
+	ExpectedTargetMetaHash string                      `protobuf:"bytes,15,opt,name=expected_target_meta_hash,json=expectedTargetMetaHash,proto3" json:"expected_target_meta_hash,omitempty"`
+	// Stored as store.QualityAgentCaseState.
+	ExpectedCaseState    int32 `protobuf:"varint,16,opt,name=expected_case_state,json=expectedCaseState,proto3" json:"expected_case_state,omitempty"`
+	ExpectedCaseAttempts int32 `protobuf:"varint,17,opt,name=expected_case_attempts,json=expectedCaseAttempts,proto3" json:"expected_case_attempts,omitempty"`
+	// Stored as metaxisdata.store.QualityRuleState.
+	ExpectedRuleState     int32    `protobuf:"varint,18,opt,name=expected_rule_state,json=expectedRuleState,proto3" json:"expected_rule_state,omitempty"`
+	ExpectedManualLock    bool     `protobuf:"varint,19,opt,name=expected_manual_lock,json=expectedManualLock,proto3" json:"expected_manual_lock,omitempty"`
+	ExpectedPinnedFields  []string `protobuf:"bytes,20,rep,name=expected_pinned_fields,json=expectedPinnedFields,proto3" json:"expected_pinned_fields,omitempty"`
+	ExpectedParticipation string   `protobuf:"bytes,21,opt,name=expected_participation,json=expectedParticipation,proto3" json:"expected_participation,omitempty"`
+	ControlAction         string   `protobuf:"bytes,22,opt,name=control_action,json=controlAction,proto3" json:"control_action,omitempty"`
+	Summary               string   `protobuf:"bytes,23,opt,name=summary,proto3" json:"summary,omitempty"`
+	Impact                string   `protobuf:"bytes,24,opt,name=impact,proto3" json:"impact,omitempty"`
+	Risk                  string   `protobuf:"bytes,25,opt,name=risk,proto3" json:"risk,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *QualityAgentActionPlan) Reset() {
+	*x = QualityAgentActionPlan{}
+	mi := &file_store_agent_im_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityAgentActionPlan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityAgentActionPlan) ProtoMessage() {}
+
+func (x *QualityAgentActionPlan) ProtoReflect() protoreflect.Message {
+	mi := &file_store_agent_im_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityAgentActionPlan.ProtoReflect.Descriptor instead.
+func (*QualityAgentActionPlan) Descriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *QualityAgentActionPlan) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetTargetType() int32 {
+	if x != nil {
+		return x.TargetType
+	}
+	return 0
+}
+
+func (x *QualityAgentActionPlan) GetTargetDisplay() string {
+	if x != nil {
+		return x.TargetDisplay
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetCase() string {
+	if x != nil {
+		return x.Case
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetCaseDisplay() string {
+	if x != nil {
+		return x.CaseDisplay
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetCheck() string {
+	if x != nil {
+		return x.Check
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetCheckNumber() int64 {
+	if x != nil {
+		return x.CheckNumber
+	}
+	return 0
+}
+
+func (x *QualityAgentActionPlan) GetCheckTitle() string {
+	if x != nil {
+		return x.CheckTitle
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetField() string {
+	if x != nil {
+		return x.Field
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetCurrentValue() string {
+	if x != nil {
+		return x.CurrentValue
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetProposedValue() string {
+	if x != nil {
+		return x.ProposedValue
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetDraftIds() []string {
+	if x != nil {
+		return x.DraftIds
+	}
+	return nil
+}
+
+func (x *QualityAgentActionPlan) GetDrafts() []*QualityAgentPlannedDraft {
+	if x != nil {
+		return x.Drafts
+	}
+	return nil
+}
+
+func (x *QualityAgentActionPlan) GetExpectedRuleRevision() int32 {
+	if x != nil {
+		return x.ExpectedRuleRevision
+	}
+	return 0
+}
+
+func (x *QualityAgentActionPlan) GetExpectedTargetMetaHash() string {
+	if x != nil {
+		return x.ExpectedTargetMetaHash
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetExpectedCaseState() int32 {
+	if x != nil {
+		return x.ExpectedCaseState
+	}
+	return 0
+}
+
+func (x *QualityAgentActionPlan) GetExpectedCaseAttempts() int32 {
+	if x != nil {
+		return x.ExpectedCaseAttempts
+	}
+	return 0
+}
+
+func (x *QualityAgentActionPlan) GetExpectedRuleState() int32 {
+	if x != nil {
+		return x.ExpectedRuleState
+	}
+	return 0
+}
+
+func (x *QualityAgentActionPlan) GetExpectedManualLock() bool {
+	if x != nil {
+		return x.ExpectedManualLock
+	}
+	return false
+}
+
+func (x *QualityAgentActionPlan) GetExpectedPinnedFields() []string {
+	if x != nil {
+		return x.ExpectedPinnedFields
+	}
+	return nil
+}
+
+func (x *QualityAgentActionPlan) GetExpectedParticipation() string {
+	if x != nil {
+		return x.ExpectedParticipation
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetControlAction() string {
+	if x != nil {
+		return x.ControlAction
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetImpact() string {
+	if x != nil {
+		return x.Impact
+	}
+	return ""
+}
+
+func (x *QualityAgentActionPlan) GetRisk() string {
+	if x != nil {
+		return x.Risk
+	}
+	return ""
+}
+
+// QualityAgentActionExecutionResult is what one frozen-plan execution did.
+type QualityAgentActionExecutionResult struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Summary         string                 `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
+	Check           string                 `protobuf:"bytes,2,opt,name=check,proto3" json:"check,omitempty"`
+	CheckNumber     int64                  `protobuf:"varint,3,opt,name=check_number,json=checkNumber,proto3" json:"check_number,omitempty"`
+	ExecutionNumber int64                  `protobuf:"varint,4,opt,name=execution_number,json=executionNumber,proto3" json:"execution_number,omitempty"`
+	Revision        int32                  `protobuf:"varint,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	State           string                 `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	Field           string                 `protobuf:"bytes,7,opt,name=field,proto3" json:"field,omitempty"`
+	From            string                 `protobuf:"bytes,8,opt,name=from,proto3" json:"from,omitempty"`
+	To              string                 `protobuf:"bytes,9,opt,name=to,proto3" json:"to,omitempty"`
+	DraftIds        []string               `protobuf:"bytes,10,rep,name=draft_ids,json=draftIds,proto3" json:"draft_ids,omitempty"`
+	AdoptedDrafts   []string               `protobuf:"bytes,11,rep,name=adopted_drafts,json=adoptedDrafts,proto3" json:"adopted_drafts,omitempty"`
+	SkippedDrafts   []string               `protobuf:"bytes,12,rep,name=skipped_drafts,json=skippedDrafts,proto3" json:"skipped_drafts,omitempty"`
+	FailedDrafts    []string               `protobuf:"bytes,13,rep,name=failed_drafts,json=failedDrafts,proto3" json:"failed_drafts,omitempty"`
+	RoomMessageId   string                 `protobuf:"bytes,14,opt,name=room_message_id,json=roomMessageId,proto3" json:"room_message_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *QualityAgentActionExecutionResult) Reset() {
+	*x = QualityAgentActionExecutionResult{}
+	mi := &file_store_agent_im_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityAgentActionExecutionResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityAgentActionExecutionResult) ProtoMessage() {}
+
+func (x *QualityAgentActionExecutionResult) ProtoReflect() protoreflect.Message {
+	mi := &file_store_agent_im_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityAgentActionExecutionResult.ProtoReflect.Descriptor instead.
+func (*QualityAgentActionExecutionResult) Descriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *QualityAgentActionExecutionResult) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *QualityAgentActionExecutionResult) GetCheck() string {
+	if x != nil {
+		return x.Check
+	}
+	return ""
+}
+
+func (x *QualityAgentActionExecutionResult) GetCheckNumber() int64 {
+	if x != nil {
+		return x.CheckNumber
+	}
+	return 0
+}
+
+func (x *QualityAgentActionExecutionResult) GetExecutionNumber() int64 {
+	if x != nil {
+		return x.ExecutionNumber
+	}
+	return 0
+}
+
+func (x *QualityAgentActionExecutionResult) GetRevision() int32 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *QualityAgentActionExecutionResult) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *QualityAgentActionExecutionResult) GetField() string {
+	if x != nil {
+		return x.Field
+	}
+	return ""
+}
+
+func (x *QualityAgentActionExecutionResult) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *QualityAgentActionExecutionResult) GetTo() string {
+	if x != nil {
+		return x.To
+	}
+	return ""
+}
+
+func (x *QualityAgentActionExecutionResult) GetDraftIds() []string {
+	if x != nil {
+		return x.DraftIds
+	}
+	return nil
+}
+
+func (x *QualityAgentActionExecutionResult) GetAdoptedDrafts() []string {
+	if x != nil {
+		return x.AdoptedDrafts
+	}
+	return nil
+}
+
+func (x *QualityAgentActionExecutionResult) GetSkippedDrafts() []string {
+	if x != nil {
+		return x.SkippedDrafts
+	}
+	return nil
+}
+
+func (x *QualityAgentActionExecutionResult) GetFailedDrafts() []string {
+	if x != nil {
+		return x.FailedDrafts
+	}
+	return nil
+}
+
+func (x *QualityAgentActionExecutionResult) GetRoomMessageId() string {
+	if x != nil {
+		return x.RoomMessageId
+	}
+	return ""
+}
+
 var File_store_agent_im_proto protoreflect.FileDescriptor
 
 const file_store_agent_im_proto_rawDesc = "" +
@@ -894,7 +1512,60 @@ const file_store_agent_im_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12%\n" +
 	"\x0ementioned_type\x18\x04 \x01(\tR\rmentionedType\"e\n" +
 	"\x1bQualityAgentRoomMentionList\x12F\n" +
-	"\bmentions\x18\x01 \x03(\v2*.metaxisdata.store.QualityAgentRoomMentionR\bmentions*\xa8\x01\n" +
+	"\bmentions\x18\x01 \x03(\v2*.metaxisdata.store.QualityAgentRoomMentionR\bmentions\"\xab\x01\n" +
+	"\x18QualityAgentPlannedDraft\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06number\x18\x03 \x01(\x03R\x06number\x12\x16\n" +
+	"\x06target\x18\x04 \x01(\tR\x06target\x12\x1f\n" +
+	"\vtarget_type\x18\x05 \x01(\x05R\n" +
+	"targetType\x12\x18\n" +
+	"\asummary\x18\x06 \x01(\tR\asummary\"\xe0\a\n" +
+	"\x16QualityAgentActionPlan\x12\x16\n" +
+	"\x06target\x18\x01 \x01(\tR\x06target\x12\x1f\n" +
+	"\vtarget_type\x18\x02 \x01(\x05R\n" +
+	"targetType\x12%\n" +
+	"\x0etarget_display\x18\x03 \x01(\tR\rtargetDisplay\x12\x12\n" +
+	"\x04case\x18\x04 \x01(\tR\x04case\x12!\n" +
+	"\fcase_display\x18\x05 \x01(\tR\vcaseDisplay\x12\x14\n" +
+	"\x05check\x18\x06 \x01(\tR\x05check\x12!\n" +
+	"\fcheck_number\x18\a \x01(\x03R\vcheckNumber\x12\x1f\n" +
+	"\vcheck_title\x18\b \x01(\tR\n" +
+	"checkTitle\x12\x14\n" +
+	"\x05field\x18\t \x01(\tR\x05field\x12#\n" +
+	"\rcurrent_value\x18\n" +
+	" \x01(\tR\fcurrentValue\x12%\n" +
+	"\x0eproposed_value\x18\v \x01(\tR\rproposedValue\x12\x1b\n" +
+	"\tdraft_ids\x18\f \x03(\tR\bdraftIds\x12C\n" +
+	"\x06drafts\x18\r \x03(\v2+.metaxisdata.store.QualityAgentPlannedDraftR\x06drafts\x124\n" +
+	"\x16expected_rule_revision\x18\x0e \x01(\x05R\x14expectedRuleRevision\x129\n" +
+	"\x19expected_target_meta_hash\x18\x0f \x01(\tR\x16expectedTargetMetaHash\x12.\n" +
+	"\x13expected_case_state\x18\x10 \x01(\x05R\x11expectedCaseState\x124\n" +
+	"\x16expected_case_attempts\x18\x11 \x01(\x05R\x14expectedCaseAttempts\x12.\n" +
+	"\x13expected_rule_state\x18\x12 \x01(\x05R\x11expectedRuleState\x120\n" +
+	"\x14expected_manual_lock\x18\x13 \x01(\bR\x12expectedManualLock\x124\n" +
+	"\x16expected_pinned_fields\x18\x14 \x03(\tR\x14expectedPinnedFields\x125\n" +
+	"\x16expected_participation\x18\x15 \x01(\tR\x15expectedParticipation\x12%\n" +
+	"\x0econtrol_action\x18\x16 \x01(\tR\rcontrolAction\x12\x18\n" +
+	"\asummary\x18\x17 \x01(\tR\asummary\x12\x16\n" +
+	"\x06impact\x18\x18 \x01(\tR\x06impact\x12\x12\n" +
+	"\x04risk\x18\x19 \x01(\tR\x04risk\"\xc5\x03\n" +
+	"!QualityAgentActionExecutionResult\x12\x18\n" +
+	"\asummary\x18\x01 \x01(\tR\asummary\x12\x14\n" +
+	"\x05check\x18\x02 \x01(\tR\x05check\x12!\n" +
+	"\fcheck_number\x18\x03 \x01(\x03R\vcheckNumber\x12)\n" +
+	"\x10execution_number\x18\x04 \x01(\x03R\x0fexecutionNumber\x12\x1a\n" +
+	"\brevision\x18\x05 \x01(\x05R\brevision\x12\x14\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state\x12\x14\n" +
+	"\x05field\x18\a \x01(\tR\x05field\x12\x12\n" +
+	"\x04from\x18\b \x01(\tR\x04from\x12\x0e\n" +
+	"\x02to\x18\t \x01(\tR\x02to\x12\x1b\n" +
+	"\tdraft_ids\x18\n" +
+	" \x03(\tR\bdraftIds\x12%\n" +
+	"\x0eadopted_drafts\x18\v \x03(\tR\radoptedDrafts\x12%\n" +
+	"\x0eskipped_drafts\x18\f \x03(\tR\rskippedDrafts\x12#\n" +
+	"\rfailed_drafts\x18\r \x03(\tR\ffailedDrafts\x12&\n" +
+	"\x0froom_message_id\x18\x0e \x01(\tR\rroomMessageId*\xa8\x01\n" +
 	"\x1cQualityAgentConversationKind\x12/\n" +
 	"+QUALITY_AGENT_CONVERSATION_KIND_UNSPECIFIED\x10\x00\x12,\n" +
 	"(QUALITY_AGENT_CONVERSATION_KIND_OWNER_DM\x10\x01\x12)\n" +
@@ -950,18 +1621,36 @@ const file_store_agent_im_proto_rawDesc = "" +
 	"-QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSING\x10\x02\x120\n" +
 	",QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED\x10\x03\x12.\n" +
 	"*QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED\x10\x04\x12-\n" +
-	")QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED\x10\x05*\x93\x01\n" +
+	")QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED\x10\x05*\xc0\x01\n" +
 	"\x18QualityAgentOutboundKind\x12+\n" +
 	"'QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED\x10\x00\x12$\n" +
 	" QUALITY_AGENT_OUTBOUND_KIND_TEXT\x10\x01\x12$\n" +
-	" QUALITY_AGENT_OUTBOUND_KIND_CARD\x10\x02*\x99\x02\n" +
+	" QUALITY_AGENT_OUTBOUND_KIND_CARD\x10\x02\x12+\n" +
+	"'QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE\x10\x03*\x99\x02\n" +
 	"\x19QualityAgentOutboundState\x12,\n" +
 	"(QUALITY_AGENT_OUTBOUND_STATE_UNSPECIFIED\x10\x00\x12(\n" +
 	"$QUALITY_AGENT_OUTBOUND_STATE_PENDING\x10\x01\x12(\n" +
 	"$QUALITY_AGENT_OUTBOUND_STATE_SENDING\x10\x02\x12%\n" +
 	"!QUALITY_AGENT_OUTBOUND_STATE_SENT\x10\x03\x12'\n" +
 	"#QUALITY_AGENT_OUTBOUND_STATE_FAILED\x10\x04\x12*\n" +
-	"&QUALITY_AGENT_OUTBOUND_STATE_CANCELLED\x10\x05B\x14Z\x12generated-go/storeb\x06proto3"
+	"&QUALITY_AGENT_OUTBOUND_STATE_CANCELLED\x10\x05*\xf9\x01\n" +
+	"\x16QualityAgentActionKind\x12)\n" +
+	"%QUALITY_AGENT_ACTION_KIND_UNSPECIFIED\x10\x00\x12'\n" +
+	"#QUALITY_AGENT_ACTION_KIND_RUN_CHECK\x10\x01\x12*\n" +
+	"&QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK\x10\x02\x12+\n" +
+	"'QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK\x10\x03\x122\n" +
+	".QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS\x10\x04*\x9c\x04\n" +
+	" QualityAgentActionApprovalStatus\x124\n" +
+	"0QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED\x10\x00\x120\n" +
+	",QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING\x10\x01\x121\n" +
+	"-QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED\x10\x02\x122\n" +
+	".QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING\x10\x03\x121\n" +
+	"-QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED\x10\x04\x12/\n" +
+	"+QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED\x10\x05\x12.\n" +
+	"*QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE\x10\x06\x12/\n" +
+	"+QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED\x10\a\x120\n" +
+	",QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED\x10\b\x122\n" +
+	".QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED\x10\tB\x14Z\x12generated-go/storeb\x06proto3"
 
 var (
 	file_store_agent_im_proto_rawDescOnce sync.Once
@@ -975,8 +1664,8 @@ func file_store_agent_im_proto_rawDescGZIP() []byte {
 	return file_store_agent_im_proto_rawDescData
 }
 
-var file_store_agent_im_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
-var file_store_agent_im_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_store_agent_im_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
+var file_store_agent_im_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_store_agent_im_proto_goTypes = []any{
 	(QualityAgentConversationKind)(0),            // 0: metaxisdata.store.QualityAgentConversationKind
 	(QualityAgentRoomSenderKind)(0),              // 1: metaxisdata.store.QualityAgentRoomSenderKind
@@ -992,16 +1681,22 @@ var file_store_agent_im_proto_goTypes = []any{
 	(QualityAgentChannelEventStatus)(0),          // 11: metaxisdata.store.QualityAgentChannelEventStatus
 	(QualityAgentOutboundKind)(0),                // 12: metaxisdata.store.QualityAgentOutboundKind
 	(QualityAgentOutboundState)(0),               // 13: metaxisdata.store.QualityAgentOutboundState
-	(*QualityAgentRoomMention)(nil),              // 14: metaxisdata.store.QualityAgentRoomMention
-	(*QualityAgentRoomMentionList)(nil),          // 15: metaxisdata.store.QualityAgentRoomMentionList
+	(QualityAgentActionKind)(0),                  // 14: metaxisdata.store.QualityAgentActionKind
+	(QualityAgentActionApprovalStatus)(0),        // 15: metaxisdata.store.QualityAgentActionApprovalStatus
+	(*QualityAgentRoomMention)(nil),              // 16: metaxisdata.store.QualityAgentRoomMention
+	(*QualityAgentRoomMentionList)(nil),          // 17: metaxisdata.store.QualityAgentRoomMentionList
+	(*QualityAgentPlannedDraft)(nil),             // 18: metaxisdata.store.QualityAgentPlannedDraft
+	(*QualityAgentActionPlan)(nil),               // 19: metaxisdata.store.QualityAgentActionPlan
+	(*QualityAgentActionExecutionResult)(nil),    // 20: metaxisdata.store.QualityAgentActionExecutionResult
 }
 var file_store_agent_im_proto_depIdxs = []int32{
-	14, // 0: metaxisdata.store.QualityAgentRoomMentionList.mentions:type_name -> metaxisdata.store.QualityAgentRoomMention
-	1,  // [1:1] is the sub-list for method output_type
-	1,  // [1:1] is the sub-list for method input_type
-	1,  // [1:1] is the sub-list for extension type_name
-	1,  // [1:1] is the sub-list for extension extendee
-	0,  // [0:1] is the sub-list for field type_name
+	16, // 0: metaxisdata.store.QualityAgentRoomMentionList.mentions:type_name -> metaxisdata.store.QualityAgentRoomMention
+	18, // 1: metaxisdata.store.QualityAgentActionPlan.drafts:type_name -> metaxisdata.store.QualityAgentPlannedDraft
+	2,  // [2:2] is the sub-list for method output_type
+	2,  // [2:2] is the sub-list for method input_type
+	2,  // [2:2] is the sub-list for extension type_name
+	2,  // [2:2] is the sub-list for extension extendee
+	0,  // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_store_agent_im_proto_init() }
@@ -1014,8 +1709,8 @@ func file_store_agent_im_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_agent_im_proto_rawDesc), len(file_store_agent_im_proto_rawDesc)),
-			NumEnums:      14,
-			NumMessages:   2,
+			NumEnums:      16,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

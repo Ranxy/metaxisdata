@@ -19,18 +19,26 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	QualityAgentImService_ListQualityAgentConversations_FullMethodName = "/metaxisdata.v1.QualityAgentImService/ListQualityAgentConversations"
-	QualityAgentImService_GetQualityAgentConversation_FullMethodName   = "/metaxisdata.v1.QualityAgentImService/GetQualityAgentConversation"
-	QualityAgentImService_ListQualityAgentRoomMessages_FullMethodName  = "/metaxisdata.v1.QualityAgentImService/ListQualityAgentRoomMessages"
+	QualityAgentImService_ListQualityAgentConversations_FullMethodName     = "/metaxisdata.v1.QualityAgentImService/ListQualityAgentConversations"
+	QualityAgentImService_GetQualityAgentConversation_FullMethodName       = "/metaxisdata.v1.QualityAgentImService/GetQualityAgentConversation"
+	QualityAgentImService_ListQualityAgentRoomMessages_FullMethodName      = "/metaxisdata.v1.QualityAgentImService/ListQualityAgentRoomMessages"
+	QualityAgentImService_ListQualityAgentActionApprovals_FullMethodName   = "/metaxisdata.v1.QualityAgentImService/ListQualityAgentActionApprovals"
+	QualityAgentImService_GetQualityAgentActionApproval_FullMethodName     = "/metaxisdata.v1.QualityAgentImService/GetQualityAgentActionApproval"
+	QualityAgentImService_ApproveQualityAgentActionApproval_FullMethodName = "/metaxisdata.v1.QualityAgentImService/ApproveQualityAgentActionApproval"
+	QualityAgentImService_DenyQualityAgentActionApproval_FullMethodName    = "/metaxisdata.v1.QualityAgentImService/DenyQualityAgentActionApproval"
+	QualityAgentImService_ShareQualityAgentReport_FullMethodName           = "/metaxisdata.v1.QualityAgentImService/ShareQualityAgentReport"
 )
 
 // QualityAgentImServiceClient is the client API for QualityAgentImService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// QualityAgentImService exposes the read-only room view of a quality agent's
-// external channel conversations. Reads are open to the agent's owner and to
-// administrators; the handlers enforce that boundary because agents.get is a
+// QualityAgentImService exposes a quality agent's external channel rooms and
+// their collaboration controls: the owner's room view, the action approvals
+// that group members can ask for, and explicit report sharing to a group.
+// Reads are open to the agent's owner and to administrators; decisions and
+// sharing require the current owner (or an administrator acting for an
+// ownerless agent). Handlers enforce that boundary because agents.get is a
 // workspace baseline permission. Group members have no product-side view in
 // this release.
 type QualityAgentImServiceClient interface {
@@ -43,6 +51,18 @@ type QualityAgentImServiceClient interface {
 	// before_version to walk older history while the room is still receiving
 	// messages; page_token pages from the newest message and is an offset.
 	ListQualityAgentRoomMessages(ctx context.Context, in *ListQualityAgentRoomMessagesRequest, opts ...grpc.CallOption) (*ListQualityAgentRoomMessagesResponse, error)
+	// List one agent's action approvals, newest first.
+	ListQualityAgentActionApprovals(ctx context.Context, in *ListQualityAgentActionApprovalsRequest, opts ...grpc.CallOption) (*ListQualityAgentActionApprovalsResponse, error)
+	// Read one action approval with its frozen plan and execution result.
+	GetQualityAgentActionApproval(ctx context.Context, in *GetQualityAgentActionApprovalRequest, opts ...grpc.CallOption) (*QualityAgentActionApproval, error)
+	// Approve a pending frozen plan. The owner (or an ownerless administrator)
+	// only; the independent executor runs the plan once afterwards.
+	ApproveQualityAgentActionApproval(ctx context.Context, in *ApproveQualityAgentActionApprovalRequest, opts ...grpc.CallOption) (*QualityAgentActionApproval, error)
+	// Deny a pending frozen plan; nothing executes.
+	DenyQualityAgentActionApproval(ctx context.Context, in *DenyQualityAgentActionApprovalRequest, opts ...grpc.CallOption) (*QualityAgentActionApproval, error)
+	// Share a ready report's summary and product link to one bound group room.
+	// The owner (or an ownerless administrator) only; no file is uploaded.
+	ShareQualityAgentReport(ctx context.Context, in *ShareQualityAgentReportRequest, opts ...grpc.CallOption) (*ShareQualityAgentReportResponse, error)
 }
 
 type qualityAgentImServiceClient struct {
@@ -83,13 +103,66 @@ func (c *qualityAgentImServiceClient) ListQualityAgentRoomMessages(ctx context.C
 	return out, nil
 }
 
+func (c *qualityAgentImServiceClient) ListQualityAgentActionApprovals(ctx context.Context, in *ListQualityAgentActionApprovalsRequest, opts ...grpc.CallOption) (*ListQualityAgentActionApprovalsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListQualityAgentActionApprovalsResponse)
+	err := c.cc.Invoke(ctx, QualityAgentImService_ListQualityAgentActionApprovals_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *qualityAgentImServiceClient) GetQualityAgentActionApproval(ctx context.Context, in *GetQualityAgentActionApprovalRequest, opts ...grpc.CallOption) (*QualityAgentActionApproval, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentActionApproval)
+	err := c.cc.Invoke(ctx, QualityAgentImService_GetQualityAgentActionApproval_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *qualityAgentImServiceClient) ApproveQualityAgentActionApproval(ctx context.Context, in *ApproveQualityAgentActionApprovalRequest, opts ...grpc.CallOption) (*QualityAgentActionApproval, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentActionApproval)
+	err := c.cc.Invoke(ctx, QualityAgentImService_ApproveQualityAgentActionApproval_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *qualityAgentImServiceClient) DenyQualityAgentActionApproval(ctx context.Context, in *DenyQualityAgentActionApprovalRequest, opts ...grpc.CallOption) (*QualityAgentActionApproval, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QualityAgentActionApproval)
+	err := c.cc.Invoke(ctx, QualityAgentImService_DenyQualityAgentActionApproval_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *qualityAgentImServiceClient) ShareQualityAgentReport(ctx context.Context, in *ShareQualityAgentReportRequest, opts ...grpc.CallOption) (*ShareQualityAgentReportResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ShareQualityAgentReportResponse)
+	err := c.cc.Invoke(ctx, QualityAgentImService_ShareQualityAgentReport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // QualityAgentImServiceServer is the server API for QualityAgentImService service.
 // All implementations must embed UnimplementedQualityAgentImServiceServer
 // for forward compatibility.
 //
-// QualityAgentImService exposes the read-only room view of a quality agent's
-// external channel conversations. Reads are open to the agent's owner and to
-// administrators; the handlers enforce that boundary because agents.get is a
+// QualityAgentImService exposes a quality agent's external channel rooms and
+// their collaboration controls: the owner's room view, the action approvals
+// that group members can ask for, and explicit report sharing to a group.
+// Reads are open to the agent's owner and to administrators; decisions and
+// sharing require the current owner (or an administrator acting for an
+// ownerless agent). Handlers enforce that boundary because agents.get is a
 // workspace baseline permission. Group members have no product-side view in
 // this release.
 type QualityAgentImServiceServer interface {
@@ -102,6 +175,18 @@ type QualityAgentImServiceServer interface {
 	// before_version to walk older history while the room is still receiving
 	// messages; page_token pages from the newest message and is an offset.
 	ListQualityAgentRoomMessages(context.Context, *ListQualityAgentRoomMessagesRequest) (*ListQualityAgentRoomMessagesResponse, error)
+	// List one agent's action approvals, newest first.
+	ListQualityAgentActionApprovals(context.Context, *ListQualityAgentActionApprovalsRequest) (*ListQualityAgentActionApprovalsResponse, error)
+	// Read one action approval with its frozen plan and execution result.
+	GetQualityAgentActionApproval(context.Context, *GetQualityAgentActionApprovalRequest) (*QualityAgentActionApproval, error)
+	// Approve a pending frozen plan. The owner (or an ownerless administrator)
+	// only; the independent executor runs the plan once afterwards.
+	ApproveQualityAgentActionApproval(context.Context, *ApproveQualityAgentActionApprovalRequest) (*QualityAgentActionApproval, error)
+	// Deny a pending frozen plan; nothing executes.
+	DenyQualityAgentActionApproval(context.Context, *DenyQualityAgentActionApprovalRequest) (*QualityAgentActionApproval, error)
+	// Share a ready report's summary and product link to one bound group room.
+	// The owner (or an ownerless administrator) only; no file is uploaded.
+	ShareQualityAgentReport(context.Context, *ShareQualityAgentReportRequest) (*ShareQualityAgentReportResponse, error)
 	mustEmbedUnimplementedQualityAgentImServiceServer()
 }
 
@@ -120,6 +205,21 @@ func (UnimplementedQualityAgentImServiceServer) GetQualityAgentConversation(cont
 }
 func (UnimplementedQualityAgentImServiceServer) ListQualityAgentRoomMessages(context.Context, *ListQualityAgentRoomMessagesRequest) (*ListQualityAgentRoomMessagesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListQualityAgentRoomMessages not implemented")
+}
+func (UnimplementedQualityAgentImServiceServer) ListQualityAgentActionApprovals(context.Context, *ListQualityAgentActionApprovalsRequest) (*ListQualityAgentActionApprovalsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListQualityAgentActionApprovals not implemented")
+}
+func (UnimplementedQualityAgentImServiceServer) GetQualityAgentActionApproval(context.Context, *GetQualityAgentActionApprovalRequest) (*QualityAgentActionApproval, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetQualityAgentActionApproval not implemented")
+}
+func (UnimplementedQualityAgentImServiceServer) ApproveQualityAgentActionApproval(context.Context, *ApproveQualityAgentActionApprovalRequest) (*QualityAgentActionApproval, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApproveQualityAgentActionApproval not implemented")
+}
+func (UnimplementedQualityAgentImServiceServer) DenyQualityAgentActionApproval(context.Context, *DenyQualityAgentActionApprovalRequest) (*QualityAgentActionApproval, error) {
+	return nil, status.Error(codes.Unimplemented, "method DenyQualityAgentActionApproval not implemented")
+}
+func (UnimplementedQualityAgentImServiceServer) ShareQualityAgentReport(context.Context, *ShareQualityAgentReportRequest) (*ShareQualityAgentReportResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ShareQualityAgentReport not implemented")
 }
 func (UnimplementedQualityAgentImServiceServer) mustEmbedUnimplementedQualityAgentImServiceServer() {}
 func (UnimplementedQualityAgentImServiceServer) testEmbeddedByValue()                               {}
@@ -196,6 +296,96 @@ func _QualityAgentImService_ListQualityAgentRoomMessages_Handler(srv interface{}
 	return interceptor(ctx, in, info, handler)
 }
 
+func _QualityAgentImService_ListQualityAgentActionApprovals_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListQualityAgentActionApprovalsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QualityAgentImServiceServer).ListQualityAgentActionApprovals(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QualityAgentImService_ListQualityAgentActionApprovals_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QualityAgentImServiceServer).ListQualityAgentActionApprovals(ctx, req.(*ListQualityAgentActionApprovalsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _QualityAgentImService_GetQualityAgentActionApproval_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetQualityAgentActionApprovalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QualityAgentImServiceServer).GetQualityAgentActionApproval(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QualityAgentImService_GetQualityAgentActionApproval_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QualityAgentImServiceServer).GetQualityAgentActionApproval(ctx, req.(*GetQualityAgentActionApprovalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _QualityAgentImService_ApproveQualityAgentActionApproval_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApproveQualityAgentActionApprovalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QualityAgentImServiceServer).ApproveQualityAgentActionApproval(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QualityAgentImService_ApproveQualityAgentActionApproval_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QualityAgentImServiceServer).ApproveQualityAgentActionApproval(ctx, req.(*ApproveQualityAgentActionApprovalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _QualityAgentImService_DenyQualityAgentActionApproval_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DenyQualityAgentActionApprovalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QualityAgentImServiceServer).DenyQualityAgentActionApproval(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QualityAgentImService_DenyQualityAgentActionApproval_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QualityAgentImServiceServer).DenyQualityAgentActionApproval(ctx, req.(*DenyQualityAgentActionApprovalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _QualityAgentImService_ShareQualityAgentReport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ShareQualityAgentReportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QualityAgentImServiceServer).ShareQualityAgentReport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QualityAgentImService_ShareQualityAgentReport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QualityAgentImServiceServer).ShareQualityAgentReport(ctx, req.(*ShareQualityAgentReportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // QualityAgentImService_ServiceDesc is the grpc.ServiceDesc for QualityAgentImService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -214,6 +404,26 @@ var QualityAgentImService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListQualityAgentRoomMessages",
 			Handler:    _QualityAgentImService_ListQualityAgentRoomMessages_Handler,
+		},
+		{
+			MethodName: "ListQualityAgentActionApprovals",
+			Handler:    _QualityAgentImService_ListQualityAgentActionApprovals_Handler,
+		},
+		{
+			MethodName: "GetQualityAgentActionApproval",
+			Handler:    _QualityAgentImService_GetQualityAgentActionApproval_Handler,
+		},
+		{
+			MethodName: "ApproveQualityAgentActionApproval",
+			Handler:    _QualityAgentImService_ApproveQualityAgentActionApproval_Handler,
+		},
+		{
+			MethodName: "DenyQualityAgentActionApproval",
+			Handler:    _QualityAgentImService_DenyQualityAgentActionApproval_Handler,
+		},
+		{
+			MethodName: "ShareQualityAgentReport",
+			Handler:    _QualityAgentImService_ShareQualityAgentReport_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

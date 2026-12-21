@@ -313,10 +313,10 @@ func TestProcessRejectsMismatchedEventsBeforeTouchingTheStore(t *testing.T) {
 			wantIgnored: true, wantReasonPart: "bot message",
 		},
 		{
-			name:        "unsupported event kind",
+			name:        "card action without a body",
 			channel:     channel,
 			event:       &feishu.Event{Kind: feishu.EventCardAction},
-			wantIgnored: true, wantReasonPart: "not handled",
+			wantIgnored: true, wantReasonPart: "no body",
 		},
 		{
 			name:        "group message without id",

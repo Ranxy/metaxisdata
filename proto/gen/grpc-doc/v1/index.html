@@ -3267,6 +3267,10 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.QualityAgentActionApprovalDetail"><span class="badge">M</span>QualityAgentActionApprovalDetail</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.QualityAgentAskDetail"><span class="badge">M</span>QualityAgentAskDetail</a>
                 </li>
               
@@ -3556,7 +3560,27 @@
             <ul>
               
                 <li>
+                  <a href="#metaxisdata.v1.ApproveQualityAgentActionApprovalRequest"><span class="badge">M</span>ApproveQualityAgentActionApprovalRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.DenyQualityAgentActionApprovalRequest"><span class="badge">M</span>DenyQualityAgentActionApprovalRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetQualityAgentActionApprovalRequest"><span class="badge">M</span>GetQualityAgentActionApprovalRequest</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.GetQualityAgentConversationRequest"><span class="badge">M</span>GetQualityAgentConversationRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListQualityAgentActionApprovalsRequest"><span class="badge">M</span>ListQualityAgentActionApprovalsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListQualityAgentActionApprovalsResponse"><span class="badge">M</span>ListQualityAgentActionApprovalsResponse</a>
                 </li>
               
                 <li>
@@ -3576,13 +3600,45 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.QualityAgentActionApproval"><span class="badge">M</span>QualityAgentActionApproval</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentActionExecutionResult"><span class="badge">M</span>QualityAgentActionExecutionResult</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentActionPlan"><span class="badge">M</span>QualityAgentActionPlan</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.QualityAgentConversation"><span class="badge">M</span>QualityAgentConversation</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentPlannedDraft"><span class="badge">M</span>QualityAgentPlannedDraft</a>
                 </li>
               
                 <li>
                   <a href="#metaxisdata.v1.QualityAgentRoomMessage"><span class="badge">M</span>QualityAgentRoomMessage</a>
                 </li>
               
+                <li>
+                  <a href="#metaxisdata.v1.ShareQualityAgentReportRequest"><span class="badge">M</span>ShareQualityAgentReportRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ShareQualityAgentReportResponse"><span class="badge">M</span>ShareQualityAgentReportResponse</a>
+                </li>
+              
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentActionApprovalStatus"><span class="badge">E</span>QualityAgentActionApprovalStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentActionKind"><span class="badge">E</span>QualityAgentActionKind</a>
+                </li>
               
                 <li>
                   <a href="#metaxisdata.v1.QualityAgentConversationKind"><span class="badge">E</span>QualityAgentConversationKind</a>
@@ -27093,6 +27149,14 @@ agent, and may send the owner a message. </p></td>
 administrator when the agent has no active owner. </p></td>
                 </tr>
               
+                <tr>
+                  <td>can_approve_action_approvals</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>The caller may approve or deny an action approval. The current owner, or
+an administrator when the agent has no active owner. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -42316,6 +42380,13 @@ to retrieve the subsequent page. </p></td>
                   <td><p> </p></td>
                 </tr>
               
+                <tr>
+                  <td>quality_agent_action_approval</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActionApprovalDetail">QualityAgentActionApprovalDetail</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -42847,6 +42918,79 @@ never the key itself. </p></td>
                 <tr>
                   <td>error</td>
                   <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentActionApprovalDetail">QualityAgentActionApprovalDetail</h3>
+        <p>QualityAgentActionApprovalDetail tells an agent owner that a frozen action</p><p>plan waits for a decision.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>approval</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{quality_agent}/actionApprovals/{approval} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>conversation_title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>action</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>run_check, repair_check, control_check or adopt_pending_drafts. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>summary</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>requester_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expires_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
@@ -43688,6 +43832,13 @@ to or resolved a comment on a report the recipient can read.</p></td>
                 <td>8</td>
                 <td><p>A bound group chat is waiting for the agent owner&#39;s approval, or the
 agent&#39;s group access was suspended or revoked.</p></td>
+              </tr>
+            
+              <tr>
+                <td>NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL</td>
+                <td>9</td>
+                <td><p>A group member asked for a quality action; the agent owner must approve or
+deny the frozen plan.</p></td>
               </tr>
             
           </tbody>
@@ -46593,6 +46744,92 @@ the rows on screen would only ever offer the values of the current page.</p></td
       <p></p>
 
       
+        <h3 id="metaxisdata.v1.ApproveQualityAgentActionApprovalRequest">ApproveQualityAgentActionApprovalRequest</h3>
+        <p>ApproveQualityAgentActionApprovalRequest approves a pending frozen plan.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_revision</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Optional compare-and-set revision from the read; zero accepts the current row. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.DenyQualityAgentActionApprovalRequest">DenyQualityAgentActionApprovalRequest</h3>
+        <p>DenyQualityAgentActionApprovalRequest denies a pending frozen plan.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_revision</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Optional compare-and-set revision from the read; zero accepts the current row. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetQualityAgentActionApprovalRequest">GetQualityAgentActionApprovalRequest</h3>
+        <p>GetQualityAgentActionApprovalRequest reads one action approval.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.GetQualityAgentConversationRequest">GetQualityAgentConversationRequest</h3>
         <p>GetQualityAgentConversationRequest reads one conversation.</p>
 
@@ -46608,6 +46845,96 @@ the rows on screen would only ever offer the values of the current page.</p></td
                   <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListQualityAgentActionApprovalsRequest">ListQualityAgentActionApprovalsRequest</h3>
+        <p>ListQualityAgentActionApprovalsRequest lists one agent's action approvals.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Maximum number to return; defaults to 50, at most 100. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A page token from a previous response. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>statuses</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActionApprovalStatus">QualityAgentActionApprovalStatus</a></td>
+                  <td>repeated</td>
+                  <td><p>Optional status filter; default lists every status. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>action</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActionKind">QualityAgentActionKind</a></td>
+                  <td></td>
+                  <td><p>Optional action filter; default lists every action. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>conversation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Optional conversation (room) resource name filter. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListQualityAgentActionApprovalsResponse">ListQualityAgentActionApprovalsResponse</h3>
+        <p>ListQualityAgentActionApprovalsResponse is one page of action approvals.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>quality_agent_action_approvals</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActionApproval">QualityAgentActionApproval</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>next_page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
                 </tr>
               
             </tbody>
@@ -46783,6 +47110,512 @@ after_version. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.QualityAgentActionApproval">QualityAgentActionApproval</h3>
+        <p>QualityAgentActionApproval is one frozen action plan waiting for or decided</p><p>by the agent owner. It is distinct from an old approval-kind ask, which is</p><p>about adopting pending drafts through the review queue.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>conversation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>conversation_title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>request_message</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: .../conversations/{conversation}/roomMessages/{room_message} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>requester</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}; empty for an external requester. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>requester_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>action</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActionKind">QualityAgentActionKind</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>plan</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActionPlan">QualityAgentActionPlan</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>summary</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>risk</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>status</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActionApprovalStatus">QualityAgentActionApprovalStatus</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>decided_by</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}; empty until decided or when the actor was removed. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>decided_by_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>decided_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>execution_started_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>executed_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expires_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>execution_result</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentActionExecutionResult">QualityAgentActionExecutionResult</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>error</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>status_reason</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>revision</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>Row revision for compare-and-set decisions. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>plan_hash</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>can_decide</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>True when the caller may approve or deny this pending approval. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>update_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentActionExecutionResult">QualityAgentActionExecutionResult</h3>
+        <p>QualityAgentActionExecutionResult is what one frozen-plan execution did.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>summary</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>execution_number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>revision</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>state</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>field</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>from</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>to</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>draft_ids</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>adopted_drafts</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>skipped_drafts</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>failed_drafts</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>room_message_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentActionPlan">QualityAgentActionPlan</h3>
+        <p>QualityAgentActionPlan is the frozen action the owner approves: the target,</p><p>check and field, the current and proposed values, the drafts, and the facts</p><p>the executor rechecks before applying it.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>target</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The target GUID; empty when an adoption spans targets. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_type</td>
+                  <td><a href="#metaxisdata.v1.MetaType">MetaType</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_display</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>case</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentCases/{case} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>case_display</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityRules/{rule} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>check_title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>field</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>current_value</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>proposed_value</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>draft_ids</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>drafts</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentPlannedDraft">QualityAgentPlannedDraft</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_rule_revision</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_target_meta_hash</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_case_state</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentCaseState">QualityAgentCaseState</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_case_attempts</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_rule_state</td>
+                  <td><a href="#metaxisdata.v1.QualityRuleState">QualityRuleState</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_manual_lock</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_pinned_fields</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expected_participation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>control_action</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>summary</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>impact</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>risk</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.QualityAgentConversation">QualityAgentConversation</h3>
         <p>QualityAgentConversation is one room: the owner direct message or a bound</p><p>group chat, with its access policy and unread count.</p>
 
@@ -46867,6 +47700,65 @@ owner direct message it is the p2p binding (name empty) when one exists. </p></t
                 <tr>
                   <td>update_time</td>
                   <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentPlannedDraft">QualityAgentPlannedDraft</h3>
+        <p>QualityAgentPlannedDraft is one pending draft a frozen adoption plan names.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualitySuggestions/{suggestion} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>title</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>number</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The target GUID the draft belongs to. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>target_type</td>
+                  <td><a href="#metaxisdata.v1.MetaType">MetaType</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>summary</td>
+                  <td><a href="#string">string</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
@@ -46967,7 +47859,195 @@ Empty for a top-level message. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.ShareQualityAgentReportRequest">ShareQualityAgentReportRequest</h3>
+        <p>ShareQualityAgentReportRequest shares one report summary and link to a group.</p>
 
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>conversation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ShareQualityAgentReportResponse">ShareQualityAgentReportResponse</h3>
+        <p>ShareQualityAgentReportResponse names the message that was queued.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>report</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/reports/{report} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>conversation</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>room_message</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: .../conversations/{conversation}/roomMessages/{room_message} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>link</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The product link included when external_url is configured; empty otherwise. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+
+      
+        <h3 id="metaxisdata.v1.QualityAgentActionApprovalStatus">QualityAgentActionApprovalStatus</h3>
+        <p>QualityAgentActionApprovalStatus is the action approval lifecycle.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED</td>
+                <td>5</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE</td>
+                <td>6</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED</td>
+                <td>7</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED</td>
+                <td>8</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED</td>
+                <td>9</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.QualityAgentActionKind">QualityAgentActionKind</h3>
+        <p>QualityAgentActionKind is the frozen-plan action a group member requested.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_KIND_RUN_CHECK</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
       
         <h3 id="metaxisdata.v1.QualityAgentConversationKind">QualityAgentConversationKind</h3>
         <p>QualityAgentConversationKind is the kind of a quality-agent conversation</p><p>(room). OWNER_DM is the agent's single owner conversation; GROUP is one bound</p><p>external group chat.</p>
@@ -47050,7 +48130,7 @@ Empty for a top-level message. </p></td>
 
       
         <h3 id="metaxisdata.v1.QualityAgentImService">QualityAgentImService</h3>
-        <p>QualityAgentImService exposes the read-only room view of a quality agent's</p><p>external channel conversations. Reads are open to the agent's owner and to</p><p>administrators; the handlers enforce that boundary because agents.get is a</p><p>workspace baseline permission. Group members have no product-side view in</p><p>this release.</p>
+        <p>QualityAgentImService exposes a quality agent's external channel rooms and</p><p>their collaboration controls: the owner's room view, the action approvals</p><p>that group members can ask for, and explicit report sharing to a group.</p><p>Reads are open to the agent's owner and to administrators; decisions and</p><p>sharing require the current owner (or an administrator acting for an</p><p>ownerless agent). Handlers enforce that boundary because agents.get is a</p><p>workspace baseline permission. Group members have no product-side view in</p><p>this release.</p>
         <table class="enum-table">
           <thead>
             <tr><td>Method Name</td><td>Request Type</td><td>Response Type</td><td>Description</td></tr>
@@ -47079,6 +48159,43 @@ groups), newest activity first.</p></td>
                 <td><p>List one room&#39;s messages. Use after_version to poll for new messages or
 before_version to walk older history while the room is still receiving
 messages; page_token pages from the newest message and is an offset.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ListQualityAgentActionApprovals</td>
+                <td><a href="#metaxisdata.v1.ListQualityAgentActionApprovalsRequest">ListQualityAgentActionApprovalsRequest</a></td>
+                <td><a href="#metaxisdata.v1.ListQualityAgentActionApprovalsResponse">ListQualityAgentActionApprovalsResponse</a></td>
+                <td><p>List one agent&#39;s action approvals, newest first.</p></td>
+              </tr>
+            
+              <tr>
+                <td>GetQualityAgentActionApproval</td>
+                <td><a href="#metaxisdata.v1.GetQualityAgentActionApprovalRequest">GetQualityAgentActionApprovalRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentActionApproval">QualityAgentActionApproval</a></td>
+                <td><p>Read one action approval with its frozen plan and execution result.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ApproveQualityAgentActionApproval</td>
+                <td><a href="#metaxisdata.v1.ApproveQualityAgentActionApprovalRequest">ApproveQualityAgentActionApprovalRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentActionApproval">QualityAgentActionApproval</a></td>
+                <td><p>Approve a pending frozen plan. The owner (or an ownerless administrator)
+only; the independent executor runs the plan once afterwards.</p></td>
+              </tr>
+            
+              <tr>
+                <td>DenyQualityAgentActionApproval</td>
+                <td><a href="#metaxisdata.v1.DenyQualityAgentActionApprovalRequest">DenyQualityAgentActionApprovalRequest</a></td>
+                <td><a href="#metaxisdata.v1.QualityAgentActionApproval">QualityAgentActionApproval</a></td>
+                <td><p>Deny a pending frozen plan; nothing executes.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ShareQualityAgentReport</td>
+                <td><a href="#metaxisdata.v1.ShareQualityAgentReportRequest">ShareQualityAgentReportRequest</a></td>
+                <td><a href="#metaxisdata.v1.ShareQualityAgentReportResponse">ShareQualityAgentReportResponse</a></td>
+                <td><p>Share a ready report&#39;s summary and product link to one bound group room.
+The owner (or an ownerless administrator) only; no file is uploaded.</p></td>
               </tr>
             
           </tbody>
@@ -47126,6 +48243,56 @@ messages; page_token pages from the newest message and is an offset.</p></td>
                 <td>GET</td>
                 <td>/v1/{parent=workspaces/*/qualityAgents/*/conversations/*}/roomMessages</td>
                 <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ListQualityAgentActionApprovals</td>
+                <td>GET</td>
+                <td>/v1/{parent=workspaces/*/qualityAgents/*}/actionApprovals</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>GetQualityAgentActionApproval</td>
+                <td>GET</td>
+                <td>/v1/{name=workspaces/*/qualityAgents/*/actionApprovals/*}</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ApproveQualityAgentActionApproval</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/qualityAgents/*/actionApprovals/*}:approve</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>DenyQualityAgentActionApproval</td>
+                <td>POST</td>
+                <td>/v1/{name=workspaces/*/qualityAgents/*/actionApprovals/*}:deny</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ShareQualityAgentReport</td>
+                <td>POST</td>
+                <td>/v1/{conversation=workspaces/*/qualityAgents/*/conversations/*}:shareReport</td>
+                <td>*</td>
               </tr>
               
             

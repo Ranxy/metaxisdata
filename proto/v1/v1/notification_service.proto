@@ -237,6 +237,9 @@ enum NotificationType {
   // A bound group chat is waiting for the agent owner's approval, or the
   // agent's group access was suspended or revoked.
   NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING = 8;
+  // A group member asked for a quality action; the agent owner must approve or
+  // deny the frozen plan.
+  NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL = 9;
 }
 
 // NotificationSeverity ranks a notification for its recipient.
@@ -309,6 +312,7 @@ message Notification {
     ReportDetail report = 11;
     QualityAgentOwnershipDetail quality_agent_ownership = 12;
     QualityAgentGroupBindingDetail quality_agent_group_binding = 13;
+    QualityAgentActionApprovalDetail quality_agent_action_approval = 14;
   }
 }
 
@@ -409,6 +413,22 @@ message QualityAgentGroupBindingDetail {
   // awaiting_approval, approved, external, removed, dissolved, expired or
   // suspended.
   string reason = 6;
+}
+
+// QualityAgentActionApprovalDetail tells an agent owner that a frozen action
+// plan waits for a decision.
+message QualityAgentActionApprovalDetail {
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}
+  string agent = 1;
+  string agent_name = 2;
+  // Format: workspaces/{workspace}/qualityAgents/{quality_agent}/actionApprovals/{approval}
+  string approval = 3;
+  string conversation_title = 4;
+  // run_check, repair_check, control_check or adopt_pending_drafts.
+  string action = 5;
+  string summary = 6;
+  string requester_name = 7;
+  google.protobuf.Timestamp expires_at = 8;
 }
 
 message ListNotificationsRequest {

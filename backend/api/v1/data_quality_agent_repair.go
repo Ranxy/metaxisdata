@@ -268,9 +268,13 @@ func (s *DataQualityService) planAgentRun(ctx context.Context, agent *store.Qual
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("the agent principal no longer exists"))
 	}
 	agentCtx := context.WithValue(ctx, common.UserContextKey, actor)
+	workspaceID, err := s.store.GetWorkspaceID(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to read the workspace for the agent run")
+	}
 	response, err := s.RunQualityRules(agentCtx, connect.NewRequest(&v1pb.RunQualityRulesRequest{
 		Parent: "workspaces/-",
-		Rules:  []string{"qualityRules/" + rule.ResourceID},
+		Rules:  []string{common.FormatWorkspace(workspaceID) + "/qualityRules/" + rule.ResourceID},
 	}))
 	if err != nil {
 		return nil, err

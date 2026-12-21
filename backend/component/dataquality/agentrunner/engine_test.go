@@ -48,6 +48,7 @@ type fakeStore struct {
 	contract                *store.QualityContractMessage
 	participation           *store.QualityAgentParticipationLevels
 	actionable              bool
+	users                   map[int]*store.UserMessage
 	lead                    *store.QualityAgentSessionMessage
 	subagents               map[string]*store.QualityAgentSessionMessage
 	sessionsByID            map[int64]*store.QualityAgentSessionMessage
@@ -148,8 +149,11 @@ func (f *fakeStore) GetQualityAgentByID(context.Context, int64) (*store.QualityA
 }
 
 // GetUserByID returns the session's agent principal, which the permission gate
-// checks a tool against.
-func (*fakeStore) GetUserByID(context.Context, int) (*store.UserMessage, error) {
+// checks a tool against, unless a test configured a human requester.
+func (f *fakeStore) GetUserByID(_ context.Context, id int) (*store.UserMessage, error) {
+	if user := f.users[id]; user != nil {
+		return user, nil
+	}
 	return &store.UserMessage{ID: 7, Type: storepb.PrincipalType_SERVICE_ACCOUNT}, nil
 }
 

@@ -42,6 +42,21 @@ const (
 	// QualityAgentImServiceListQualityAgentRoomMessagesProcedure is the fully-qualified name of the
 	// QualityAgentImService's ListQualityAgentRoomMessages RPC.
 	QualityAgentImServiceListQualityAgentRoomMessagesProcedure = "/metaxisdata.v1.QualityAgentImService/ListQualityAgentRoomMessages"
+	// QualityAgentImServiceListQualityAgentActionApprovalsProcedure is the fully-qualified name of the
+	// QualityAgentImService's ListQualityAgentActionApprovals RPC.
+	QualityAgentImServiceListQualityAgentActionApprovalsProcedure = "/metaxisdata.v1.QualityAgentImService/ListQualityAgentActionApprovals"
+	// QualityAgentImServiceGetQualityAgentActionApprovalProcedure is the fully-qualified name of the
+	// QualityAgentImService's GetQualityAgentActionApproval RPC.
+	QualityAgentImServiceGetQualityAgentActionApprovalProcedure = "/metaxisdata.v1.QualityAgentImService/GetQualityAgentActionApproval"
+	// QualityAgentImServiceApproveQualityAgentActionApprovalProcedure is the fully-qualified name of
+	// the QualityAgentImService's ApproveQualityAgentActionApproval RPC.
+	QualityAgentImServiceApproveQualityAgentActionApprovalProcedure = "/metaxisdata.v1.QualityAgentImService/ApproveQualityAgentActionApproval"
+	// QualityAgentImServiceDenyQualityAgentActionApprovalProcedure is the fully-qualified name of the
+	// QualityAgentImService's DenyQualityAgentActionApproval RPC.
+	QualityAgentImServiceDenyQualityAgentActionApprovalProcedure = "/metaxisdata.v1.QualityAgentImService/DenyQualityAgentActionApproval"
+	// QualityAgentImServiceShareQualityAgentReportProcedure is the fully-qualified name of the
+	// QualityAgentImService's ShareQualityAgentReport RPC.
+	QualityAgentImServiceShareQualityAgentReportProcedure = "/metaxisdata.v1.QualityAgentImService/ShareQualityAgentReport"
 )
 
 // QualityAgentImServiceClient is a client for the metaxisdata.v1.QualityAgentImService service.
@@ -55,6 +70,18 @@ type QualityAgentImServiceClient interface {
 	// before_version to walk older history while the room is still receiving
 	// messages; page_token pages from the newest message and is an offset.
 	ListQualityAgentRoomMessages(context.Context, *connect.Request[v1.ListQualityAgentRoomMessagesRequest]) (*connect.Response[v1.ListQualityAgentRoomMessagesResponse], error)
+	// List one agent's action approvals, newest first.
+	ListQualityAgentActionApprovals(context.Context, *connect.Request[v1.ListQualityAgentActionApprovalsRequest]) (*connect.Response[v1.ListQualityAgentActionApprovalsResponse], error)
+	// Read one action approval with its frozen plan and execution result.
+	GetQualityAgentActionApproval(context.Context, *connect.Request[v1.GetQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error)
+	// Approve a pending frozen plan. The owner (or an ownerless administrator)
+	// only; the independent executor runs the plan once afterwards.
+	ApproveQualityAgentActionApproval(context.Context, *connect.Request[v1.ApproveQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error)
+	// Deny a pending frozen plan; nothing executes.
+	DenyQualityAgentActionApproval(context.Context, *connect.Request[v1.DenyQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error)
+	// Share a ready report's summary and product link to one bound group room.
+	// The owner (or an ownerless administrator) only; no file is uploaded.
+	ShareQualityAgentReport(context.Context, *connect.Request[v1.ShareQualityAgentReportRequest]) (*connect.Response[v1.ShareQualityAgentReportResponse], error)
 }
 
 // NewQualityAgentImServiceClient constructs a client for the metaxisdata.v1.QualityAgentImService
@@ -86,14 +113,49 @@ func NewQualityAgentImServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(qualityAgentImServiceMethods.ByName("ListQualityAgentRoomMessages")),
 			connect.WithClientOptions(opts...),
 		),
+		listQualityAgentActionApprovals: connect.NewClient[v1.ListQualityAgentActionApprovalsRequest, v1.ListQualityAgentActionApprovalsResponse](
+			httpClient,
+			baseURL+QualityAgentImServiceListQualityAgentActionApprovalsProcedure,
+			connect.WithSchema(qualityAgentImServiceMethods.ByName("ListQualityAgentActionApprovals")),
+			connect.WithClientOptions(opts...),
+		),
+		getQualityAgentActionApproval: connect.NewClient[v1.GetQualityAgentActionApprovalRequest, v1.QualityAgentActionApproval](
+			httpClient,
+			baseURL+QualityAgentImServiceGetQualityAgentActionApprovalProcedure,
+			connect.WithSchema(qualityAgentImServiceMethods.ByName("GetQualityAgentActionApproval")),
+			connect.WithClientOptions(opts...),
+		),
+		approveQualityAgentActionApproval: connect.NewClient[v1.ApproveQualityAgentActionApprovalRequest, v1.QualityAgentActionApproval](
+			httpClient,
+			baseURL+QualityAgentImServiceApproveQualityAgentActionApprovalProcedure,
+			connect.WithSchema(qualityAgentImServiceMethods.ByName("ApproveQualityAgentActionApproval")),
+			connect.WithClientOptions(opts...),
+		),
+		denyQualityAgentActionApproval: connect.NewClient[v1.DenyQualityAgentActionApprovalRequest, v1.QualityAgentActionApproval](
+			httpClient,
+			baseURL+QualityAgentImServiceDenyQualityAgentActionApprovalProcedure,
+			connect.WithSchema(qualityAgentImServiceMethods.ByName("DenyQualityAgentActionApproval")),
+			connect.WithClientOptions(opts...),
+		),
+		shareQualityAgentReport: connect.NewClient[v1.ShareQualityAgentReportRequest, v1.ShareQualityAgentReportResponse](
+			httpClient,
+			baseURL+QualityAgentImServiceShareQualityAgentReportProcedure,
+			connect.WithSchema(qualityAgentImServiceMethods.ByName("ShareQualityAgentReport")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // qualityAgentImServiceClient implements QualityAgentImServiceClient.
 type qualityAgentImServiceClient struct {
-	listQualityAgentConversations *connect.Client[v1.ListQualityAgentConversationsRequest, v1.ListQualityAgentConversationsResponse]
-	getQualityAgentConversation   *connect.Client[v1.GetQualityAgentConversationRequest, v1.QualityAgentConversation]
-	listQualityAgentRoomMessages  *connect.Client[v1.ListQualityAgentRoomMessagesRequest, v1.ListQualityAgentRoomMessagesResponse]
+	listQualityAgentConversations     *connect.Client[v1.ListQualityAgentConversationsRequest, v1.ListQualityAgentConversationsResponse]
+	getQualityAgentConversation       *connect.Client[v1.GetQualityAgentConversationRequest, v1.QualityAgentConversation]
+	listQualityAgentRoomMessages      *connect.Client[v1.ListQualityAgentRoomMessagesRequest, v1.ListQualityAgentRoomMessagesResponse]
+	listQualityAgentActionApprovals   *connect.Client[v1.ListQualityAgentActionApprovalsRequest, v1.ListQualityAgentActionApprovalsResponse]
+	getQualityAgentActionApproval     *connect.Client[v1.GetQualityAgentActionApprovalRequest, v1.QualityAgentActionApproval]
+	approveQualityAgentActionApproval *connect.Client[v1.ApproveQualityAgentActionApprovalRequest, v1.QualityAgentActionApproval]
+	denyQualityAgentActionApproval    *connect.Client[v1.DenyQualityAgentActionApprovalRequest, v1.QualityAgentActionApproval]
+	shareQualityAgentReport           *connect.Client[v1.ShareQualityAgentReportRequest, v1.ShareQualityAgentReportResponse]
 }
 
 // ListQualityAgentConversations calls
@@ -114,6 +176,35 @@ func (c *qualityAgentImServiceClient) ListQualityAgentRoomMessages(ctx context.C
 	return c.listQualityAgentRoomMessages.CallUnary(ctx, req)
 }
 
+// ListQualityAgentActionApprovals calls
+// metaxisdata.v1.QualityAgentImService.ListQualityAgentActionApprovals.
+func (c *qualityAgentImServiceClient) ListQualityAgentActionApprovals(ctx context.Context, req *connect.Request[v1.ListQualityAgentActionApprovalsRequest]) (*connect.Response[v1.ListQualityAgentActionApprovalsResponse], error) {
+	return c.listQualityAgentActionApprovals.CallUnary(ctx, req)
+}
+
+// GetQualityAgentActionApproval calls
+// metaxisdata.v1.QualityAgentImService.GetQualityAgentActionApproval.
+func (c *qualityAgentImServiceClient) GetQualityAgentActionApproval(ctx context.Context, req *connect.Request[v1.GetQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error) {
+	return c.getQualityAgentActionApproval.CallUnary(ctx, req)
+}
+
+// ApproveQualityAgentActionApproval calls
+// metaxisdata.v1.QualityAgentImService.ApproveQualityAgentActionApproval.
+func (c *qualityAgentImServiceClient) ApproveQualityAgentActionApproval(ctx context.Context, req *connect.Request[v1.ApproveQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error) {
+	return c.approveQualityAgentActionApproval.CallUnary(ctx, req)
+}
+
+// DenyQualityAgentActionApproval calls
+// metaxisdata.v1.QualityAgentImService.DenyQualityAgentActionApproval.
+func (c *qualityAgentImServiceClient) DenyQualityAgentActionApproval(ctx context.Context, req *connect.Request[v1.DenyQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error) {
+	return c.denyQualityAgentActionApproval.CallUnary(ctx, req)
+}
+
+// ShareQualityAgentReport calls metaxisdata.v1.QualityAgentImService.ShareQualityAgentReport.
+func (c *qualityAgentImServiceClient) ShareQualityAgentReport(ctx context.Context, req *connect.Request[v1.ShareQualityAgentReportRequest]) (*connect.Response[v1.ShareQualityAgentReportResponse], error) {
+	return c.shareQualityAgentReport.CallUnary(ctx, req)
+}
+
 // QualityAgentImServiceHandler is an implementation of the metaxisdata.v1.QualityAgentImService
 // service.
 type QualityAgentImServiceHandler interface {
@@ -126,6 +217,18 @@ type QualityAgentImServiceHandler interface {
 	// before_version to walk older history while the room is still receiving
 	// messages; page_token pages from the newest message and is an offset.
 	ListQualityAgentRoomMessages(context.Context, *connect.Request[v1.ListQualityAgentRoomMessagesRequest]) (*connect.Response[v1.ListQualityAgentRoomMessagesResponse], error)
+	// List one agent's action approvals, newest first.
+	ListQualityAgentActionApprovals(context.Context, *connect.Request[v1.ListQualityAgentActionApprovalsRequest]) (*connect.Response[v1.ListQualityAgentActionApprovalsResponse], error)
+	// Read one action approval with its frozen plan and execution result.
+	GetQualityAgentActionApproval(context.Context, *connect.Request[v1.GetQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error)
+	// Approve a pending frozen plan. The owner (or an ownerless administrator)
+	// only; the independent executor runs the plan once afterwards.
+	ApproveQualityAgentActionApproval(context.Context, *connect.Request[v1.ApproveQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error)
+	// Deny a pending frozen plan; nothing executes.
+	DenyQualityAgentActionApproval(context.Context, *connect.Request[v1.DenyQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error)
+	// Share a ready report's summary and product link to one bound group room.
+	// The owner (or an ownerless administrator) only; no file is uploaded.
+	ShareQualityAgentReport(context.Context, *connect.Request[v1.ShareQualityAgentReportRequest]) (*connect.Response[v1.ShareQualityAgentReportResponse], error)
 }
 
 // NewQualityAgentImServiceHandler builds an HTTP handler from the service implementation. It
@@ -153,6 +256,36 @@ func NewQualityAgentImServiceHandler(svc QualityAgentImServiceHandler, opts ...c
 		connect.WithSchema(qualityAgentImServiceMethods.ByName("ListQualityAgentRoomMessages")),
 		connect.WithHandlerOptions(opts...),
 	)
+	qualityAgentImServiceListQualityAgentActionApprovalsHandler := connect.NewUnaryHandler(
+		QualityAgentImServiceListQualityAgentActionApprovalsProcedure,
+		svc.ListQualityAgentActionApprovals,
+		connect.WithSchema(qualityAgentImServiceMethods.ByName("ListQualityAgentActionApprovals")),
+		connect.WithHandlerOptions(opts...),
+	)
+	qualityAgentImServiceGetQualityAgentActionApprovalHandler := connect.NewUnaryHandler(
+		QualityAgentImServiceGetQualityAgentActionApprovalProcedure,
+		svc.GetQualityAgentActionApproval,
+		connect.WithSchema(qualityAgentImServiceMethods.ByName("GetQualityAgentActionApproval")),
+		connect.WithHandlerOptions(opts...),
+	)
+	qualityAgentImServiceApproveQualityAgentActionApprovalHandler := connect.NewUnaryHandler(
+		QualityAgentImServiceApproveQualityAgentActionApprovalProcedure,
+		svc.ApproveQualityAgentActionApproval,
+		connect.WithSchema(qualityAgentImServiceMethods.ByName("ApproveQualityAgentActionApproval")),
+		connect.WithHandlerOptions(opts...),
+	)
+	qualityAgentImServiceDenyQualityAgentActionApprovalHandler := connect.NewUnaryHandler(
+		QualityAgentImServiceDenyQualityAgentActionApprovalProcedure,
+		svc.DenyQualityAgentActionApproval,
+		connect.WithSchema(qualityAgentImServiceMethods.ByName("DenyQualityAgentActionApproval")),
+		connect.WithHandlerOptions(opts...),
+	)
+	qualityAgentImServiceShareQualityAgentReportHandler := connect.NewUnaryHandler(
+		QualityAgentImServiceShareQualityAgentReportProcedure,
+		svc.ShareQualityAgentReport,
+		connect.WithSchema(qualityAgentImServiceMethods.ByName("ShareQualityAgentReport")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/metaxisdata.v1.QualityAgentImService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case QualityAgentImServiceListQualityAgentConversationsProcedure:
@@ -161,6 +294,16 @@ func NewQualityAgentImServiceHandler(svc QualityAgentImServiceHandler, opts ...c
 			qualityAgentImServiceGetQualityAgentConversationHandler.ServeHTTP(w, r)
 		case QualityAgentImServiceListQualityAgentRoomMessagesProcedure:
 			qualityAgentImServiceListQualityAgentRoomMessagesHandler.ServeHTTP(w, r)
+		case QualityAgentImServiceListQualityAgentActionApprovalsProcedure:
+			qualityAgentImServiceListQualityAgentActionApprovalsHandler.ServeHTTP(w, r)
+		case QualityAgentImServiceGetQualityAgentActionApprovalProcedure:
+			qualityAgentImServiceGetQualityAgentActionApprovalHandler.ServeHTTP(w, r)
+		case QualityAgentImServiceApproveQualityAgentActionApprovalProcedure:
+			qualityAgentImServiceApproveQualityAgentActionApprovalHandler.ServeHTTP(w, r)
+		case QualityAgentImServiceDenyQualityAgentActionApprovalProcedure:
+			qualityAgentImServiceDenyQualityAgentActionApprovalHandler.ServeHTTP(w, r)
+		case QualityAgentImServiceShareQualityAgentReportProcedure:
+			qualityAgentImServiceShareQualityAgentReportHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -180,4 +323,24 @@ func (UnimplementedQualityAgentImServiceHandler) GetQualityAgentConversation(con
 
 func (UnimplementedQualityAgentImServiceHandler) ListQualityAgentRoomMessages(context.Context, *connect.Request[v1.ListQualityAgentRoomMessagesRequest]) (*connect.Response[v1.ListQualityAgentRoomMessagesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.QualityAgentImService.ListQualityAgentRoomMessages is not implemented"))
+}
+
+func (UnimplementedQualityAgentImServiceHandler) ListQualityAgentActionApprovals(context.Context, *connect.Request[v1.ListQualityAgentActionApprovalsRequest]) (*connect.Response[v1.ListQualityAgentActionApprovalsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.QualityAgentImService.ListQualityAgentActionApprovals is not implemented"))
+}
+
+func (UnimplementedQualityAgentImServiceHandler) GetQualityAgentActionApproval(context.Context, *connect.Request[v1.GetQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.QualityAgentImService.GetQualityAgentActionApproval is not implemented"))
+}
+
+func (UnimplementedQualityAgentImServiceHandler) ApproveQualityAgentActionApproval(context.Context, *connect.Request[v1.ApproveQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.QualityAgentImService.ApproveQualityAgentActionApproval is not implemented"))
+}
+
+func (UnimplementedQualityAgentImServiceHandler) DenyQualityAgentActionApproval(context.Context, *connect.Request[v1.DenyQualityAgentActionApprovalRequest]) (*connect.Response[v1.QualityAgentActionApproval], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.QualityAgentImService.DenyQualityAgentActionApproval is not implemented"))
+}
+
+func (UnimplementedQualityAgentImServiceHandler) ShareQualityAgentReport(context.Context, *connect.Request[v1.ShareQualityAgentReportRequest]) (*connect.Response[v1.ShareQualityAgentReportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.QualityAgentImService.ShareQualityAgentReport is not implemented"))
 }

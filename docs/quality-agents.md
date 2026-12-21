@@ -13,10 +13,13 @@ The check engine itself — rules, schedules, statuses, issues and reports — i
 - **Data Quality → Agents** (`/data-quality/agents`) lists the agents you may see: administrators see every agent, other members see the
 ones they own.
 - **An agent's home** is its working page: the conversation with its owner, its **Team**, its **Patrol reports**, its
-**Needs you** ask list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Channels /
-Conversations / Team / Usage / Drafts** tabs keep the agent and its views visible; an administrator sees an additional **Debug** tab while the
+**Needs you** ask and action-approval list, its auto-adoption setting, and its scope and state. A breadcrumb and the **Conversation / Channels /
+Conversations / Approvals / Team / Usage / Drafts** tabs keep the agent and its views visible; an administrator sees an additional **Debug** tab while the
 runtime debug mode is on (see **Debug** below). **Conversations** is the read-only view of the agent's rooms — the owner
 direct message and its bound Feishu groups — with sender kinds, mention badges and unread counts; it has no input box.
+**Approvals** lists the agent's frozen action plans, and one approval's page shows its target, check, current → proposed
+value, exact draft ids, requester, source group, expiry, decision and execution result; the owner approves or denies a
+pending plan there.
 The conversation opens where you stopped reading, with a
 **New messages** line there (or at the top of the newest page when more arrived than it holds); on a first visit in this
 browser, or after its storage was cleared, it opens on the newest reply and that landing counts as read. It marks the
@@ -92,7 +95,8 @@ agents; editing the owner through the configuration dialog is refused. A transfe
 owner, so the cards in its conversation keep opening, and leaves the owner conversation history with the agent for the new
 owner to read; the previous owner loses access to the agent, its reports and its history immediately, while an administrator
 who was the previous owner keeps only administrator reads. The previous owner's Feishu direct-message binding is revoked in
-the same transfer.
+the same transfer. The same transaction moves pending action approvals to the new owner, so the previous owner loses
+approval authority immediately and the new owner decides them from **Needs you**, the Approvals tab or the Feishu card.
 - **Language** — English or Simplified Chinese, or *follow the owner*. The agent writes owner-visible answers, reports
 and escalations in this language; table names, column names and other identifiers stay unchanged. Raw work-session
 internals remain English.
@@ -265,12 +269,18 @@ owner conversation are the same conversation: messages from either side appear i
 and patrol reports are mirrored to the owner's direct message. The owner can answer a single-question ask by quoting its message in
 Feishu. The Feishu identity is linked with a one-time code the owner sends to the bot as `link <code>`.
 
-Internal groups the bot is added to become read-only rooms once the agent's owner or an administrator approves them; the owner
-adding the bot activates the room immediately. Group traffic runs in the agent's separate **group lane**, which batches several
-rooms in one wake, replies in threads, keeps per-room cursors and an ack guard, and cannot write checks, ask the owner or reach the
-owner's private conversation. External groups are rejected, guest access needs both the workspace and binding switches, and
-action approvals are not enabled in this release. The channel setup, group lifecycle, linking steps, retry behavior, retention,
-ownership transfer and failure modes are documented in [quality-agent-im.md](quality-agent-im.md).
+Internal groups the bot is added to become rooms once the agent's owner or an administrator approves them; the owner
+adding the bot activates the room immediately. Each room starts **READ_ONLY**; the owner or an administrator may switch it to
+**COLLABORATE**, where a linked active member can ask for drafts, a proposal or a publish request. Group traffic runs in the
+agent's separate **group lane**, which batches several rooms in one wake, replies in threads, keeps per-room cursors and an
+ack guard, and cannot ask the owner, use memory, message subagents or reach the owner's private conversation. A publish
+request never executes directly: it freezes a concrete plan and creates an action approval the owner decides in **Needs you**,
+the **Approvals** tab or a Feishu card; an independent runner revalidates and executes the plan once and records `STALE` or
+`FAILED` when the plan no longer holds. External groups are rejected, guest access needs both the workspace and binding
+switches, and agents can share one of their own ready reports into a group explicitly (summary and product link, no file).
+The channel setup, group lifecycle, linking steps, approvals, retry behavior, retention, ownership transfer and failure modes
+are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rollback steps are in
+[quality-agent-im-runbook.md](quality-agent-im-runbook.md).
 
 ## Troubleshooting
 
@@ -289,6 +299,8 @@ ownership transfer and failure modes are documented in [quality-agent-im.md](qua
 | A new owner has no Feishu direct messages | Ownership transfer revokes the old direct-message binding. The new owner connects Feishu and sends `link <code>` to the bot. |
 | A bound group does not answer | The binding may be pending or suspended, the sender may be unlinked without guest access, the binding's wake policy may exclude the message, or the agent may be Paused or Disabled. Pending bindings expire after seven days. |
 | A group reply is missing in Feishu | The group binding was suspended or revoked, the reply hit a DLP or permission refusal, or its retry budget ran out; the room history still shows the agent's reply. |
+| A group action request does not run | It creates a pending action approval. The owner must approve it in **Needs you**, on the **Approvals** tab or on the Feishu card; check the approval's status, error and execution result. A `STALE` plan was changed after it was frozen and was not applied. |
+| An approval card click is ignored | The click must come from the current owner's linked Feishu account (or an ownerless administrator). Another member, a non-owner, an unlinked operator or an already-decided approval does not execute anything; the product approval screen remains authoritative. |
 | The agent seems quiet after an update | It is inside the ten-minute owner update window and has scheduled itself for when the window opens. An ask and an answer to your own question are not delayed. |
 | An agent's answer is a fixed scope summary | Model analysis is off under Settings → Data Quality, or the agent's provider profile or model is unavailable (deleted, or all its models disabled); turn the switch on, or restore it under Settings → LLM providers, then edit the agent. |
 | A target the agent never checked stays unchecked | Triage admission needs a model; with the analysis switch off or the agent's pair unavailable it is not admitted. Fix the provider and the target is admitted on the next scan. |
@@ -297,6 +309,7 @@ ownership transfer and failure modes are documented in [quality-agent-im.md](qua
 ## See also
 
 - [data-quality.md](data-quality.md) — the check engine: writing and scheduling checks, statuses, issues, exports and reports.
-- [quality-agent-im.md](quality-agent-im.md) — Feishu channels, identity linking, owner direct messages, read-only group chats, retention and ownership transfer.
+- [quality-agent-im.md](quality-agent-im.md) — Feishu channels, identity linking, owner direct messages, read-only and collaborating group chats, action approvals, report sharing, retention and ownership transfer.
+- [quality-agent-im-runbook.md](quality-agent-im-runbook.md) — Feishu app setup, rollout, rollback, monitoring and support checks.
 - [mcp.md](mcp.md) — the read-only MCP surface, including the quality tools external consumers use.
 - [security-posture.md](security-posture.md) — the deliberate decisions behind agent reads, adoptions and delivered files.

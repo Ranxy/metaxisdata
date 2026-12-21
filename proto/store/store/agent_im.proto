@@ -129,6 +129,8 @@ enum QualityAgentOutboundKind {
   QUALITY_AGENT_OUTBOUND_KIND_UNSPECIFIED = 0;
   QUALITY_AGENT_OUTBOUND_KIND_TEXT = 1;
   QUALITY_AGENT_OUTBOUND_KIND_CARD = 2;
+  // Update the card identified by reply_to_external_id.
+  QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE = 3;
 }
 
 // QualityAgentOutboundState is the outbox row lifecycle.
@@ -139,4 +141,100 @@ enum QualityAgentOutboundState {
   QUALITY_AGENT_OUTBOUND_STATE_SENT = 3;
   QUALITY_AGENT_OUTBOUND_STATE_FAILED = 4;
   QUALITY_AGENT_OUTBOUND_STATE_CANCELLED = 5;
+}
+
+// QualityAgentActionKind is the frozen-plan action a group member asked the
+// agent to perform. Every kind is a publish action: it changes a check, a
+// case, or the review queue and therefore needs the owner's approval.
+enum QualityAgentActionKind {
+  QUALITY_AGENT_ACTION_KIND_UNSPECIFIED = 0;
+  QUALITY_AGENT_ACTION_KIND_RUN_CHECK = 1;
+  QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK = 2;
+  QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK = 3;
+  QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS = 4;
+}
+
+// QualityAgentActionApprovalStatus is the action approval lifecycle. PENDING
+// can become APPROVED, DENIED, EXPIRED or CANCELLED; APPROVED becomes EXECUTING,
+// and EXECUTING ends EXECUTED, FAILED or STALE. EXECUTED/FAILED/STALE/DENIED/
+// EXPIRED/CANCELLED are terminal.
+enum QualityAgentActionApprovalStatus {
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED = 0;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING = 1;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED = 2;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING = 3;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED = 4;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED = 5;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE = 6;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED = 7;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED = 8;
+  QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED = 9;
+}
+
+// QualityAgentPlannedDraft is one pending draft a frozen adoption plan names.
+message QualityAgentPlannedDraft {
+  // Format: workspaces/{workspace}/qualitySuggestions/{suggestion}
+  string id = 1;
+  string title = 2;
+  int64 number = 3;
+  string target = 4;
+  int32 target_type = 5;
+  string summary = 6;
+}
+
+// QualityAgentActionPlan is the materialized action the owner approves. It
+// carries both what the owner sees (target, check, current -> proposed) and the
+// facts the executor rechecks before applying it. Empty expected fields mean the
+// fact does not apply to this action.
+message QualityAgentActionPlan {
+  // The target GUID the action is scoped to; empty when an adoption spans targets.
+  string target = 1;
+  // Stored as metaxisdata.store.MetaType.
+  int32 target_type = 2;
+  // Human-readable target path and label.
+  string target_display = 3;
+  // Format: workspaces/{workspace}/qualityAgentCases/{case}.
+  string case = 4;
+  string case_display = 5;
+  // Format: workspaces/{workspace}/qualityRules/{rule}.
+  string check = 6;
+  int64 check_number = 7;
+  string check_title = 8;
+  string field = 9;
+  string current_value = 10;
+  string proposed_value = 11;
+  repeated string draft_ids = 12;
+  repeated QualityAgentPlannedDraft drafts = 13;
+  int32 expected_rule_revision = 14;
+  string expected_target_meta_hash = 15;
+  // Stored as store.QualityAgentCaseState.
+  int32 expected_case_state = 16;
+  int32 expected_case_attempts = 17;
+  // Stored as metaxisdata.store.QualityRuleState.
+  int32 expected_rule_state = 18;
+  bool expected_manual_lock = 19;
+  repeated string expected_pinned_fields = 20;
+  string expected_participation = 21;
+  string control_action = 22;
+  string summary = 23;
+  string impact = 24;
+  string risk = 25;
+}
+
+// QualityAgentActionExecutionResult is what one frozen-plan execution did.
+message QualityAgentActionExecutionResult {
+  string summary = 1;
+  string check = 2;
+  int64 check_number = 3;
+  int64 execution_number = 4;
+  int32 revision = 5;
+  string state = 6;
+  string field = 7;
+  string from = 8;
+  string to = 9;
+  repeated string draft_ids = 10;
+  repeated string adopted_drafts = 11;
+  repeated string skipped_drafts = 12;
+  repeated string failed_drafts = 13;
+  string room_message_id = 14;
 }

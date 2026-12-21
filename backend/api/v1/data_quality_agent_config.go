@@ -338,16 +338,17 @@ func (s *DataQualityService) qualityAgentViewerPermissions(ctx context.Context, 
 	}
 	ownerlessAdmin := !ownerActive && admin
 	return &v1pb.QualityAgentViewerPermissions{
-		CanSendOwnerDm:          isOwner || ownerlessAdmin,
-		CanReadConversation:     isOwner || admin,
-		CanStartOrPause:         isOwner || admin,
-		CanManageAdoption:       isOwner || admin,
-		CanManageAgent:          admin,
-		CanManageChannels:       admin,
-		CanManageAgentChannel:   isOwner || admin,
-		CanTransferOwnership:    isOwner || admin,
-		CanManageGroupBindings:  isOwner || admin,
-		CanApproveGroupBindings: isOwner || ownerlessAdmin,
+		CanSendOwnerDm:            isOwner || ownerlessAdmin,
+		CanReadConversation:       isOwner || admin,
+		CanStartOrPause:           isOwner || admin,
+		CanManageAdoption:         isOwner || admin,
+		CanManageAgent:            admin,
+		CanManageChannels:         admin,
+		CanManageAgentChannel:     isOwner || admin,
+		CanTransferOwnership:      isOwner || admin,
+		CanManageGroupBindings:    isOwner || admin,
+		CanApproveGroupBindings:   isOwner || ownerlessAdmin,
+		CanApproveActionApprovals: isOwner || ownerlessAdmin,
 	}
 }
 

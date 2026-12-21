@@ -179,6 +179,9 @@ func (e *Engine) executeTool(
 		}
 		return e.listIssues(ctx, agentSession, arguments)
 	case "control_check":
+		if isCollabSession(session) {
+			return e.requestCollabAction(ctx, session, agent, storepb.QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK, arguments)
+		}
 		var input struct {
 			Case   string `json:"case"`
 			Action string `json:"action"`
@@ -212,16 +215,25 @@ func (e *Engine) executeTool(
 		}
 		return result, nil
 	case "run_check":
+		if isCollabSession(session) {
+			return e.requestCollabAction(ctx, session, agent, storepb.QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_RUN_CHECK, arguments)
+		}
 		if err := rejectCaseReference("run_check", arguments); err != nil {
 			return "", err
 		}
 		return tools.RunCheck(ctx, agentSession, arguments)
 	case "repair_check":
+		if isCollabSession(session) {
+			return e.requestCollabAction(ctx, session, agent, storepb.QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK, arguments)
+		}
 		if err := rejectCaseReference("repair_check", arguments); err != nil {
 			return "", err
 		}
 		return tools.RepairCheck(ctx, agentSession, arguments)
 	case "propose_revision":
+		if isCollabSession(session) {
+			return e.collabProposeRevision(ctx, session, agent, arguments)
+		}
 		var input struct {
 			Case      string `json:"case"`
 			Field     string `json:"field"`
@@ -293,6 +305,9 @@ func (e *Engine) executeTool(
 	case "get_table_context":
 		return tools.GetTableContext(ctx, agentSession)
 	case "draft_checks":
+		if isCollabSession(session) {
+			return e.collabDraftChecks(ctx, session, agent, arguments, control, callID)
+		}
 		content, usage, err := tools.DraftChecks(ctx, agentSession, arguments)
 		// The drafting call is the agent's own model spend even though it happens
 		// inside a tool; the caller writes it on the tool's transcript row.
@@ -352,6 +367,9 @@ func (e *Engine) executeTool(
 		}
 		return marshalJSON(map[string]any{"scheduled": applied, "after_minutes": minutes})
 	case "adopt_pending_drafts":
+		if isCollabSession(session) {
+			return e.requestCollabAction(ctx, session, agent, storepb.QualityAgentActionKind_QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS, arguments)
+		}
 		return e.executeAdoptPendingDrafts(ctx, session, agent, arguments, control)
 	case "list_workspace_files":
 		return e.workspaceList(ctx, session, arguments)

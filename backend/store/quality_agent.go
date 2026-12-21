@@ -376,7 +376,12 @@ func (s *Store) UpdateQualityAgentAdoption(ctx context.Context, agentID int64, m
 
 // UpdateQualityAgentState moves one agent between DRAFT/ACTIVE/PAUSED/DISABLED.
 func (s *Store) UpdateQualityAgentState(ctx context.Context, agentID int64, state QualityAgentState) (*QualityAgentMessage, error) {
-	updated, err := scanQualityAgent(s.GetDB().QueryRowContext(ctx, `
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to begin the quality agent state transaction")
+	}
+	defer func() { _ = tx.Rollback() }()
+	updated, err := scanQualityAgent(tx.QueryRowContext(ctx, `
 		UPDATE quality_agent SET state = $2, updated_at = NOW()
 		WHERE id = $1
 		RETURNING `+qualityAgentColumns, agentID, int16(state)))
@@ -385,6 +390,30 @@ func (s *Store) UpdateQualityAgentState(ctx context.Context, agentID int64, stat
 			return nil, common.Errorf(common.NotFound, "quality agent %d not found", agentID)
 		}
 		return nil, errors.Wrap(err, "failed to update the quality agent state")
+	}
+	now := time.Now().UTC()
+	switch state {
+	case QualityAgentStatePaused:
+		if err := suspendQualityAgentGroupBindingsTx(ctx, tx, agentID, now); err != nil {
+			return nil, err
+		}
+		if err := cancelQualityAgentActionApprovalsForAgentTx(ctx, tx, agentID, "agent paused", now); err != nil {
+			return nil, err
+		}
+	case QualityAgentStateDisabled:
+		if err := revokeQualityAgentConversationsOnDisableTx(ctx, tx, agentID, now); err != nil {
+			return nil, err
+		}
+	case QualityAgentStateActive:
+		if err := resumeQualityAgentGroupBindingsTx(ctx, tx, agentID, now); err != nil {
+			return nil, err
+		}
+	case QualityAgentStateDraft:
+		// A draft agent has no live bindings yet.
+	default:
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, errors.Wrap(err, "failed to commit the quality agent state")
 	}
 	s.bumpAuthorizationGeneration()
 	return updated, nil
@@ -411,6 +440,13 @@ func (s *Store) DisableQualityAgent(ctx context.Context, resourceID string) (*Qu
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE principal SET deleted = TRUE WHERE id = $1`, principalID); err != nil {
 		return nil, errors.Wrap(err, "failed to deactivate the agent principal")
+	}
+	var agentID int64
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM quality_agent WHERE resource_id = $1`, resourceID).Scan(&agentID); err != nil {
+		return nil, errors.Wrap(err, "failed to read the disabled quality agent id")
+	}
+	if err := revokeQualityAgentConversationsOnDisableTx(ctx, tx, agentID, time.Now().UTC()); err != nil {
+		return nil, err
 	}
 	message, err := scanQualityAgent(tx.QueryRowContext(ctx,
 		`SELECT `+qualityAgentColumns+` FROM quality_agent WHERE resource_id = $1`, resourceID))

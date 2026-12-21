@@ -37,6 +37,7 @@ type OutboundClient interface {
 	SendCard(ctx context.Context, chatID, cardJSON, uuid string) (string, error)
 	ReplyText(ctx context.Context, messageID, text, uuid string, inThread bool) (string, error)
 	ReplyCard(ctx context.Context, messageID, cardJSON, uuid string, inThread bool) (string, error)
+	UpdateCard(ctx context.Context, messageID, cardJSON string) error
 }
 
 // OutboundClientFactory builds a client for one app credential pair.
@@ -168,6 +169,9 @@ func (w *OutboxWorker) Process(ctx context.Context) error {
 				slog.Int64("outbound", message.ID), log.WithError(err))
 		}
 	}
+	if pending, countErr := w.store.CountPendingQualityAgentOutboundMessages(ctx); countErr == nil {
+		w.metrics.SetAgentOutboundPending(pending)
+	}
 	return nil
 }
 
@@ -205,7 +209,8 @@ func (w *OutboxWorker) attempt(ctx context.Context, message *store.QualityAgentO
 	}
 	externalID, err := w.send(ctx, client, message, content)
 	w.markSent(message.ChannelID, message.ExternalChatID)
-	if err != nil && message.ReplyToExternalID != "" && feishu.ClassifyError(err) == feishu.ErrorKindThreadUnsupported {
+	if err != nil && message.Kind != storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE &&
+		message.ReplyToExternalID != "" && feishu.ClassifyError(err) == feishu.ErrorKindThreadUnsupported {
 		// A chat that cannot hold threads still gets the answer as a normal
 		// message instead of being silenced.
 		if waitErr := w.waitForChat(ctx, message.ChannelID, message.ExternalChatID); waitErr != nil {
@@ -332,6 +337,15 @@ func renderDismissEnvelope(content string) string {
 }
 
 func (w *OutboxWorker) send(ctx context.Context, client OutboundClient, message *store.QualityAgentOutboundMessage, content string) (string, error) {
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE {
+		if strings.TrimSpace(message.ReplyToExternalID) == "" {
+			return "", &feishu.APIError{HTTPStatus: 400, Msg: "a card update needs the target message id"}
+		}
+		if err := client.UpdateCard(ctx, message.ReplyToExternalID, content); err != nil {
+			return "", err
+		}
+		return message.ReplyToExternalID, nil
+	}
 	if message.ReplyToExternalID != "" {
 		if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
 			return client.ReplyCard(ctx, message.ReplyToExternalID, content, message.UUID, message.ReplyInThread)
@@ -342,6 +356,9 @@ func (w *OutboxWorker) send(ctx context.Context, client OutboundClient, message 
 }
 
 func (*OutboxWorker) sendNew(ctx context.Context, client OutboundClient, message *store.QualityAgentOutboundMessage, content string) (string, error) {
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE {
+		return "", errors.New("a card update needs a target message")
+	}
 	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
 		return client.SendCard(ctx, message.ExternalChatID, content, message.UUID)
 	}
@@ -407,6 +424,8 @@ func outboundKindLabel(kind storepb.QualityAgentOutboundKind) string {
 	switch kind {
 	case storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD:
 		return metrics.AgentChannelKindCard
+	case storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE:
+		return metrics.AgentChannelKindCardUpdate
 	default:
 		return metrics.AgentChannelKindText
 	}

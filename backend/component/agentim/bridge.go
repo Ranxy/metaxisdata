@@ -50,6 +50,7 @@ type groupBindingHooks struct {
 type Bridge struct {
 	*groupBindingHooks
 	handler      OwnerChannelHandler
+	cardHandler  CardActionHandler
 	now          func() time.Time
 	loadSettings func(ctx context.Context) (dataquality.Settings, error)
 }
@@ -79,6 +80,12 @@ func (b *Bridge) SetMetrics(m *metrics.Metrics) {
 	b.metrics = m
 }
 
+// SetCardActionHandler wires the owner-facing card callback decider. Nil
+// ignores card callbacks; product approval remains the authority.
+func (b *Bridge) SetCardActionHandler(handler CardActionHandler) {
+	b.cardHandler = handler
+}
+
 // Process handles one accepted event. api is the chat-metadata client for the
 // channel; group lifecycle events need it, while direct and group messages work
 // without it. Process returns an error only when the event should be retried; a
@@ -102,7 +109,15 @@ func (b *Bridge) Process(ctx context.Context, channel *store.QualityAgentChannel
 		return b.processMessage(ctx, channel, event)
 	case feishu.EventChatLifecycle:
 		return b.processChatLifecycle(ctx, channel, event, api)
-	case feishu.EventCardAction, feishu.EventUnknown:
+	case feishu.EventCardAction:
+		if event.Card == nil {
+			return EventOutcome{Ignored: true, Reason: "card action has no body"}, nil
+		}
+		if b.cardHandler == nil {
+			return EventOutcome{Ignored: true, Reason: "card actions are not enabled"}, nil
+		}
+		return b.cardHandler.HandleCardAction(ctx, channel, event.Card)
+	case feishu.EventUnknown:
 		return EventOutcome{Ignored: true, Reason: "event type is not handled in this batch"}, nil
 	default:
 		return EventOutcome{Ignored: true, Reason: "event type is not handled in this batch"}, nil

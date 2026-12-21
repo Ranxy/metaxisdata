@@ -437,6 +437,21 @@ func (s *Store) UnbindQualityAgentChannel(ctx context.Context, channelID int64) 
 		UPDATE quality_agent_channel SET updated_at = NOW() WHERE id = $1`, channelID); err != nil {
 		return errors.Wrap(err, "failed to touch the unbound channel")
 	}
+	if err := cancelQualityAgentActionApprovalsForChannelTx(ctx, tx, channelID, "channel unbound", time.Now().UTC()); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE quality_agent_conversation
+		SET archived_at = COALESCE(archived_at, NOW()), updated_at = NOW()
+		WHERE kind = 2
+			AND id IN (SELECT conversation_id FROM quality_agent_conversation_binding WHERE channel_id = $1)`, channelID); err != nil {
+		return errors.Wrap(err, "failed to archive the unbound channel's group rooms")
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM quality_agent_thread_participant
+		WHERE conversation_id IN (SELECT conversation_id FROM quality_agent_conversation_binding WHERE channel_id = $1)`, channelID); err != nil {
+		return errors.Wrap(err, "failed to drop the unbound channel's thread subscriptions")
+	}
 	if err := tx.Commit(); err != nil {
 		return errors.Wrap(err, "failed to commit the channel unbind")
 	}
@@ -449,7 +464,41 @@ func (s *Store) DeleteQualityAgentChannel(ctx context.Context, resourceID string
 	if resourceID == "" {
 		return common.Errorf(common.Invalid, "a channel resource id is required")
 	}
-	result, err := s.GetDB().ExecContext(ctx, `DELETE FROM quality_agent_channel WHERE resource_id = $1`, resourceID)
+	tx, err := s.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		return errors.Wrap(err, "failed to begin the channel deletion transaction")
+	}
+	defer func() { _ = tx.Rollback() }()
+	var channelID int64
+	if err := tx.QueryRowContext(ctx, `
+		SELECT id FROM quality_agent_channel WHERE resource_id = $1 FOR UPDATE`, resourceID).Scan(&channelID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return common.Errorf(common.NotFound, "the quality agent channel does not exist")
+		}
+		return errors.Wrap(err, "failed to lock the quality agent channel")
+	}
+	if err := cancelQualityAgentActionApprovalsForChannelTx(ctx, tx, channelID, "channel deleted", time.Now().UTC()); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE quality_agent_conversation
+		SET archived_at = COALESCE(archived_at, NOW()), updated_at = NOW()
+		WHERE kind = 2
+			AND id IN (SELECT conversation_id FROM quality_agent_conversation_binding WHERE channel_id = $1)`, channelID); err != nil {
+		return errors.Wrap(err, "failed to archive the deleted channel's group rooms")
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM quality_agent_thread_participant
+		WHERE conversation_id IN (SELECT conversation_id FROM quality_agent_conversation_binding WHERE channel_id = $1)`, channelID); err != nil {
+		return errors.Wrap(err, "failed to drop the deleted channel's thread subscriptions")
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE quality_agent_outbound_message
+		SET state = 5, last_error = 'channel deleted', updated_at = NOW()
+		WHERE channel_id = $1 AND state IN (1, 2)`, channelID); err != nil {
+		return errors.Wrap(err, "failed to cancel the deleted channel's outbound messages")
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM quality_agent_channel WHERE id = $1`, channelID)
 	if err != nil {
 		return errors.Wrap(err, "failed to delete the quality agent channel")
 	}
@@ -459,6 +508,9 @@ func (s *Store) DeleteQualityAgentChannel(ctx context.Context, resourceID string
 	}
 	if affected == 0 {
 		return common.Errorf(common.NotFound, "the quality agent channel does not exist")
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.Wrap(err, "failed to commit the channel deletion")
 	}
 	return nil
 }

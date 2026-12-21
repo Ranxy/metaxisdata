@@ -75,8 +75,14 @@ func (s *Store) TransferQualityAgentOwnership(ctx context.Context, agentID int64
 		WHERE o.state IN (1, 2)
 			AND o.conversation_id IN (
 				SELECT id FROM quality_agent_conversation WHERE agent_id = $1 AND kind = 1
-			)`, agentID, now); err != nil {
+	)`, agentID, now); err != nil {
 		return nil, errors.Wrap(err, "failed to cancel the former owner's pending messages")
+	}
+	// Pending action approvals remain addressable by the new owner: the approval
+	// row carries the owner it is addressed to, and a decision re-checks the
+	// current owner under lock as well.
+	if err := updateQualityAgentActionApprovalApproverTx(ctx, tx, agentID, newOwnerID, now); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit the ownership transfer")

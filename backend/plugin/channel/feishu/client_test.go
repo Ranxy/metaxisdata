@@ -527,6 +527,34 @@ func TestClientReplyTextRequestShape(t *testing.T) {
 	assert.Equal(t, true, replyBody["reply_in_thread"])
 }
 
+func TestClientUpdateCardUsesPatchAndContent(t *testing.T) {
+	t.Parallel()
+	cardJSON := `{"config":{"wide_screen_mode":true},"elements":[]}`
+	var (
+		method string
+		body   []byte
+	)
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			writeJSON(t, w, tokenOK())
+		case "/open-apis/im/v1/messages/om_card_1":
+			method = r.Method
+			body = readRequestBody(t, r)
+			writeJSON(t, w, map[string]any{"code": 0, "msg": "ok"})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	require.NoError(t, client.UpdateCard(context.Background(), "om_card_1", cardJSON))
+	require.Equal(t, http.MethodPatch, method)
+	var request map[string]any
+	require.NoError(t, json.Unmarshal(body, &request))
+	require.Equal(t, cardJSON, request["content"])
+	require.Error(t, client.UpdateCard(context.Background(), "", cardJSON), "a card update needs a message id")
+}
+
 func TestClientBotInfo(t *testing.T) {
 	t.Parallel()
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {

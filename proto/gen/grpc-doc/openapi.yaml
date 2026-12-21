@@ -6005,6 +6005,213 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/actionApprovals:
+        get:
+            tags:
+                - QualityAgentImService
+            description: List one agent's action approvals, newest first.
+            operationId: QualityAgentImService_ListQualityAgentActionApprovals
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: pageSize
+                  in: query
+                  description: Maximum number to return; defaults to 50, at most 100.
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageToken
+                  in: query
+                  description: A page token from a previous response.
+                  schema:
+                    type: string
+                - name: statuses
+                  in: query
+                  description: Optional status filter; default lists every status.
+                  schema:
+                    type: array
+                    items:
+                        enum:
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED
+                            - QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED
+                        type: string
+                        format: enum
+                - name: action
+                  in: query
+                  description: Optional action filter; default lists every action.
+                  schema:
+                    enum:
+                        - QUALITY_AGENT_ACTION_KIND_UNSPECIFIED
+                        - QUALITY_AGENT_ACTION_KIND_RUN_CHECK
+                        - QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK
+                        - QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK
+                        - QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS
+                    type: string
+                    format: enum
+                - name: conversation
+                  in: query
+                  description: Optional conversation (room) resource name filter.
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListQualityAgentActionApprovalsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/actionApprovals/{actionApproval}:
+        get:
+            tags:
+                - QualityAgentImService
+            description: Read one action approval with its frozen plan and execution result.
+            operationId: QualityAgentImService_GetQualityAgentActionApproval
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: actionApproval
+                  in: path
+                  description: The actionApproval id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentActionApproval'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/actionApprovals/{actionApproval}:approve:
+        post:
+            tags:
+                - QualityAgentImService
+            description: |-
+                Approve a pending frozen plan. The owner (or an ownerless administrator)
+                 only; the independent executor runs the plan once afterwards.
+            operationId: QualityAgentImService_ApproveQualityAgentActionApproval
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: actionApproval
+                  in: path
+                  description: The actionApproval id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ApproveQualityAgentActionApprovalRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentActionApproval'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/actionApprovals/{actionApproval}:deny:
+        post:
+            tags:
+                - QualityAgentImService
+            description: Deny a pending frozen plan; nothing executes.
+            operationId: QualityAgentImService_DenyQualityAgentActionApproval
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: actionApproval
+                  in: path
+                  description: The actionApproval id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/DenyQualityAgentActionApprovalRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/QualityAgentActionApproval'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/activity:
         get:
             tags:
@@ -6456,6 +6663,52 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/ListQualityAgentRoomMessagesResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/qualityAgents/{qualityAgent}/conversations/{conversation}:shareReport:
+        post:
+            tags:
+                - QualityAgentImService
+            description: |-
+                Share a ready report's summary and product link to one bound group room.
+                 The owner (or an ownerless administrator) only; no file is uploaded.
+            operationId: QualityAgentImService_ShareQualityAgentReport
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: qualityAgent
+                  in: path
+                  description: The qualityAgent id.
+                  required: true
+                  schema:
+                    type: string
+                - name: conversation
+                  in: path
+                  description: The conversation id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ShareQualityAgentReportRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ShareQualityAgentReportResponse'
                 default:
                     description: Default error response
                     content:
@@ -11136,6 +11389,19 @@ components:
                 approve:
                     type: boolean
                     description: approve records the decision; false denies the request.
+        ApproveQualityAgentActionApprovalRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}'
+                expectedRevision:
+                    type: integer
+                    description: Optional compare-and-set revision from the read; zero accepts the current row.
+                    format: int32
+            description: ApproveQualityAgentActionApprovalRequest approves a pending frozen plan.
         ApproveQualityAgentGroupBindingRequest:
             required:
                 - name
@@ -12710,6 +12976,19 @@ components:
                          from the same provider. It is a plain field rather than a segment of the
                          resource name because a subject is an opaque provider string that can
                          contain `/`, `@` and `:`.
+        DenyQualityAgentActionApprovalRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}'
+                expectedRevision:
+                    type: integer
+                    description: Optional compare-and-set revision from the read; zero accepts the current row.
+                    format: int32
+            description: DenyQualityAgentActionApprovalRequest denies a pending frozen plan.
         DependencyColumn:
             type: object
             properties:
@@ -14550,6 +14829,16 @@ components:
                         $ref: '#/components/schemas/OpenLineageTask'
                 nextPageToken:
                     type: string
+        ListQualityAgentActionApprovalsResponse:
+            type: object
+            properties:
+                qualityAgentActionApprovals:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentActionApproval'
+                nextPageToken:
+                    type: string
+            description: ListQualityAgentActionApprovalsResponse is one page of action approvals.
         ListQualityAgentAsksResponse:
             type: object
             properties:
@@ -15416,6 +15705,7 @@ components:
                         - NOTIFICATION_TYPE_REPORT
                         - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
                         - NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
+                        - NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL
                     type: string
                     format: enum
                 severity:
@@ -15452,6 +15742,8 @@ components:
                     $ref: '#/components/schemas/QualityAgentOwnershipDetail'
                 qualityAgentGroupBinding:
                     $ref: '#/components/schemas/QualityAgentGroupBindingDetail'
+                qualityAgentActionApproval:
+                    $ref: '#/components/schemas/QualityAgentActionApprovalDetail'
             description: |-
                 Notification is one in-app message for one recipient: the outcome of a sync
                  operation the recipient asked for, or an ingestion failure the workspace
@@ -15492,6 +15784,7 @@ components:
                             - NOTIFICATION_TYPE_REPORT
                             - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
                             - NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
+                            - NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL
                         type: string
                         format: enum
                     description: |-
@@ -15571,6 +15864,7 @@ components:
                         - NOTIFICATION_TYPE_REPORT
                         - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
                         - NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
+                        - NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL
                     type: string
                     format: enum
                 severity:
@@ -15656,6 +15950,7 @@ components:
                             - NOTIFICATION_TYPE_REPORT
                             - NOTIFICATION_TYPE_QUALITY_AGENT_OWNERSHIP
                             - NOTIFICATION_TYPE_QUALITY_AGENT_GROUP_BINDING
+                            - NOTIFICATION_TYPE_QUALITY_AGENT_ACTION_APPROVAL
                         type: string
                         format: enum
                     description: |-
@@ -16480,6 +16775,242 @@ components:
                 QualityAgent is one built-in quality agent: a service-account identity that exists
                  only as the in-process runner's IAM and audit actor, plus the runtime configuration
                  an administrator edits. There is no token or external API surface.
+        QualityAgentActionApproval:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/actionApprovals/{approval}'
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}'
+                conversation:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}'
+                conversationTitle:
+                    type: string
+                requestMessage:
+                    type: string
+                    description: 'Format: .../conversations/{conversation}/roomMessages/{room_message}'
+                requester:
+                    type: string
+                    description: 'Format: users/{user}; empty for an external requester.'
+                requesterName:
+                    type: string
+                action:
+                    enum:
+                        - QUALITY_AGENT_ACTION_KIND_UNSPECIFIED
+                        - QUALITY_AGENT_ACTION_KIND_RUN_CHECK
+                        - QUALITY_AGENT_ACTION_KIND_REPAIR_CHECK
+                        - QUALITY_AGENT_ACTION_KIND_CONTROL_CHECK
+                        - QUALITY_AGENT_ACTION_KIND_ADOPT_PENDING_DRAFTS
+                    type: string
+                    format: enum
+                plan:
+                    $ref: '#/components/schemas/QualityAgentActionPlan'
+                summary:
+                    type: string
+                risk:
+                    type: string
+                status:
+                    enum:
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED
+                        - QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED
+                    type: string
+                    format: enum
+                decidedBy:
+                    type: string
+                    description: 'Format: users/{user}; empty until decided or when the actor was removed.'
+                decidedByName:
+                    type: string
+                decidedAt:
+                    type: string
+                    format: date-time
+                executionStartedAt:
+                    type: string
+                    format: date-time
+                executedAt:
+                    type: string
+                    format: date-time
+                expiresAt:
+                    type: string
+                    format: date-time
+                executionResult:
+                    $ref: '#/components/schemas/QualityAgentActionExecutionResult'
+                error:
+                    type: string
+                statusReason:
+                    type: string
+                revision:
+                    type: integer
+                    description: Row revision for compare-and-set decisions.
+                    format: int32
+                planHash:
+                    type: string
+                canDecide:
+                    type: boolean
+                    description: True when the caller may approve or deny this pending approval.
+                createTime:
+                    type: string
+                    format: date-time
+                updateTime:
+                    type: string
+                    format: date-time
+            description: |-
+                QualityAgentActionApproval is one frozen action plan waiting for or decided
+                 by the agent owner. It is distinct from an old approval-kind ask, which is
+                 about adopting pending drafts through the review queue.
+        QualityAgentActionApprovalDetail:
+            type: object
+            properties:
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{quality_agent}'
+                agentName:
+                    type: string
+                approval:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{quality_agent}/actionApprovals/{approval}'
+                conversationTitle:
+                    type: string
+                action:
+                    type: string
+                    description: run_check, repair_check, control_check or adopt_pending_drafts.
+                summary:
+                    type: string
+                requesterName:
+                    type: string
+                expiresAt:
+                    type: string
+                    format: date-time
+            description: |-
+                QualityAgentActionApprovalDetail tells an agent owner that a frozen action
+                 plan waits for a decision. The client renders the prose from the fields.
+        QualityAgentActionExecutionResult:
+            type: object
+            properties:
+                summary:
+                    type: string
+                check:
+                    type: string
+                checkNumber:
+                    type: string
+                executionNumber:
+                    type: string
+                revision:
+                    type: integer
+                    format: int32
+                state:
+                    type: string
+                field:
+                    type: string
+                from:
+                    type: string
+                to:
+                    type: string
+                draftIds:
+                    type: array
+                    items:
+                        type: string
+                adoptedDrafts:
+                    type: array
+                    items:
+                        type: string
+                skippedDrafts:
+                    type: array
+                    items:
+                        type: string
+                failedDrafts:
+                    type: array
+                    items:
+                        type: string
+                roomMessageId:
+                    type: string
+            description: QualityAgentActionExecutionResult is what one frozen-plan execution did.
+        QualityAgentActionPlan:
+            type: object
+            properties:
+                target:
+                    type: string
+                    description: The target GUID the action is scoped to; empty when an adoption spans targets.
+                targetType:
+                    type: integer
+                    description: Stored as metaxisdata.store.MetaType.
+                    format: int32
+                targetDisplay:
+                    type: string
+                    description: Human-readable target path and label.
+                case:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentCases/{case}.'
+                caseDisplay:
+                    type: string
+                check:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityRules/{rule}.'
+                checkNumber:
+                    type: string
+                checkTitle:
+                    type: string
+                field:
+                    type: string
+                currentValue:
+                    type: string
+                proposedValue:
+                    type: string
+                draftIds:
+                    type: array
+                    items:
+                        type: string
+                drafts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/QualityAgentPlannedDraft'
+                expectedRuleRevision:
+                    type: integer
+                    format: int32
+                expectedTargetMetaHash:
+                    type: string
+                expectedCaseState:
+                    type: integer
+                    description: Stored as store.QualityAgentCaseState.
+                    format: int32
+                expectedCaseAttempts:
+                    type: integer
+                    format: int32
+                expectedRuleState:
+                    type: integer
+                    description: Stored as metaxisdata.store.QualityRuleState.
+                    format: int32
+                expectedManualLock:
+                    type: boolean
+                expectedPinnedFields:
+                    type: array
+                    items:
+                        type: string
+                expectedParticipation:
+                    type: string
+                controlAction:
+                    type: string
+                summary:
+                    type: string
+                impact:
+                    type: string
+                risk:
+                    type: string
+            description: |-
+                QualityAgentActionPlan is the materialized action the owner approves. It
+                 carries both what the owner sees (target, check, current -> proposed) and the
+                 facts the executor rechecks before applying it. Empty expected fields mean the
+                 fact does not apply to this action.
         QualityAgentActivity:
             type: object
             properties:
@@ -17236,6 +17767,44 @@ components:
                     type: string
                     description: The new owner's display name.
             description: QualityAgentOwnershipDetail tells a member that an agent was handed to them.
+        QualityAgentPlannedDraft:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualitySuggestions/{suggestion}'
+                title:
+                    type: string
+                number:
+                    type: string
+                target:
+                    type: string
+                    description: The target GUID the draft belongs to.
+                targetType:
+                    enum:
+                        - UNSPECIFIED
+                        - INSTANCE
+                        - DATABASE
+                        - SCHEMA
+                        - TABLE
+                        - EXTERNAL_TABLE
+                        - EXTERNAL_DATASET
+                        - MANUAL_SQL
+                        - APPLICATION_SQL
+                        - VIEW
+                        - MATERIALIZED_VIEW
+                        - COLUMN
+                        - INDEX
+                        - FOREIGN_KEY
+                        - PROCEDURE
+                        - FUNCTION
+                        - SEQUENCE
+                        - OPENLINEAGE
+                    type: string
+                    format: enum
+                summary:
+                    type: string
+            description: QualityAgentPlannedDraft is one pending draft a frozen adoption plan names.
         QualityAgentQuestion:
             type: object
             properties:
@@ -18065,6 +18634,11 @@ components:
                     description: |-
                         The caller may approve a pending group binding. The owner, or an
                          administrator when the agent has no active owner.
+                canApproveActionApprovals:
+                    type: boolean
+                    description: |-
+                        The caller may approve or deny an action approval. The current owner, or
+                         an administrator when the agent has no active owner.
             description: |-
                 QualityAgentViewerPermissions is what the calling user may do with one agent.
                  It is computed on every read and never stored.
@@ -22020,6 +22594,35 @@ components:
                 etag:
                     type: string
                     description: The etag from the last GetWorkspaceIamPolicy. Empty means "do not check".
+        ShareQualityAgentReportRequest:
+            required:
+                - report
+                - conversation
+            type: object
+            properties:
+                report:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+                conversation:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}'
+            description: ShareQualityAgentReportRequest shares one report summary and link to a group.
+        ShareQualityAgentReportResponse:
+            type: object
+            properties:
+                report:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/reports/{report}'
+                conversation:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}/conversations/{conversation}'
+                roomMessage:
+                    type: string
+                    description: 'Format: .../conversations/{conversation}/roomMessages/{room_message}'
+                link:
+                    type: string
+                    description: The product link included when external_url is configured; empty otherwise.
+            description: ShareQualityAgentReportResponse names the message that was queued.
         SpatialIndexConfig:
             type: object
             properties:
@@ -23416,9 +24019,12 @@ tags:
     - name: OpenLineageService
     - name: QualityAgentImService
       description: |-
-        QualityAgentImService exposes the read-only room view of a quality agent's
-         external channel conversations. Reads are open to the agent's owner and to
-         administrators; the handlers enforce that boundary because agents.get is a
+        QualityAgentImService exposes a quality agent's external channel rooms and
+         their collaboration controls: the owner's room view, the action approvals
+         that group members can ask for, and explicit report sharing to a group.
+         Reads are open to the agent's owner and to administrators; decisions and
+         sharing require the current owner (or an administrator acting for an
+         ownerless agent). Handlers enforce that boundary because agents.get is a
          workspace baseline permission. Group members have no product-side view in
          this release.
     - name: ReportService

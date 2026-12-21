@@ -52,14 +52,21 @@ func (*Store) afterQualityAgentTranscriptAppendTx(
 			Mentions:       &storepb.QualityAgentRoomMentionList{},
 			Source:         "WEB",
 		}
-		if message.Role == storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER {
+		switch message.Role {
+		case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER:
 			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER
 			input.SenderName = ownerName
 			if ownerID.Valid && ownerID.Int32 > 0 {
 				value := ownerID.Int32
 				input.SenderPrincipalID = &value
 			}
-		} else {
+		case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ENGINE,
+			storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_SYSTEM:
+			// Runner-written owner notices are product-side system notes: they are
+			// not model prose, and the approval card is their Feishu copy.
+			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM
+			input.SenderName = "System"
+		default:
 			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_AGENT
 			input.SenderName = agentName
 			if input.SenderName == "" {
@@ -120,15 +127,18 @@ func (*Store) afterQualityAgentTranscriptAppendTx(
 }
 
 // qualityAgentRoomEligible reports which owner-lane rows become room history.
-// Owner questions and answers (USER/ASK) and owner-visible agent prose
-// (ASSISTANT/OWNER) are the room; internal prompts, tool rows and subagent
-// traffic are not.
+// Owner questions and answers (USER/ASK), owner-visible agent prose
+// (ASSISTANT/OWNER), and runner-written owner notices (ENGINE/NOTICE/OWNER)
+// are the room; internal prompts, tool rows and subagent traffic are not.
 func qualityAgentRoomEligible(message *QualityAgentTranscriptMessage) bool {
 	switch message.Role {
 	case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER:
 		return message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK
 	case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT:
 		return message.Audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER
+	case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ENGINE:
+		return message.Origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_NOTICE &&
+			message.Audience == storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER
 	default:
 		return false
 	}
