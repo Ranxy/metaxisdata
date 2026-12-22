@@ -20,93 +20,64 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
+	"github.com/Ranxy/metaxisdata/backend/plugin/channel/channeltest"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
-func groupMessageEvent(chatID, messageID, openID, text string, mentionedBot bool, threadID, rootID, parentID string) *feishu.Event {
-	return &feishu.Event{
+func groupMessageEvent(chatID, messageID, openID, text string, mentionedBot bool, threadID, rootID, parentID string) *ch.Event {
+	return &ch.Event{
 		EventID:   "evt_" + messageID,
 		EventType: "im.message.receive_v1",
-		Kind:      feishu.EventMessage,
-		Message: &feishu.MessageEvent{
+		Issuer:    imChannelIssuer,
+		Kind:      ch.EventMessage,
+		Message: &ch.MessageEvent{
 			MessageID:    messageID,
 			ChatID:       chatID,
-			ChatType:     "group",
+			ChatType:     ch.ChatTypeGroup,
 			MessageType:  "text",
 			Text:         text,
 			ThreadID:     threadID,
 			RootID:       rootID,
 			ParentID:     parentID,
-			SenderOpenID: openID,
-			SenderType:   "user",
+			Sender:       channelSender(openID, ""),
 			MentionedBot: mentionedBot,
 		},
 	}
 }
 
-func groupLifecycleEvent(eventID, eventType, chatID, operatorOpenID string, chat *feishu.ChatLifecycle) *feishu.Event {
-	lifecycle := &feishu.ChatLifecycle{EventType: eventType, ChatID: chatID, OperatorOpenID: operatorOpenID}
+func groupLifecycleEvent(eventID string, kind ch.ChatLifecycleKind, chatID, operatorOpenID string, chat *ch.ChatLifecycle) *ch.Event {
+	lifecycle := &ch.ChatLifecycle{Kind: kind, ChatID: chatID, Operator: channelSender(operatorOpenID, "")}
 	if chat != nil {
 		*lifecycle = *chat
-		lifecycle.EventType = eventType
+		lifecycle.Kind = kind
 		lifecycle.ChatID = chatID
-		if lifecycle.OperatorOpenID == "" {
-			lifecycle.OperatorOpenID = operatorOpenID
+		if lifecycle.Operator.ChannelLocalID == "" {
+			lifecycle.Operator = channelSender(operatorOpenID, lifecycle.Operator.Key.Subject)
 		}
 	}
-	return &feishu.Event{
+	return &ch.Event{
 		EventID:   eventID,
-		EventType: eventType,
-		Kind:      feishu.EventChatLifecycle,
+		EventType: string(kind),
+		Issuer:    imChannelIssuer,
+		Kind:      ch.EventChatLifecycle,
 		Chat:      lifecycle,
 	}
 }
 
+// fakeGroupChatAPI is a channeltest adapter scripted with chat metadata.
 type fakeGroupChatAPI struct {
-	mu      sync.Mutex
-	chats   []feishu.ChatInfo
-	infos   map[string]feishu.ChatInfo
-	listErr error
+	*channeltest.Fake
 }
 
-func newFakeGroupChatAPI(chats ...feishu.ChatInfo) *fakeGroupChatAPI {
-	api := &fakeGroupChatAPI{infos: map[string]feishu.ChatInfo{}}
-	for _, chat := range chats {
-		api.chats = append(api.chats, chat)
-		api.infos[chat.ChatID] = chat
-	}
-	return api
+func newFakeGroupChatAPI(chats ...ch.ChatInfo) *fakeGroupChatAPI {
+	adapter := channeltest.New().WithProvider(ch.ProviderFeishu)
+	adapter.SetChats(chats...)
+	return &fakeGroupChatAPI{Fake: adapter}
 }
 
-func (f *fakeGroupChatAPI) setChat(info feishu.ChatInfo) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.infos[info.ChatID] = info
-	f.chats = nil
-	for _, chat := range f.infos {
-		f.chats = append(f.chats, chat)
-	}
-}
-
-func (f *fakeGroupChatAPI) ChatInfo(_ context.Context, chatID string) (*feishu.ChatInfo, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	info, ok := f.infos[chatID]
-	if !ok {
-		return nil, &feishu.APIError{HTTPStatus: http.StatusNotFound, Code: 230002, Msg: "the bot is not in the chat"}
-	}
-	value := info
-	return &value, nil
-}
-
-func (f *fakeGroupChatAPI) ListChats(_ context.Context) ([]feishu.ChatInfo, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.listErr != nil {
-		return nil, f.listErr
-	}
-	return append([]feishu.ChatInfo(nil), f.chats...), nil
+func (f *fakeGroupChatAPI) setChat(info ch.ChatInfo) {
+	f.AddChat(info)
 }
 
 type fakeGroupBindingNotifier struct {
@@ -136,7 +107,7 @@ func TestQualityAgentGroupMessageBridgeEndToEnd(t *testing.T) {
 	bridge.SetGroupBindingNotifier(notifier)
 	worker := agentim.NewOutboxWorker(testEnv.Store)
 	client := &fakeOutboundClient{}
-	worker.SetClientFactory(func(_, _ string) agentim.OutboundClient { return client })
+	worker.SetAdapterFactory(outboundAdapterFactory(client))
 	worker.SetSendInterval(0)
 
 	agentID := fixture.agent.agent.ID
@@ -423,7 +394,7 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	bridge.SetGroupBindingNotifier(notifier)
 	worker := agentim.NewOutboxWorker(testEnv.Store)
 	client := &fakeOutboundClient{}
-	worker.SetClientFactory(func(_, _ string) agentim.OutboundClient { return client })
+	worker.SetAdapterFactory(outboundAdapterFactory(client))
 	worker.SetSendInterval(0)
 
 	ownerOpenID := fixture.ownerOpenID
@@ -431,15 +402,15 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	newPendingChat := "oc_it_life_pending"
 	externalChat := "oc_it_life_external"
 	api := newFakeGroupChatAPI(
-		feishu.ChatInfo{ChatID: fixture.chatID, Name: "Integration group", ChatMode: "group", OwnerID: ownerOpenID, ChatStatus: "normal"},
-		feishu.ChatInfo{ChatID: newOwnedChat, Name: "Owner created group", ChatMode: "group", OwnerID: ownerOpenID, ChatStatus: "normal"},
-		feishu.ChatInfo{ChatID: newPendingChat, Name: "Member created group", ChatMode: "group", OwnerID: "ou_life_other_owner", ChatStatus: "normal"},
-		feishu.ChatInfo{ChatID: externalChat, Name: "External group", ChatMode: "group", External: true, ChatStatus: "normal"},
+		ch.ChatInfo{ChatID: fixture.chatID, Name: "Integration group", Mode: "group", Owner: channelSender(ownerOpenID, "")},
+		ch.ChatInfo{ChatID: newOwnedChat, Name: "Owner created group", Mode: "group", Owner: channelSender(ownerOpenID, "")},
+		ch.ChatInfo{ChatID: newPendingChat, Name: "Member created group", Mode: "group", Owner: channelSender("ou_life_other_owner", "")},
+		ch.ChatInfo{ChatID: externalChat, Name: "External group", Mode: "group", External: true},
 	)
 
 	// The owner adds the bot to a new group: the binding activates and a welcome
 	// is queued once.
-	botAdded := groupLifecycleEvent("evt_life_add_owned", "im.chat.member.bot.added_v1", newOwnedChat, ownerOpenID, nil)
+	botAdded := groupLifecycleEvent("evt_life_add_owned", ch.ChatLifecycleBotAdded, newOwnedChat, ownerOpenID, nil)
 	outcome, err := bridge.Process(ctx, channel, botAdded, api)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "bot added was ignored: %s", outcome.Reason)
@@ -462,7 +433,7 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	require.Len(t, client.messages(), 1)
 
 	// Someone else adds the bot: the binding waits for the owner's approval.
-	botAddedPending := groupLifecycleEvent("evt_life_add_pending", "im.chat.member.bot.added_v1", newPendingChat, "ou_life_other_owner", nil)
+	botAddedPending := groupLifecycleEvent("evt_life_add_pending", ch.ChatLifecycleBotAdded, newPendingChat, "ou_life_other_owner", nil)
 	outcome, err = bridge.Process(ctx, channel, botAddedPending, api)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored)
@@ -481,7 +452,7 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	require.Equal(t, "awaiting_approval", pendingNotices[0].Reason)
 
 	// An external group is a hard reject: no binding is created.
-	botAddedExternal := groupLifecycleEvent("evt_life_add_external", "im.chat.member.bot.added_v1", externalChat, ownerOpenID, nil)
+	botAddedExternal := groupLifecycleEvent("evt_life_add_external", ch.ChatLifecycleBotAdded, externalChat, ownerOpenID, nil)
 	outcome, err = bridge.Process(ctx, channel, botAddedExternal, api)
 	require.NoError(t, err)
 	require.True(t, outcome.Ignored)
@@ -491,8 +462,8 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	require.Nil(t, externalBinding)
 
 	// A chat that becomes external is revoked immediately.
-	api.setChat(feishu.ChatInfo{ChatID: newPendingChat, Name: "Member created group", ChatMode: "group", External: true, ChatStatus: "normal"})
-	updatedExternal := groupLifecycleEvent("evt_life_ext", "im.chat.updated_v1", newPendingChat, "ou_life_other_owner", nil)
+	api.setChat(ch.ChatInfo{ChatID: newPendingChat, Name: "Member created group", Mode: "group", External: true})
+	updatedExternal := groupLifecycleEvent("evt_life_ext", ch.ChatLifecycleUpdated, newPendingChat, "ou_life_other_owner", nil)
 	outcome, err = bridge.Process(ctx, channel, updatedExternal, api)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored)
@@ -504,8 +475,8 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	require.Equal(t, "external", notices[len(notices)-1].Reason)
 
 	// A rename writes a SYSTEM note and updates the room title.
-	api.setChat(feishu.ChatInfo{ChatID: newOwnedChat, Name: "Owner created group v2", ChatMode: "group", OwnerID: ownerOpenID, ChatStatus: "normal"})
-	renamed := groupLifecycleEvent("evt_life_rename", "im.chat.updated_v1", newOwnedChat, ownerOpenID, nil)
+	api.setChat(ch.ChatInfo{ChatID: newOwnedChat, Name: "Owner created group v2", Mode: "group", Owner: channelSender(ownerOpenID, "")})
+	renamed := groupLifecycleEvent("evt_life_rename", ch.ChatLifecycleUpdated, newOwnedChat, ownerOpenID, nil)
 	outcome, err = bridge.Process(ctx, channel, renamed, api)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored)
@@ -519,8 +490,8 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	require.Contains(t, renameNote.Content, "Owner created group v2")
 
 	// A membership change writes a SYSTEM note without waking the agent.
-	added := groupLifecycleEvent("evt_life_member", "im.chat.member.user.added_v1", newOwnedChat, ownerOpenID,
-		&feishu.ChatLifecycle{AddedUserOpenIDs: []string{"ou_life_new_member"}})
+	added := groupLifecycleEvent("evt_life_member", ch.ChatLifecycleUserAdded, newOwnedChat, ownerOpenID,
+		&ch.ChatLifecycle{AddedUsers: []ch.Sender{channelSender("ou_life_new_member", "")}})
 	outcome, err = bridge.Process(ctx, channel, added, api)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored)
@@ -533,7 +504,7 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	require.Empty(t, unread, "system notes never wake the agent")
 
 	// Removing the bot revokes the binding and archives the room.
-	removed := groupLifecycleEvent("evt_life_bot_removed", "im.chat.member.bot.deleted_v1", newOwnedChat, "ou_life_other_owner", nil)
+	removed := groupLifecycleEvent("evt_life_bot_removed", ch.ChatLifecycleBotRemoved, newOwnedChat, "ou_life_other_owner", nil)
 	outcome, err = bridge.Process(ctx, channel, removed, api)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored)
@@ -562,16 +533,16 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	pendingReconcileChat := reconcileFixture.chatID + "_reconcile_pending"
 	externalReconcileChat := reconcileFixture.chatID + "_reconcile_external"
 	reconcileAPI := newFakeGroupChatAPI(
-		feishu.ChatInfo{ChatID: reconcileFixture.chatID, Name: "Integration group", ChatMode: "group", OwnerID: reconcileFixture.ownerOpenID, ChatStatus: "normal"},
-		feishu.ChatInfo{ChatID: ownerReconcileChat, Name: "Reconciled owner group", ChatMode: "group", OwnerID: reconcileFixture.ownerOpenID, ChatStatus: "normal"},
-		feishu.ChatInfo{ChatID: pendingReconcileChat, Name: "Reconciled pending group", ChatMode: "group", OwnerID: "ou_reconcile_other", ChatStatus: "normal"},
-		feishu.ChatInfo{ChatID: externalReconcileChat, Name: "Reconciled external group", ChatMode: "group", External: true, ChatStatus: "normal"},
+		ch.ChatInfo{ChatID: reconcileFixture.chatID, Name: "Integration group", Mode: "group", Owner: channelSender(reconcileFixture.ownerOpenID, "")},
+		ch.ChatInfo{ChatID: ownerReconcileChat, Name: "Reconciled owner group", Mode: "group", Owner: channelSender(reconcileFixture.ownerOpenID, "")},
+		ch.ChatInfo{ChatID: pendingReconcileChat, Name: "Reconciled pending group", Mode: "group", Owner: channelSender("ou_reconcile_other", "")},
+		ch.ChatInfo{ChatID: externalReconcileChat, Name: "Reconciled external group", Mode: "group", External: true},
 	)
 	reconcileNotifier := &fakeGroupBindingNotifier{}
 	reconciler := agentim.NewReconciler(testEnv.Store)
 	reconciler.SetGroupBindingNotifier(reconcileNotifier)
 	err = reconciler.Reconcile(ctx, []*store.QualityAgentChannelMessage{reconcileFixture.channel},
-		func(context.Context, *store.QualityAgentChannelMessage) (agentim.GroupAPI, error) {
+		func(context.Context, *store.QualityAgentChannelMessage) (ch.Adapter, error) {
 			return reconcileAPI, nil
 		})
 	require.NoError(t, err)
@@ -602,11 +573,9 @@ func TestQualityAgentGroupLifecycleAndReconcileEndToEnd(t *testing.T) {
 	require.True(t, removedNotice)
 
 	// A ListChats failure must not revoke anything.
-	reconcileAPI.mu.Lock()
-	reconcileAPI.listErr = errors.New("temporary outage")
-	reconcileAPI.mu.Unlock()
+	reconcileAPI.SetListChatsError(errors.New("temporary outage"))
 	err = reconciler.Reconcile(ctx, []*store.QualityAgentChannelMessage{reconcileFixture.channel},
-		func(context.Context, *store.QualityAgentChannelMessage) (agentim.GroupAPI, error) {
+		func(context.Context, *store.QualityAgentChannelMessage) (ch.Adapter, error) {
 			return reconcileAPI, nil
 		})
 	require.Error(t, err)

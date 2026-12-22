@@ -5,6 +5,7 @@ package qualityagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -16,7 +17,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -51,14 +52,76 @@ type fakeCardUpdate struct {
 	card      string
 }
 
-func (f *fakeOutboundClient) record(chatID, replyTo, text string, inThread bool, kind string) (string, error) {
+func (*fakeOutboundClient) Provider() ch.Provider { return ch.ProviderFeishu }
+
+func (*fakeOutboundClient) Capabilities() ch.Capabilities {
+	return ch.Capabilities{
+		DirectMessage: true, GroupChats: true, Threads: true, Mentions: true, RichText: true,
+		Cards: true, CardUpdate: true, Files: true, ChatMetadata: true, ChatList: true,
+		ExternalChatFlag: true, ChatDissolvedFlag: true, MembershipEvents: true, InboundConnection: true,
+	}
+}
+
+func (*fakeOutboundClient) BotInfo(context.Context) (ch.BotIdentity, error) {
+	return ch.BotIdentity{Provider: ch.ProviderFeishu, ChannelLocalID: "ou_it_bot", DisplayName: "IT Bot"}, nil
+}
+
+func (*fakeOutboundClient) Normalize(string, []byte, ch.BotIdentity) (*ch.Event, error) {
+	return nil, errors.New("the test adapter does not normalize raw events")
+}
+
+func (*fakeOutboundClient) SanitizeRaw(raw []byte) []byte { return raw }
+
+func (*fakeOutboundClient) Start(ctx context.Context, _ func(context.Context, *ch.Event)) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (*fakeOutboundClient) ChatInfo(context.Context, string) (*ch.ChatInfo, error) {
+	return nil, errors.New("the test adapter has no chat metadata")
+}
+
+func (*fakeOutboundClient) ListChats(context.Context) ([]ch.ChatInfo, error) {
+	return nil, errors.New("the test adapter has no chat metadata")
+}
+
+func (f *fakeOutboundClient) Send(_ context.Context, request ch.SendRequest) (string, error) {
+	if request.File != nil {
+		f.mu.Lock()
+		if f.uploadErr != nil {
+			err := f.uploadErr
+			f.mu.Unlock()
+			return "", err
+		}
+		if f.err != nil {
+			err := f.err
+			f.mu.Unlock()
+			return "", err
+		}
+		f.nextFile++
+		fileKey := fmt.Sprintf("file_v2_it_%d", f.nextFile)
+		f.uploads = append(f.uploads, fakeUpload{name: request.File.Name, data: append([]byte(nil), request.File.Data...), fileKey: fileKey})
+		f.mu.Unlock()
+		return f.record(request.ChatID, request.ReplyTo, "", fileKey, request.InThread, "file")
+	}
+	if request.Card != nil {
+		cardJSON, err := json.Marshal(request.Card)
+		if err != nil {
+			return "", err
+		}
+		return f.record(request.ChatID, request.ReplyTo, string(cardJSON), "", request.InThread, "card")
+	}
+	return f.record(request.ChatID, request.ReplyTo, request.Text, "", request.InThread, "post")
+}
+
+func (f *fakeOutboundClient) record(chatID, replyTo, text, fileKey string, inThread bool, kind string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return "", f.err
 	}
 	f.nextID++
-	f.sent = append(f.sent, fakeOutboundMessage{chatID: chatID, replyTo: replyTo, text: text, inThread: inThread, kind: kind})
+	f.sent = append(f.sent, fakeOutboundMessage{chatID: chatID, replyTo: replyTo, text: text, fileKey: fileKey, inThread: inThread, kind: kind})
 	return fmt.Sprintf("om_it_out_%d", f.nextID), nil
 }
 
@@ -74,77 +137,17 @@ func (f *fakeOutboundClient) setUploadErr(err error) {
 	f.uploadErr = err
 }
 
-func (f *fakeOutboundClient) SendText(_ context.Context, chatID, text, _ string) (string, error) {
-	return f.record(chatID, "", text, false, "text")
-}
-
-func (f *fakeOutboundClient) SendPost(_ context.Context, chatID, content, _ string) (string, error) {
-	return f.record(chatID, "", postMarkdown(content), false, "post")
-}
-
-func (f *fakeOutboundClient) SendCard(_ context.Context, chatID, cardJSON, _ string) (string, error) {
-	return f.record(chatID, "", cardJSON, false, "card")
-}
-
-func (f *fakeOutboundClient) ReplyText(_ context.Context, messageID, text, _ string, inThread bool) (string, error) {
-	return f.record("", messageID, text, inThread, "text")
-}
-
-func (f *fakeOutboundClient) ReplyPost(_ context.Context, messageID, content, _ string, inThread bool) (string, error) {
-	return f.record("", messageID, postMarkdown(content), inThread, "post")
-}
-
-func (f *fakeOutboundClient) ReplyCard(_ context.Context, messageID, cardJSON, _ string, inThread bool) (string, error) {
-	return f.record("", messageID, cardJSON, inThread, "card")
-}
-
-func (f *fakeOutboundClient) UploadFile(_ context.Context, fileName string, data []byte) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.uploadErr != nil {
-		return "", f.uploadErr
+func (f *fakeOutboundClient) UpdateCard(_ context.Context, update ch.CardUpdate) error {
+	cardJSON, err := json.Marshal(update.Card)
+	if err != nil {
+		return err
 	}
-	if f.err != nil {
-		return "", f.err
-	}
-	f.nextFile++
-	fileKey := fmt.Sprintf("file_v2_it_%d", f.nextFile)
-	f.uploads = append(f.uploads, fakeUpload{
-		name:    fileName,
-		data:    append([]byte(nil), data...),
-		fileKey: fileKey,
-	})
-	return fileKey, nil
-}
-
-func (f *fakeOutboundClient) SendFile(_ context.Context, chatID, fileKey, _ string) (string, error) {
-	return f.recordFile(chatID, "", fileKey, false)
-}
-
-func (f *fakeOutboundClient) ReplyFile(_ context.Context, messageID, fileKey, _ string, inThread bool) (string, error) {
-	return f.recordFile("", messageID, fileKey, inThread)
-}
-
-func (f *fakeOutboundClient) recordFile(chatID, replyTo, fileKey string, inThread bool) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.err != nil {
-		return "", f.err
-	}
-	f.nextID++
-	f.sent = append(f.sent, fakeOutboundMessage{
-		chatID: chatID, replyTo: replyTo, fileKey: fileKey, inThread: inThread, kind: "file",
-	})
-	return fmt.Sprintf("om_it_out_%d", f.nextID), nil
-}
-
-func (f *fakeOutboundClient) UpdateCard(_ context.Context, messageID, cardJSON string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
 		return f.err
 	}
-	f.updates = append(f.updates, fakeCardUpdate{messageID: messageID, card: cardJSON})
+	f.updates = append(f.updates, fakeCardUpdate{messageID: update.MessageID, card: string(cardJSON)})
 	return nil
 }
 
@@ -166,37 +169,20 @@ func (f *fakeOutboundClient) cardUpdates() []fakeCardUpdate {
 	return append([]fakeCardUpdate(nil), f.updates...)
 }
 
-func postMarkdown(content string) string {
-	var post struct {
-		ZhCN struct {
-			Content [][]struct {
-				Tag  string `json:"tag"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"zh_cn"`
-	}
-	if err := json.Unmarshal([]byte(content), &post); err != nil ||
-		len(post.ZhCN.Content) == 0 || len(post.ZhCN.Content[0]) == 0 {
-		return content
-	}
-	return post.ZhCN.Content[0][0].Text
-}
-
-func p2pEvent(channel *store.QualityAgentChannelMessage, openID, chatID, messageID, text string) *feishu.Event {
-	return &feishu.Event{
+func p2pEvent(channel *store.QualityAgentChannelMessage, openID, chatID, messageID, text string) *ch.Event {
+	return &ch.Event{
 		EventID:   "evt_" + messageID,
 		EventType: "im.message.receive_v1",
 		AppID:     channel.AppID,
-		TenantKey: "tenant_it",
-		Kind:      feishu.EventMessage,
-		Message: &feishu.MessageEvent{
-			MessageID:    messageID,
-			ChatID:       chatID,
-			ChatType:     "p2p",
-			MessageType:  "text",
-			Text:         text,
-			SenderOpenID: openID,
-			SenderType:   "user",
+		Issuer:    imChannelIssuer,
+		Kind:      ch.EventMessage,
+		Message: &ch.MessageEvent{
+			MessageID:   messageID,
+			ChatID:      chatID,
+			ChatType:    ch.ChatTypeDirect,
+			MessageType: "text",
+			Text:        text,
+			Sender:      channelSender(openID, ""),
 		},
 	}
 }
@@ -211,7 +197,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	bridge := agentim.NewBridge(testEnv.Store, service)
 	worker := agentim.NewOutboxWorker(testEnv.Store)
 	client := &fakeOutboundClient{}
-	worker.SetClientFactory(func(_, _ string) agentim.OutboundClient { return client })
+	worker.SetAdapterFactory(outboundAdapterFactory(client))
 
 	// A one-time code sent to the bot links a new Feishu identity, updates the
 	// owner DM's p2p binding and confirms by direct message.
@@ -229,7 +215,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 		p2pChatID = "oc_it_bridge_p2p"
 	)
 	linkEvent := p2pEvent(fixture.channel, p2pOpenID, p2pChatID, "om_it_bridge_link", "link "+code.Code)
-	linkEvent.Message.SenderUnionID = fixture.ownerUnionID
+	linkEvent.Message.Sender.Key.Subject = fixture.ownerUnionID
 	outcome, err := bridge.Process(ctx, fixture.channel, linkEvent, nil)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "the link command was ignored: %s", outcome.Reason)

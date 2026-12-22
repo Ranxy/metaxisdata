@@ -7,7 +7,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -16,7 +16,7 @@ import (
 // work and wake hints agree: full_room keeps every human message, relevant_only
 // keeps only what wakes the agent, and only relevant messages wake the collab
 // lane.
-func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event) (EventOutcome, error) {
+func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, event *ch.Event, adapter ch.Adapter) (EventOutcome, error) {
 	message := event.Message
 	if message.MessageID == "" {
 		b.metrics.CountAgentGroupMessage(metrics.AgentGroupMessageIgnored)
@@ -26,7 +26,7 @@ func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.Quality
 		b.metrics.CountAgentGroupMessage(metrics.AgentGroupMessageIgnored)
 		return EventOutcome{Ignored: true, Reason: "message has no chat id"}, nil
 	}
-	if message.SenderOpenID == "" {
+	if message.Sender.ChannelLocalID == "" {
 		b.metrics.CountAgentGroupMessage(metrics.AgentGroupMessageIgnored)
 		return EventOutcome{Ignored: true, Reason: "message has no sender"}, nil
 	}
@@ -81,7 +81,8 @@ func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.Quality
 	default:
 		return b.groupRefusal(ctx, channel, message, groupGuidancePaused)
 	}
-	sender, err := b.resolveGroupSender(ctx, channel, binding, message, event.TenantKey)
+	provider := providerForChannel(channel, adapter)
+	sender, err := b.resolveGroupSender(ctx, channel, binding, message, event.Issuer)
 	if err != nil {
 		return EventOutcome{}, err
 	}
@@ -98,7 +99,7 @@ func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.Quality
 		// history, relevant_only drops it, and a mention gets one guidance. An
 		// untrusted sender must not be able to subscribe the agent to a thread.
 		if groupMessageStored(false, binding.StoragePolicy) {
-			if _, err := b.insertGroupRoomMessage(ctx, channel, binding.ConversationID, sender, message, text, threadRootID); err != nil {
+			if _, err := b.insertGroupRoomMessage(ctx, channel, binding.ConversationID, sender, message, text, threadRootID, provider); err != nil {
 				return EventOutcome{}, err
 			}
 			b.metrics.CountAgentGroupMessage(metrics.AgentGroupMessageStored)
@@ -118,7 +119,7 @@ func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.Quality
 		b.metrics.CountAgentGroupMessage(metrics.AgentGroupMessageIgnored)
 		return EventOutcome{Ignored: true, Reason: "message is not relevant under the binding policy"}, nil
 	}
-	if _, err := b.insertGroupRoomMessage(ctx, channel, binding.ConversationID, sender, message, text, threadRootID); err != nil {
+	if _, err := b.insertGroupRoomMessage(ctx, channel, binding.ConversationID, sender, message, text, threadRootID, provider); err != nil {
 		return EventOutcome{}, err
 	}
 	b.metrics.CountAgentGroupMessage(metrics.AgentGroupMessageStored)
@@ -132,10 +133,10 @@ func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.Quality
 	return EventOutcome{}, nil
 }
 
-// resolveGroupSender resolves the Feishu sender against the channel's identity
+// resolveGroupSender resolves the channel sender against the identity
 // links and the binding's guest switches. The workspace guest switch is only
 // read when the sender is unlinked and the binding allows guests.
-func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, message *feishu.MessageEvent, issuer string) (groupSender, error) {
+func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, message *ch.MessageEvent, issuer string) (groupSender, error) {
 	resolution, err := b.store.ResolveImIdentity(ctx, &store.ImResolveInput{
 		Channel: channel,
 		Sender:  imSenderForMessage(channel, message, issuer),
@@ -175,7 +176,7 @@ func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityA
 // resolveGroupThreadRoot maps a reply onto the canonical thread root room
 // message and reports whether the agent authored that root. A nil root means
 // the reply is stored as a top-level message.
-func (b *Bridge) resolveGroupThreadRoot(ctx context.Context, binding *store.QualityAgentGroupBindingMessage, message *feishu.MessageEvent) (*int64, bool, error) {
+func (b *Bridge) resolveGroupThreadRoot(ctx context.Context, binding *store.QualityAgentGroupBindingMessage, message *ch.MessageEvent) (*int64, bool, error) {
 	if message.ThreadID == "" && message.RootID == "" && message.ParentID == "" {
 		return nil, false, nil
 	}
@@ -195,7 +196,7 @@ func (b *Bridge) resolveGroupThreadRoot(ctx context.Context, binding *store.Qual
 // ensureGroupThreadSubscription subscribes the agent before the reply is
 // inserted, so the reply's room version is beyond the seeded cursor and the
 // mention or agent-rooted reply starts unread.
-func (b *Bridge) ensureGroupThreadSubscription(ctx context.Context, binding *store.QualityAgentGroupBindingMessage, agentID int64, message *feishu.MessageEvent, threadRootID int64, rootAuthoredByAgent bool) (bool, error) {
+func (b *Bridge) ensureGroupThreadSubscription(ctx context.Context, binding *store.QualityAgentGroupBindingMessage, agentID int64, message *ch.MessageEvent, threadRootID int64, rootAuthoredByAgent bool) (bool, error) {
 	if message.MentionedBot || rootAuthoredByAgent {
 		if err := b.store.AddQualityAgentThreadParticipant(ctx, binding.ConversationID, threadRootID, agentID); err != nil {
 			return false, err
@@ -207,18 +208,18 @@ func (b *Bridge) ensureGroupThreadSubscription(ctx context.Context, binding *sto
 
 // insertGroupRoomMessage appends one human message to the group room. The
 // external message id makes a retried event return the existing row.
-func (b *Bridge) insertGroupRoomMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, conversationID int64, sender groupSender, message *feishu.MessageEvent, text string, threadRootID *int64) (*store.QualityAgentRoomMessage, error) {
+func (b *Bridge) insertGroupRoomMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, conversationID int64, sender groupSender, message *ch.MessageEvent, text string, threadRootID *int64, provider ch.Provider) (*store.QualityAgentRoomMessage, error) {
 	return b.store.CreateQualityAgentRoomMessageBumpVersion(ctx, &store.CreateQualityAgentRoomMessageInput{
 		WorkspaceID:         channel.WorkspaceID,
 		ConversationID:      conversationID,
 		SenderKind:          sender.Kind,
 		SenderPrincipalID:   sender.PrincipalID,
-		SenderExternalID:    message.SenderOpenID,
+		SenderExternalID:    message.Sender.ChannelLocalID,
 		SenderName:          sender.DisplayName,
 		Content:             text,
 		Mentions:            qualityAgentMentions(message.Mentions),
 		MentionedBot:        message.MentionedBot,
-		Source:              "FEISHU",
+		Source:              providerSource(provider),
 		ExternalMessageID:   message.MessageID,
 		ExternalThreadID:    message.ThreadID,
 		ExternalRootID:      message.RootID,
@@ -229,7 +230,7 @@ func (b *Bridge) insertGroupRoomMessage(ctx context.Context, channel *store.Qual
 
 // groupRefusal answers an unknown, pending, suspended or inactive group: nothing
 // is stored or woken, and a mention gets one rate-limited guidance.
-func (b *Bridge) groupRefusal(ctx context.Context, channel *store.QualityAgentChannelMessage, message *feishu.MessageEvent, kind string) (EventOutcome, error) {
+func (b *Bridge) groupRefusal(ctx context.Context, channel *store.QualityAgentChannelMessage, message *ch.MessageEvent, kind string) (EventOutcome, error) {
 	b.metrics.CountAgentGroupMessage(metrics.AgentGroupMessageRefused)
 	if message.MentionedBot {
 		return b.groupGuidance(ctx, channel, message, kind)
@@ -238,12 +239,12 @@ func (b *Bridge) groupRefusal(ctx context.Context, channel *store.QualityAgentCh
 }
 
 // groupGuidance queues one rate-limited guidance reply into the group chat.
-func (b *Bridge) groupGuidance(ctx context.Context, channel *store.QualityAgentChannelMessage, message *feishu.MessageEvent, kind string) (EventOutcome, error) {
+func (b *Bridge) groupGuidance(ctx context.Context, channel *store.QualityAgentChannelMessage, message *ch.MessageEvent, kind string) (EventOutcome, error) {
 	text := groupGuidanceText(kind)
 	if text == "" {
 		return EventOutcome{Ignored: true, Reason: kind}, nil
 	}
-	key := groupGuidanceKey(channel.ID, message.ChatID, message.SenderOpenID, kind, b.now())
+	key := groupGuidanceKey(channel.ID, message.ChatID, message.Sender.ChannelLocalID, kind, b.now())
 	if err := b.enqueueDirect(ctx, channel.ID, message.ChatID, text, key, nil, nil); err != nil {
 		return EventOutcome{}, err
 	}

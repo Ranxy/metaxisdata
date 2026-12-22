@@ -11,7 +11,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -19,9 +19,9 @@ import (
 // pass revokes and notifies.
 const maxExpirePendingPerPass = 100
 
-// GroupClientFunc returns the chat-metadata client for one channel. The runner
-// caches clients per channel; tests return a fake.
-type GroupClientFunc func(ctx context.Context, channel *store.QualityAgentChannelMessage) (GroupAPI, error)
+// GroupClientFunc returns the channel adapter for one channel. The runner
+// caches adapters per channel; tests return a fake.
+type GroupClientFunc func(ctx context.Context, channel *store.QualityAgentChannelMessage) (ch.Adapter, error)
 
 // Reconciler keeps group bindings aligned with the chats the bot is actually
 // in: it creates bindings for chats the bot joined while the service was down,
@@ -93,7 +93,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, channels []*store.QualityAge
 // ReconcileChannel aligns one channel's bindings with the chats its bot is in.
 // A ListChats failure returns before any revoke: a failed listing is not
 // evidence that the bot left every group.
-func (r *Reconciler) ReconcileChannel(ctx context.Context, channel *store.QualityAgentChannelMessage, api GroupAPI) error {
+func (r *Reconciler) ReconcileChannel(ctx context.Context, channel *store.QualityAgentChannelMessage, api ch.Adapter) error {
 	if channel == nil {
 		return errors.New("agentim: a channel is required to reconcile group bindings")
 	}
@@ -147,8 +147,8 @@ func (r *Reconciler) ReconcileChannel(ctx context.Context, channel *store.Qualit
 			}
 			continue
 		}
-		if binding.Status == storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING && chat.OwnerID != "" {
-			promoted, promoteErr := r.promoteOwnerPendingBinding(ctx, channel, binding, chat.OwnerID)
+		if binding.Status == storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING && chat.Owner.ChannelLocalID != "" {
+			promoted, promoteErr := r.promoteOwnerPendingBinding(ctx, channel, binding, chat.Owner.ChannelLocalID)
 			if promoteErr != nil {
 				return promoteErr
 			}
@@ -200,12 +200,12 @@ func (r *Reconciler) promoteOwnerPendingBinding(ctx context.Context, channel *st
 // createBindingForChat binds a chat the bot is in but the product has no live
 // binding for. The chat's linked owner auto-approves it; anything else waits for
 // approval.
-func (r *Reconciler) createBindingForChat(ctx context.Context, channel *store.QualityAgentChannelMessage, chat feishu.ChatInfo) error {
+func (r *Reconciler) createBindingForChat(ctx context.Context, channel *store.QualityAgentChannelMessage, chat ch.ChatInfo) error {
 	agent, err := r.store.GetQualityAgentByID(ctx, channel.AgentID)
 	if err != nil || agent == nil {
 		return err
 	}
-	chatOwnerOwner, err := qualityAgentLinkIsOwner(ctx, r.store, channel, chat.OwnerID, "", channel.TenantKey, agent)
+	chatOwnerOwner, err := qualityAgentLinkIsOwner(ctx, r.store, channel, chat.Owner.ChannelLocalID, "", channel.TenantKey, agent)
 	if err != nil {
 		return err
 	}

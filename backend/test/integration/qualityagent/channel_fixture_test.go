@@ -9,8 +9,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -58,6 +60,31 @@ func channelImSender(openID, unionID string) imidentity.Sender {
 		AliasKind: imidentity.AliasKindOpenID,
 		Alias:     openID,
 	}
+}
+
+// channelSender builds the neutral inbound sender facts for one test account.
+func channelSender(openID, unionID string) ch.Sender {
+	return ch.Sender{
+		Key:            ch.IdentityKey{Provider: ch.ProviderFeishu, Issuer: imChannelIssuer, Subject: unionID},
+		ChannelLocalID: openID,
+		Kind:           ch.SenderHuman,
+	}
+}
+
+// channelCardAction builds one neutral card button callback.
+func channelCardAction(operatorOpenID, operatorUnionID, chatID, messageID string, value map[string]any) *ch.CardAction {
+	return &ch.CardAction{
+		Operator:    channelSender(operatorOpenID, operatorUnionID),
+		ChatID:      chatID,
+		MessageID:   messageID,
+		ActionValue: value,
+	}
+}
+
+// outboundAdapterFactory returns a factory yielding the test adapter for every
+// channel; tests inject it instead of opening a real provider adapter.
+func outboundAdapterFactory(adapter ch.Adapter) agentim.AdapterFactory {
+	return func(ch.Provider, ch.Credentials) (ch.Adapter, error) { return adapter, nil }
 }
 
 // ensureChannelIssuer freezes the channel issuer and returns the refreshed row

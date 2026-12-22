@@ -1,28 +1,28 @@
 package agentimrunner
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Ranxy/metaxisdata/backend/component/agentim"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
+	"github.com/Ranxy/metaxisdata/backend/plugin/channel/channeltest"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 func TestChannelEventIDFallsBackFromHeaderToMessageToRaw(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "evt_1", channelEventID(&feishu.Event{EventID: "evt_1", Message: &feishu.MessageEvent{MessageID: "om_1"}}))
-	require.Equal(t, "message:om_1", channelEventID(&feishu.Event{Message: &feishu.MessageEvent{MessageID: "om_1"}}))
-	first := channelEventID(&feishu.Event{Raw: []byte(`{"event":1}`)})
-	second := channelEventID(&feishu.Event{Raw: []byte(`{"event":1}`)})
+	require.Equal(t, "evt_1", channelEventID(&ch.Event{EventID: "evt_1", Message: &ch.MessageEvent{MessageID: "om_1"}}))
+	require.Equal(t, "message:om_1", channelEventID(&ch.Event{Message: &ch.MessageEvent{MessageID: "om_1"}}))
+	first := channelEventID(&ch.Event{Raw: []byte(`{"event":1}`)})
+	second := channelEventID(&ch.Event{Raw: []byte(`{"event":1}`)})
 	require.NotEmpty(t, first)
 	require.Equal(t, first, second, "a retried body without an id must hash to the same key")
-	require.Empty(t, channelEventID(&feishu.Event{}))
+	require.Empty(t, channelEventID(&ch.Event{}))
 }
 
 func TestEventRetryBackoffGrowsToTheCeiling(t *testing.T) {
@@ -36,41 +36,60 @@ func TestEventRetryBackoffGrowsToTheCeiling(t *testing.T) {
 	require.Equal(t, 6*time.Hour, eventRetryBackoff(99))
 }
 
-type fakeGroupClient struct{}
-
-func (fakeGroupClient) ChatInfo(context.Context, string) (*feishu.ChatInfo, error) {
-	return nil, nil
-}
-
-func (fakeGroupClient) ListChats(context.Context) ([]feishu.ChatInfo, error) {
-	return nil, nil
-}
-
-func TestLookupCachedGroupClientReusesUntilAppOrCredentialChanges(t *testing.T) {
+func TestLookupCachedAdapterReusesUntilAppProviderOrCredentialChanges(t *testing.T) {
 	t.Parallel()
 
 	updatedAt := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	client := fakeGroupClient{}
-	cache := map[int64]cachedGroupClient{
-		1: {appID: "cli_a", updatedAt: updatedAt, client: client},
+	adapter := channeltest.New().WithProvider(ch.ProviderFeishu)
+	cache := map[int64]cachedAdapter{
+		1: {appID: "cli_a", provider: ch.ProviderFeishu, updatedAt: updatedAt, adapter: adapter},
 	}
-	channel := &store.QualityAgentChannelMessage{ID: 1, AppID: "cli_a", UpdatedAt: updatedAt}
+	channel := &store.QualityAgentChannelMessage{
+		ID:        1,
+		Provider:  storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU,
+		AppID:     "cli_a",
+		UpdatedAt: updatedAt,
+	}
 
-	cached, ok := lookupCachedGroupClient(cache, channel)
+	cached, ok := lookupCachedAdapter(cache, channel)
 	require.True(t, ok)
-	require.Equal(t, client, cached)
+	require.Equal(t, adapter, cached)
 
-	otherApp := &store.QualityAgentChannelMessage{ID: 1, AppID: "cli_b", UpdatedAt: updatedAt}
-	_, ok = lookupCachedGroupClient(cache, otherApp)
-	require.False(t, ok, "a rotated app id must rebuild the client")
+	otherApp := &store.QualityAgentChannelMessage{
+		ID:        1,
+		Provider:  storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU,
+		AppID:     "cli_b",
+		UpdatedAt: updatedAt,
+	}
+	_, ok = lookupCachedAdapter(cache, otherApp)
+	require.False(t, ok, "a rotated app id must rebuild the adapter")
 
-	otherCredential := &store.QualityAgentChannelMessage{ID: 1, AppID: "cli_a", UpdatedAt: updatedAt.Add(time.Minute)}
-	_, ok = lookupCachedGroupClient(cache, otherCredential)
-	require.False(t, ok, "a saved credential bumps updated_at and must rebuild the client")
+	otherProvider := &store.QualityAgentChannelMessage{
+		ID:        1,
+		Provider:  storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED,
+		AppID:     "cli_a",
+		UpdatedAt: updatedAt,
+	}
+	_, ok = lookupCachedAdapter(cache, otherProvider)
+	require.False(t, ok, "a changed provider must rebuild the adapter")
 
-	_, ok = lookupCachedGroupClient(cache, &store.QualityAgentChannelMessage{ID: 2, AppID: "cli_a", UpdatedAt: updatedAt})
+	otherCredential := &store.QualityAgentChannelMessage{
+		ID:        1,
+		Provider:  storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU,
+		AppID:     "cli_a",
+		UpdatedAt: updatedAt.Add(time.Minute),
+	}
+	_, ok = lookupCachedAdapter(cache, otherCredential)
+	require.False(t, ok, "a saved credential bumps updated_at and must rebuild the adapter")
+
+	_, ok = lookupCachedAdapter(cache, &store.QualityAgentChannelMessage{
+		ID:        2,
+		Provider:  storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU,
+		AppID:     "cli_a",
+		UpdatedAt: updatedAt,
+	})
 	require.False(t, ok, "another channel is not cached yet")
-	_, ok = lookupCachedGroupClient(cache, nil)
+	_, ok = lookupCachedAdapter(cache, nil)
 	require.False(t, ok)
 }
 
@@ -116,5 +135,3 @@ func TestDrainCleanupStopsOnPartialBatchErrorOrBatchCap(t *testing.T) {
 	}, "room messages")
 	require.Equal(t, 2, calls, "a failing delete ends the pass instead of retrying in a tight loop")
 }
-
-var _ agentim.GroupAPI = fakeGroupClient{}

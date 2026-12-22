@@ -22,7 +22,6 @@ import (
 	apiv1 "github.com/Ranxy/metaxisdata/backend/api/v1"
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/common/stacktrace"
-	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/component/audit"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentrunner"
@@ -39,6 +38,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
 	"github.com/Ranxy/metaxisdata/backend/mcp"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/plugin/lineage"
 	"github.com/Ranxy/metaxisdata/backend/runner/qualityrunner"
 	"github.com/Ranxy/metaxisdata/backend/runner/schemasync"
@@ -138,7 +138,7 @@ func configureGrpcRouters(
 	agentChannelService := apiv1.NewAgentChannelService(stores, iamManager)
 	agentChannelService.SetMetrics(m)
 	agentChannelService.SetTesterFactory(func(appID, appSecret string) apiv1.AgentChannelTester {
-		return agentim.NewFeishuTester(appID, appSecret)
+		return apiv1.NewChannelTester(ch.ProviderFeishu, appID, appSecret)
 	})
 	qualityAgentImService := apiv1.NewQualityAgentImService(stores, iamManager)
 	qualityAgentImService.SetMetrics(m)

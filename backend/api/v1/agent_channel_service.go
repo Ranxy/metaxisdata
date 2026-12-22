@@ -17,6 +17,7 @@ import (
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -25,9 +26,9 @@ const (
 	qualityAgentGroupBindingPrefix = "groupBindings/"
 )
 
-// AgentChannelTester checks one channel's credentials against Feishu. It is an
-// interface so the API tests never reach the network and the server can wire
-// the real adapter.
+// AgentChannelTester checks one channel's credentials through the compiled-in
+// adapter. It is an interface so the API tests never reach the network and the
+// server can wire the real adapter.
 type AgentChannelTester interface {
 	BotInfo(ctx context.Context) (botName, botOpenID string, err error)
 }
@@ -50,10 +51,35 @@ func NewAgentChannelService(stores *store.Store, iamChecker PermissionChecker) *
 	return &AgentChannelService{store: stores, iam: iamChecker}
 }
 
-// SetTesterFactory wires the Feishu credential test. Without it, testing a
+// SetTesterFactory wires the credential test. Without it, testing a
 // channel answers FailedPrecondition instead of pretending success.
 func (s *AgentChannelService) SetTesterFactory(factory AgentChannelTesterFactory) {
 	s.testerFactory = factory
+}
+
+// NewChannelTester builds a credential tester backed by one provider adapter
+// from the channel registry. The caller chooses the provider; the test itself
+// remains provider-neutral.
+func NewChannelTester(provider ch.Provider, appID, appSecret string) AgentChannelTester {
+	return &channelTester{provider: provider, appID: appID, appSecret: appSecret}
+}
+
+type channelTester struct {
+	provider  ch.Provider
+	appID     string
+	appSecret string
+}
+
+func (t *channelTester) BotInfo(ctx context.Context) (string, string, error) {
+	adapter, err := ch.Open(t.provider, ch.Credentials{AppID: t.appID, AppSecret: t.appSecret})
+	if err != nil {
+		return "", "", err
+	}
+	info, err := adapter.BotInfo(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	return info.DisplayName, info.ChannelLocalID, nil
 }
 
 // SetMetrics wires the group-binding lifecycle counters. Nil disables

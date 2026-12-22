@@ -2,25 +2,13 @@ package agentim
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 )
-
-// GroupAPI is the Feishu chat metadata surface the bridge reads to bind and
-// reconcile groups. *feishu.Client implements it; tests use a fake.
-type GroupAPI interface {
-	ChatInfo(ctx context.Context, chatID string) (*feishu.ChatInfo, error)
-	ListChats(ctx context.Context) ([]feishu.ChatInfo, error)
-}
-
-// GroupClientFactory builds a chat-metadata client for one app credential pair.
-// The runner uses it to cache one client per channel; tests return a fake.
-type GroupClientFactory func(appID, appSecret string) GroupAPI
 
 // GroupBindingNotice is one group-binding lifecycle notice for the agent's
 // owner. State is pending, active, suspended or revoked; Reason explains the
@@ -42,18 +30,6 @@ type GroupBindingNotice struct {
 type GroupBindingNotifier interface {
 	NotifyQualityAgentGroupBinding(ctx context.Context, notice GroupBindingNotice) error
 }
-
-// Feishu chat lifecycle event types the bridge reacts to. The adapter only
-// classifies im.chat.* events; the bridge decides which ones matter.
-const (
-	eventTypeBotAdded      = "im.chat.member.bot.added_v1"
-	eventTypeBotDeleted    = "im.chat.member.bot.deleted_v1"
-	eventTypeChatUpdated   = "im.chat.updated_v1"
-	eventTypeChatDisbanded = "im.chat.disbanded_v1"
-	eventTypeUserAdded     = "im.chat.member.user.added_v1"
-	eventTypeUserDeleted   = "im.chat.member.user.deleted_v1"
-	eventTypeUserWithdrawn = "im.chat.member.user.withdrawn_v1"
-)
 
 // groupTitleLimit mirrors the store's 200-byte cap on a conversation title.
 const groupTitleLimit = 200
@@ -176,10 +152,10 @@ func groupMessageStored(relevant bool, policy storepb.QualityAgentConversationSt
 // binding: an external chat is a hard reject and a dissolved chat has no room
 // left to bind. A fetched ChatInfo is authoritative; the event's flags only
 // apply when no ChatInfo was read.
-func chatRejectReason(info *feishu.ChatInfo, hint *feishu.ChatLifecycle) string {
+func chatRejectReason(info *ch.ChatInfo, hint *ch.ChatLifecycle) string {
 	external := info != nil && info.External
-	dissolved := info != nil && strings.EqualFold(strings.TrimSpace(info.ChatStatus), "dissolved")
-	if hint != nil && hint.External != nil && *hint.External {
+	dissolved := info != nil && info.Dissolved
+	if hint != nil && hint.External {
 		external = true
 	}
 	switch {
@@ -194,16 +170,16 @@ func chatRejectReason(info *feishu.ChatInfo, hint *feishu.ChatLifecycle) string 
 
 // chatTitleAndMode prefers the fetched ChatInfo and falls back to the event's
 // before/after snapshot when the chat client is unavailable.
-func chatTitleAndMode(info *feishu.ChatInfo, hint *feishu.ChatLifecycle) (title, mode string) {
+func chatTitleAndMode(info *ch.ChatInfo, hint *ch.ChatLifecycle) (title, mode string) {
 	if info != nil {
-		title, mode = strings.TrimSpace(info.Name), strings.TrimSpace(info.ChatMode)
+		title, mode = strings.TrimSpace(info.Name), strings.TrimSpace(info.Mode)
 	}
 	if hint != nil {
 		if title == "" {
 			title = strings.TrimSpace(hint.Name)
 		}
 		if mode == "" {
-			mode = strings.TrimSpace(hint.ChatMode)
+			mode = strings.TrimSpace(hint.Mode)
 		}
 	}
 	return title, mode
@@ -213,19 +189,14 @@ func chatTitleAndMode(info *feishu.ChatInfo, hint *feishu.ChatLifecycle) (title,
 // rejection means the bot is no longer in the chat or the chat is gone; a
 // transient failure must be retried and must never revoke a binding.
 func groupChatUnavailableReason(err error) (reason string, fatal bool) {
-	var apiErr *feishu.APIError
-	if errors.As(err, &apiErr) && apiErr != nil && apiErr.Code == 232009 {
+	kind, unavailable := ch.ChatUnavailable(err)
+	if !unavailable {
+		return "", false
+	}
+	if kind == ch.ErrorKindChatDissolved {
 		return bindingReasonDissolved, true
 	}
-	switch feishu.ClassifyError(err) {
-	case feishu.ErrorKindInvalid, feishu.ErrorKindPermanent:
-		return bindingReasonRemoved, true
-	case feishu.ErrorKindUnknown, feishu.ErrorKindRateLimited, feishu.ErrorKindTransient,
-		feishu.ErrorKindDLP, feishu.ErrorKindPermission, feishu.ErrorKindThreadUnsupported:
-		return "", false
-	default:
-		return "", false
-	}
+	return bindingReasonRemoved, true
 }
 
 // guidanceBucket is the 10-minute window a guidance key is scoped to.
@@ -324,12 +295,12 @@ func groupEffectiveTitle(title string) string {
 // groupMembershipSystemText is the room note written for a user join or leave
 // event. It counts people instead of naming them: the product does not mirror
 // the group's member list and must not leak open_ids into room history.
-func groupMembershipSystemText(eventType string, added, removed []string) string {
-	switch eventType {
-	case eventTypeUserAdded:
-		return groupMemberCountText(len(added), "joined")
-	case eventTypeUserDeleted, eventTypeUserWithdrawn:
-		return groupMemberCountText(len(removed), "left")
+func groupMembershipSystemText(kind ch.ChatLifecycleKind, added, removed int) string {
+	switch kind {
+	case ch.ChatLifecycleUserAdded:
+		return groupMemberCountText(added, "joined")
+	case ch.ChatLifecycleUserRemoved, ch.ChatLifecycleUserWithdrawn:
+		return groupMemberCountText(removed, "left")
 	default:
 		return ""
 	}
