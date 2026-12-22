@@ -10,6 +10,7 @@ package quality
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -498,6 +499,13 @@ type evidence struct {
 	Gaps        []string
 	Memories    []string
 	RuleCount   int
+	RuleOwners  []ruleOwnerCount
+}
+
+// ruleOwnerCount is one check owner and how many checks on the target it owns.
+type ruleOwnerCount struct {
+	Owner string `json:"owner"`
+	Count int    `json:"count"`
 }
 
 // gatherEvidence assembles the target's plan, rule count and confirmed memories. The
@@ -513,6 +521,23 @@ func (t *AgentTools) gatherEvidence(ctx context.Context, session AgentSession) (
 		return nil, errors.Wrap(err, "failed to read the target's rules")
 	}
 	result.RuleCount = len(rules)
+	owners := map[int32]int{}
+	for _, rule := range rules {
+		if rule != nil && rule.OwnerID != nil && *rule.OwnerID > 0 {
+			owners[*rule.OwnerID]++
+		}
+	}
+	ownerIDs := make([]int32, 0, len(owners))
+	for id := range owners {
+		ownerIDs = append(ownerIDs, id)
+	}
+	slices.Sort(ownerIDs)
+	for _, id := range ownerIDs {
+		result.RuleOwners = append(result.RuleOwners, ruleOwnerCount{
+			Owner: common.FormatUserUID(int(id)),
+			Count: owners[id],
+		})
+	}
 	contract, err := t.deps.Store.GetQualityContract(ctx, session.TargetGUID, session.TargetType)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to read the target's contract")
@@ -567,6 +592,9 @@ func (t *AgentTools) GetTargetSummary(ctx context.Context, session AgentSession)
 	if drafts, count, ok := t.targetPendingDrafts(ctx, session); ok {
 		summary["pendingDrafts"] = drafts
 		summary["pendingDraftCount"] = count
+	}
+	if len(evidence.RuleOwners) > 0 {
+		summary["ruleOwners"] = evidence.RuleOwners
 	}
 	return marshalJSON(summary)
 }

@@ -57,10 +57,28 @@ func (*Store) afterQualityAgentTranscriptAppendTx(
 		switch message.Role {
 		case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER:
 			input.SenderKind = storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER
-			input.SenderName = ownerName
-			if ownerID.Valid && ownerID.Int32 > 0 {
-				value := ownerID.Int32
-				input.SenderPrincipalID = &value
+			attributed := false
+			if message.SenderPrincipalID != nil && *message.SenderPrincipalID > 0 {
+				value := *message.SenderPrincipalID
+				var speakerName string
+				switch queryErr := tx.QueryRowContext(ctx,
+					`SELECT name FROM principal WHERE id = $1`, value).Scan(&speakerName); {
+				case queryErr == nil:
+					input.SenderPrincipalID = &value
+					input.SenderName = strings.TrimSpace(speakerName)
+					attributed = true
+				case errors.Is(queryErr, sql.ErrNoRows):
+					// Fall back to the owner attribution below.
+				default:
+					return errors.Wrap(queryErr, "failed to read the transcript speaker")
+				}
+			}
+			if !attributed {
+				input.SenderName = ownerName
+				if ownerID.Valid && ownerID.Int32 > 0 {
+					value := ownerID.Int32
+					input.SenderPrincipalID = &value
+				}
 			}
 		case storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ENGINE,
 			storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_SYSTEM:

@@ -26,6 +26,10 @@ type wakeControl struct {
 	// adoption tool is exposed only then: a scheduled or event wake must never
 	// adopt on its own.
 	ownerAsked bool
+	// ownerSpeakers are the verified human speakers whose ASK/CHANNEL rows are
+	// pending in this wake. They are resolved at wake start and never rendered
+	// with a principal id; whoami reads them.
+	ownerSpeakers []ownerSpeaker
 	// adoptionUsed reports that the adoption tool ran, so the automatic pass is
 	// suppressed for this wake.
 	adoptionUsed bool

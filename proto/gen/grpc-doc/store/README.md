@@ -1560,6 +1560,7 @@ QualityAgentMessage is one append-only transcript entry of a session.
 | reply_to | [string](#string) |  | The ask or request this message answers, as a resource id. |
 | room_message_id | [int64](#int64) |  | The room message this context row was derived from, when the generator arrived from a conversation; zero for internal runner/model rows. |
 | sender_external_id | [string](#string) |  | The external platform sender identifier (open_id) for a guest/external row; empty when the sender has a principal. |
+| sender_principal_id | [int32](#int32) |  | Product principal who spoke this owner-lane ASK/CHANNEL human row; zero for model/runner/subagent rows and rows whose speaker was not recorded. |
 
 
 

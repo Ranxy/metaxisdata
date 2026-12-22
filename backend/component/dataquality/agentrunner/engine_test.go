@@ -49,6 +49,8 @@ type fakeStore struct {
 	participation           *store.QualityAgentParticipationLevels
 	actionable              bool
 	users                   map[int]*store.UserMessage
+	agents                  []*store.QualityAgentMessage
+	agentDatabases          []string
 	lead                    *store.QualityAgentSessionMessage
 	subagents               map[string]*store.QualityAgentSessionMessage
 	sessionsByID            map[int64]*store.QualityAgentSessionMessage
@@ -175,9 +177,40 @@ func (f *fakeStore) ListQualityRules(_ context.Context, find *store.FindQualityR
 		if len(find.Numbers) > 0 && !slices.Contains(find.Numbers, rule.Number) {
 			continue
 		}
+		if find.OwnerID != nil && (rule.OwnerID == nil || *rule.OwnerID != *find.OwnerID) {
+			continue
+		}
+		if find.Scopes != nil {
+			matched := false
+			for _, scope := range find.Scopes {
+				if rule.TargetGUID == scope.ID || strings.HasPrefix(rule.TargetGUID, scope.ID+";") {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
 		rules = append(rules, rule)
 	}
 	return rules, nil
+}
+
+func (f *fakeStore) CountQualityRules(ctx context.Context, find *store.FindQualityRuleMessage) (int, error) {
+	rules, err := f.ListQualityRules(ctx, find)
+	if err != nil {
+		return 0, err
+	}
+	return len(rules), nil
+}
+
+func (f *fakeStore) ListQualityAgentDatabases(context.Context, int64) ([]string, error) {
+	return f.agentDatabases, nil
+}
+
+func (f *fakeStore) ListQualityAgents(context.Context) ([]*store.QualityAgentMessage, error) {
+	return f.agents, nil
 }
 
 func (f *fakeStore) ListQualityRulesByIDs(_ context.Context, ids []int64) ([]*store.QualityRuleMessage, error) {

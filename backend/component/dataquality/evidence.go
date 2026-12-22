@@ -138,6 +138,9 @@ type CheckDefinition struct {
 	Severity    string `json:"severity"`
 	Revision    int32  `json:"revision"`
 	Description string `json:"description,omitempty"`
+	// Owner is the product resource name of the check's owner (users/{user});
+	// empty when the check has no owner.
+	Owner string `json:"owner,omitempty"`
 	// Config is the protojson rendering of the config; it is omitted, with
 	// ConfigOmitted explaining why, when the rendering exceeds the inspection budget.
 	Config        string `json:"config,omitempty"`
@@ -185,6 +188,9 @@ func BuildCheckDefinition(rule *store.QualityRuleMessage) CheckDefinition {
 		Severity:    strings.TrimPrefix(rule.Severity.String(), "QUALITY_SEVERITY_"),
 		Revision:    rule.Revision,
 		Description: rule.Description,
+	}
+	if rule.OwnerID != nil && *rule.OwnerID > 0 {
+		definition.Owner = common.FormatUserUID(int(*rule.OwnerID))
 	}
 	if rule.Config == nil {
 		return definition

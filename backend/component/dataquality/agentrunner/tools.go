@@ -58,6 +58,7 @@ func handlesTool(name string) bool {
 		"record_asset_fact", "block_session", "schedule_wake", "send_lead_message",
 		"get_table_context", "draft_checks",
 		"get_scope_summary", "list_scope_targets", "list_pending_proposals",
+		"whoami",
 		"list_subagents", "get_subagent", "send_subagent_message", "list_requests",
 		"answer_request", "forward_request", "reply_owner", "ask_owner", "cancel_ask", "list_asks", "list_open_cases",
 		"list_issues",
@@ -318,6 +319,8 @@ func (e *Engine) executeTool(
 		return content, nil
 	case "get_scope_summary", "list_scope_targets", "list_pending_proposals":
 		return e.conversationToolResult(ctx, session, name)
+	case "whoami":
+		return e.whoami(ctx, session, agent, arguments, control)
 	case "block_session":
 		var input struct {
 			Code   string `json:"code"`

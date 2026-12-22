@@ -249,18 +249,19 @@ func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, w
 			return err
 		}
 		message, err = s.store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
-			SessionID:        conversation.ID,
-			WorkspaceID:      workspaceID,
-			Wake:             conversation.WakeCount + 1,
-			Role:             storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
-			Origin:           origin,
-			Content:          content,
-			Intent:           intent,
-			Audience:         storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-			ReplyTo:          replyTo,
-			RoomMessageID:    input.roomMessageID,
-			SenderExternalID: input.senderExternalID,
-			IdempotencyKey:   input.key,
+			SessionID:         conversation.ID,
+			WorkspaceID:       workspaceID,
+			Wake:              conversation.WakeCount + 1,
+			Role:              storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+			Origin:            origin,
+			Content:           content,
+			Intent:            intent,
+			Audience:          storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			ReplyTo:           replyTo,
+			RoomMessageID:     input.roomMessageID,
+			SenderExternalID:  input.senderExternalID,
+			SenderPrincipalID: principalIDPointer(int(input.principalID)),
+			IdempotencyKey:    input.key,
 		})
 		if err != nil {
 			return err
@@ -438,16 +439,17 @@ func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspac
 			}
 		}
 		leadMessage := &store.QualityAgentTranscriptMessage{
-			Wake:             conversation.WakeCount + 1,
-			Role:             storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
-			Origin:           input.origin,
-			Content:          envelope,
-			Intent:           storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER,
-			Audience:         storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-			ReplyTo:          dataquality.AskName(ask),
-			RoomMessageID:    input.roomMessageID,
-			SenderExternalID: input.senderExternalID,
-			IdempotencyKey:   input.key,
+			Wake:              conversation.WakeCount + 1,
+			Role:              storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+			Origin:            input.origin,
+			Content:           envelope,
+			Intent:            storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_ANSWER,
+			Audience:          storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			ReplyTo:           dataquality.AskName(ask),
+			RoomMessageID:     input.roomMessageID,
+			SenderExternalID:  input.senderExternalID,
+			SenderPrincipalID: principalIDPointer(int(input.principalID)),
+			IdempotencyKey:    input.key,
 		}
 		_, message, _, err = s.store.AnswerQualityAgentAskAtomic(ctx, ask.ResourceID, validated,
 			input.principalID, leadMessage, deliveries, time.Now().UTC())
@@ -563,16 +565,17 @@ func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspa
 			}
 		}
 		leadMessage := &store.QualityAgentTranscriptMessage{
-			Wake:             conversation.WakeCount + 1,
-			Role:             storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
-			Origin:           input.origin,
-			Content:          dismissContent,
-			Intent:           storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_DISMISS,
-			Audience:         storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
-			ReplyTo:          dataquality.AskName(ask),
-			RoomMessageID:    input.roomMessageID,
-			SenderExternalID: input.senderExternalID,
-			IdempotencyKey:   input.key,
+			Wake:              conversation.WakeCount + 1,
+			Role:              storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER,
+			Origin:            input.origin,
+			Content:           dismissContent,
+			Intent:            storepb.QualityAgentMessageIntent_QUALITY_AGENT_MESSAGE_INTENT_DISMISS,
+			Audience:          storepb.QualityAgentMessageAudience_QUALITY_AGENT_MESSAGE_AUDIENCE_OWNER,
+			ReplyTo:           dataquality.AskName(ask),
+			RoomMessageID:     input.roomMessageID,
+			SenderExternalID:  input.senderExternalID,
+			SenderPrincipalID: principalIDPointer(int(input.principalID)),
+			IdempotencyKey:    input.key,
 		}
 		_, message, _, err = s.store.DismissQualityAgentAskAtomic(ctx, ask.ResourceID, leadMessage, notices, time.Now().UTC())
 		return err
