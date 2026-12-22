@@ -158,12 +158,14 @@ is replacing the binary and restarting: pending migrations apply on startup,
 so keep the PostgreSQL backup discipline of the container flow (the notes
 below). That discipline also covers quality agent files and published reports:
 their bytes are stored in the metadata database, so a backup grows with what the
-agents delivered. Delivered files are bounded by the workspace's per-agent daily
-upload quota. Reports have no retention policy: agent publishes are bounded by
-the report quota, scheduled patrol reports by the patrol schedule (one per agent
-and period), and saved quality reports only by the per-caller request budget and
-deletion, so plan backups for reports that people save as well as for agent
-publishes.
+agents delivered. There is no daily file or report quota: delivered files keep only
+fixed limits (4 MiB per file, 20 files per message and 20 uploads per wake), and
+reports have no retention policy — a wake publishes at most one report of at most
+256 KiB, scheduled patrol reports are one per agent and period, and saved quality
+reports are bounded only by the per-caller request budget and deletion — so plan
+backups for delivered files and for reports that people save as well as for agent
+publishes. The workspace's monthly quality-agent token limit bounds model spend, not
+stored bytes.
 
 **Never run an old and a new binary side by side.** A binary that predates the
 connected-app refresh credential deletes and reinserts the grant row on a
