@@ -57,7 +57,7 @@
         <div class="flex items-start gap-3">
           <Checkbox
             id="agent-guest-read-only"
-            :checked="dataQuality.feishuGuestReadOnly"
+            :checked="dataQuality.imGuestReadOnly"
             :disabled="!canManage || savingSwitch"
             @update:checked="saveSwitch('guest', $event === true)"
           />
@@ -569,6 +569,8 @@ async function saveSwitch(kind: "im" | "guest", value: boolean) {
     if (kind === "im") {
       next.qualityAgentImEnabled = value;
     } else {
+      next.imGuestReadOnly = value;
+      // Keep the legacy field in step while older clients still read it.
       next.feishuGuestReadOnly = value;
     }
     const updated = await updateDataQualitySetting(next);

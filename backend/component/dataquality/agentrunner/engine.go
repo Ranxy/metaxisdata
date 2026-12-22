@@ -375,7 +375,7 @@ func (e *Engine) collabIncludeGuests(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return settings.FeishuGuestReadOnly, nil
+	return settings.GuestReadOnly(), nil
 }
 
 // NewEngine creates the deterministic engine.

@@ -17958,8 +17958,8 @@ is turned off. </p></td>
                   <td>feishu_guest_read_only</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether unlinked members of an internal group may read an agent as a guest
-when the group binding also allows guests. Off by default. </p></td>
+                  <td><p>Deprecated: use im_guest_read_only. Kept so an older client or stored row
+keeps its value while both fields are read together. </p></td>
                 </tr>
               
                 <tr>
@@ -17985,6 +17985,15 @@ means the server default (30); accepted range 0-3650. </p></td>
                   <td></td>
                   <td><p>How many days terminal outbound message rows are kept after their last
 send attempt. Zero means the server default (30); accepted range 0-3650. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>im_guest_read_only</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether unlinked members of an internal group may read an agent as a guest
+when the group binding also allows guests. Off by default. A stored legacy
+feishu_guest_read_only=true is read as true. </p></td>
                 </tr>
               
             </tbody>

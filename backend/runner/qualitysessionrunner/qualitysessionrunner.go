@@ -843,7 +843,7 @@ func (r *Runner) collabAgent(ctx context.Context, session *store.QualityAgentSes
 // collabNextWake schedules the group lane's next look: the fast gap while
 // relevant unread work remains, or the group idle cadence once it is caught up.
 func (r *Runner) collabNextWake(ctx context.Context, session *store.QualityAgentSessionMessage, settings dataquality.Settings) *time.Time {
-	hasWork, err := r.store.HasQualityAgentUnreadGroupWork(ctx, session.AgentID, settings.FeishuGuestReadOnly)
+	hasWork, err := r.store.HasQualityAgentUnreadGroupWork(ctx, session.AgentID, settings.GuestReadOnly())
 	if err != nil {
 		slog.Warn("failed to read the group lane's unread work",
 			slog.String("session", session.ResourceID), log.WithError(err))

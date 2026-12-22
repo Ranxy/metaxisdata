@@ -283,7 +283,7 @@ func TestQualityAgentGroupMessageBridgeEndToEnd(t *testing.T) {
 	setGuestSwitch := func(enabled bool) {
 		next, cloneOK := proto.Clone(originalQuality).(*v1pb.DataQualitySetting)
 		require.True(t, cloneOK)
-		next.FeishuGuestReadOnly = enabled
+		next.FeishuGuestReadOnly = enabled //nolint:staticcheck // legacy dual-read
 		_, updateErr := settingsClient.UpdateWorkspaceProfileSetting(ctx, withToken(testEnv.AdminToken(),
 			&v1pb.UpdateWorkspaceProfileSettingRequest{
 				Setting:    &v1pb.WorkspaceProfileSetting{DataQuality: next},

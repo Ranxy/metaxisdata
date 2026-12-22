@@ -523,3 +523,20 @@ func TestSettingsFromProfileResolvesRetentionFields(t *testing.T) {
 	require.Equal(t, 14, settings.QualityAgentEventRetentionDays)
 	require.Equal(t, 10, settings.QualityAgentOutboundRetentionDays)
 }
+
+func TestGuestReadOnlyReadsNeutralAndLegacyFields(t *testing.T) {
+	t.Parallel()
+
+	legacy := SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{FeishuGuestReadOnly: true}, //nolint:staticcheck // legacy dual-read
+	})
+	require.True(t, legacy.GuestReadOnly(), "a stored legacy row keeps its value")
+
+	neutral := SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{ImGuestReadOnly: true},
+	})
+	require.True(t, neutral.GuestReadOnly())
+	require.False(t, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{},
+	}).GuestReadOnly())
+}

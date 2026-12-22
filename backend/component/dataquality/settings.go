@@ -300,8 +300,11 @@ type Settings struct {
 	// the long connections, the inbound event inbox and the outbound queue. Off
 	// by default; stored messages and bindings are retained when it is off.
 	QualityAgentIMEnabled bool
-	// FeishuGuestReadOnly is the global half of the guest read-only switch. A
-	// group binding must also allow guests. Off by default.
+	// ImGuestReadOnly is the global half of the guest read-only switch. A group
+	// binding must also allow guests. Off by default.
+	ImGuestReadOnly bool
+	// FeishuGuestReadOnly is the legacy stored name of the same switch; read it
+	// through GuestReadOnly so a pre-upgrade row keeps its value.
 	FeishuGuestReadOnly bool
 	// QualityAgentRoomRetentionDays is how long a group room keeps messages.
 	// Always populated; cleanup never removes unread work.
@@ -326,6 +329,12 @@ type Settings struct {
 	// BaselineDefaults are what a check's learned baseline falls back to when the
 	// check leaves the policy unset. Always populated.
 	BaselineDefaults BaselineDefaults
+}
+
+// GuestReadOnly reports the effective workspace guest switch: the neutral
+// field or the legacy Feishu-named field, whichever a stored row or a test set.
+func (s Settings) GuestReadOnly() bool {
+	return s.ImGuestReadOnly || s.FeishuGuestReadOnly
 }
 
 // DefaultSettings returns the settings of a workspace that never saved any.
@@ -386,6 +395,7 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.TimeZone = timeZoneFromStore(dataQuality.GetTimeZone())
 	settings.AgentRunnerEnabled = dataQuality.GetAgentRunnerEnabled()
 	settings.QualityAgentIMEnabled = dataQuality.GetQualityAgentImEnabled()
+	settings.ImGuestReadOnly = dataQuality.GetImGuestReadOnly()
 	settings.FeishuGuestReadOnly = dataQuality.GetFeishuGuestReadOnly()
 	settings.QualityAgentRoomRetentionDays = boundedLimit(int(dataQuality.GetQualityAgentRoomRetentionDays()),
 		DefaultQualityAgentRoomRetentionDays, MaxQualityAgentRetentionDays)

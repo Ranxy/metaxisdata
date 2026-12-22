@@ -357,8 +357,8 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
   qualityAgentImEnabled: boolean;
 
   /**
-   * Whether unlinked members of an internal group may read an agent as a guest
-   * when the group binding also allows guests. Off by default.
+   * Deprecated: use im_guest_read_only. Kept so an older client or stored row
+   * keeps its value while both fields are read together.
    *
    * @generated from field: bool feishu_guest_read_only = 44;
    */
@@ -388,6 +388,15 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: int32 quality_agent_outbound_retention_days = 47;
    */
   qualityAgentOutboundRetentionDays: number;
+
+  /**
+   * Whether unlinked members of an internal group may read an agent as a guest
+   * when the group binding also allows guests. Off by default. A stored legacy
+   * feishu_guest_read_only=true is read as true.
+   *
+   * @generated from field: bool im_guest_read_only = 48;
+   */
+  imGuestReadOnly: boolean;
 };
 
 /**

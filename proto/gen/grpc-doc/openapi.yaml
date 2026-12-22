@@ -12918,8 +12918,8 @@ components:
                 feishuGuestReadOnly:
                     type: boolean
                     description: |-
-                        Whether unlinked members of an internal group may read an agent as a guest
-                         when the group binding also allows guests. Off by default.
+                        Deprecated: use im_guest_read_only. Kept so an older client or stored row
+                         keeps its value while both fields are read together.
                 qualityAgentRoomRetentionDays:
                     type: integer
                     description: |-
@@ -12939,6 +12939,12 @@ components:
                         How many days terminal outbound message rows are kept after their last
                          send attempt. Zero means the server default (30); accepted range 0-3650.
                     format: int32
+                imGuestReadOnly:
+                    type: boolean
+                    description: |-
+                        Whether unlinked members of an internal group may read an agent as a guest
+                         when the group binding also allows guests. Off by default. A stored legacy
+                         feishu_guest_read_only=true is read as true.
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.

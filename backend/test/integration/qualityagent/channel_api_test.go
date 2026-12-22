@@ -49,7 +49,7 @@ func TestQualityAgentChannelAndOwnershipAPI(t *testing.T) {
 	switched, ok := proto.Clone(originalQuality).(*v1pb.DataQualitySetting)
 	require.True(t, ok)
 	switched.QualityAgentImEnabled = true
-	switched.FeishuGuestReadOnly = true
+	switched.FeishuGuestReadOnly = true //nolint:staticcheck // legacy dual-read
 	_, err = settings.UpdateWorkspaceProfileSetting(ctx, withToken(testEnv.AdminToken(),
 		&v1pb.UpdateWorkspaceProfileSettingRequest{
 			Setting:    &v1pb.WorkspaceProfileSetting{DataQuality: switched},

@@ -230,7 +230,7 @@ func (s *QualityAgentImService) unreadGroupRoomCounts(ctx context.Context, agent
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to load the data quality settings"))
 	}
-	rooms, err := s.store.ListQualityAgentUnreadGroupRooms(ctx, agent.ID, settings.FeishuGuestReadOnly, maxQualityAgentUnreadGroupRooms)
+	rooms, err := s.store.ListQualityAgentUnreadGroupRooms(ctx, agent.ID, settings.GuestReadOnly(), maxQualityAgentUnreadGroupRooms)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list the unread group rooms")
 	}
