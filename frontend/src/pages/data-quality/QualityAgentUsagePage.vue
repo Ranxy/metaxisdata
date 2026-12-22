@@ -13,7 +13,7 @@
         >
           {{
             t("qualityAgent.usageTimeZone", {
-              zone: usageTimeZoneLabel(usage.timeZone),
+              zone: usageZone,
             })
           }}
         </span>
@@ -114,10 +114,10 @@
             />
           </div>
 
-          <!-- One card, four columns. The live lease and this hour's budget
-               answer the same question — what the runtime is doing right now —
-               and as two separate cards each held one number and a line of
-               prose in half a page of empty card. -->
+          <!-- The live lease and the workspace's monthly token budget both
+               answer what the runtime is doing right now, so they share one
+               card instead of each holding a number in half a page of empty
+               card. -->
           <Card>
             <CardHeader class="border-b">
               <div class="space-y-1">
@@ -168,64 +168,56 @@
               <section class="space-y-3 lg:border-l lg:pl-6">
                 <div class="space-y-0.5">
                   <h3 class="text-sm font-medium">
-                    {{ t("qualityAgent.usageBudgets") }}
+                    {{ t("qualityAgent.usageWorkspaceBudget") }}
                   </h3>
                   <p class="text-xs text-muted-foreground">
-                    {{ t("qualityAgent.usageBudgetHint") }}
+                    {{ t("qualityAgent.usageWorkspaceBudgetHint") }}
                   </p>
                 </div>
-                <!-- Label/value rows: a rolling-day budget label is too long
-                     for a stat cell, and rows never overflow the card. -->
                 <div
-                  v-if="budget"
+                  v-if="workspaceBudget"
                   class="space-y-3"
                 >
-                  <div class="flex items-baseline justify-between gap-3">
-                    <span class="text-sm text-muted-foreground">
-                      {{ t("qualityAgent.usageSubagentTokens") }}
-                    </span>
-                    <span class="text-sm font-medium tabular-nums">
-                      {{
-                        t("qualityAgent.usageRatio", {
-                          used: formatTokenCount(budget.subagentTokensLastHour, locale),
-                          limit: formatTokenCount(budget.subagentTokenLimit, locale),
-                        })
-                      }}
-                    </span>
+                  <div class="space-y-1.5">
+                    <div class="flex items-baseline justify-between gap-3">
+                      <span class="text-sm text-muted-foreground">
+                        {{ t("qualityAgent.usageWorkspaceTokens") }}
+                      </span>
+                      <span class="text-sm font-medium tabular-nums">
+                        {{ budgetRatioText }}
+                      </span>
+                    </div>
+                    <div
+                      class="h-1.5 overflow-hidden rounded-full bg-muted"
+                      role="progressbar"
+                      aria-valuemin="0"
+                      :aria-valuemax="workspaceBudgetMax"
+                      :aria-valuenow="workspaceBudgetUsed"
+                      :aria-valuetext="budgetRatioText"
+                      :aria-label="t('qualityAgent.usageWorkspaceBudget')"
+                    >
+                      <div
+                        class="h-full rounded-full transition-[width]"
+                        :class="
+                          workspaceBudgetExhausted ? 'bg-destructive' : 'bg-info'
+                        "
+                        :style="{ width: budgetBarWidth }"
+                      />
+                    </div>
                   </div>
-                  <div class="flex items-baseline justify-between gap-3">
-                    <span class="text-sm text-muted-foreground">
-                      {{ t("qualityAgent.usageSubagentWakes") }}
-                    </span>
-                    <span class="text-sm font-medium tabular-nums">
-                      {{
-                        t("qualityAgent.usageRatio", {
-                          used: formatNumber(budget.wakesLastHour),
-                          limit: formatNumber(budget.wakesPerHour),
-                        })
-                      }}
-                    </span>
-                  </div>
-                  <div class="flex items-baseline justify-between gap-3">
-                    <span class="text-sm text-muted-foreground">
-                      {{ t("qualityAgent.usageWrites") }}
-                    </span>
-                    <span class="text-sm font-medium tabular-nums">
-                      {{
-                        t("qualityAgent.usageRatio", {
-                          used: formatNumber(budget.writesLastDay),
-                          limit: formatNumber(budget.writesPerDay),
-                        })
-                      }}
-                    </span>
-                  </div>
-                  <p class="text-[11px] leading-snug text-muted-foreground">
-                    {{ t("qualityAgent.usageWritesHint") }}
-                  </p>
                   <p class="text-[11px] leading-snug text-muted-foreground">
                     {{
-                      t("qualityAgent.usageRetryAt", {
-                        time: budget.retryAt ? formatTime(budget.retryAt, locale) : "-",
+                      t("qualityAgent.usageWorkspaceWindow", {
+                        start: formatDateTime(
+                          workspaceBudget.periodStart,
+                          locale,
+                          { timeZone: usageZone }
+                        ),
+                        resets: formatDateTime(
+                          workspaceBudget.resetsAt,
+                          locale,
+                          { timeZone: usageZone }
+                        ),
                       })
                     }}
                   </p>
@@ -566,15 +558,11 @@ import {
   QualityAgentSessionRole,
   QualityAgentState,
   type QualityAgentUsage,
-  type QualityAgentUsageBudget,
   type QualityAgentUsageDay,
   type QualityAgentUsageSession,
+  type QualityAgentWorkspaceTokenBudget,
 } from "@/types/proto-es/v1/data_quality_service_pb";
-import {
-  formatDateTime,
-  formatRelativeTime,
-  formatTime,
-} from "@/utils/datetime";
+import { formatDateTime, formatRelativeTime } from "@/utils/datetime";
 import { formatNumber } from "@/utils/format";
 import {
   qualityAgentDebugRoute,
@@ -601,8 +589,8 @@ import {
 
 /**
  * One agent's token accounting: today's totals and lead/subagent split, the
- * window's daily buckets, the live running/parked snapshot and the hourly budget
- * a subagent is actually held to.
+ * window's daily buckets, the live running/parked snapshot and the workspace
+ * monthly token budget every quality agent shares.
  *
  * The numbers are provider-reported and therefore a lower bound, so the page
  * says so instead of presenting them as a bill. Nothing here polls: the two reads
@@ -683,9 +671,46 @@ const todayDate = computed(() =>
   usage.value === undefined ? "" : usageTodayDate(usage.value)
 );
 const live = computed(() => usage.value?.live);
-const budget = computed<QualityAgentUsageBudget | undefined>(
-  () => usage.value?.live?.budget
+const usageZone = computed(() =>
+  usageTimeZoneLabel(usage.value?.timeZone ?? "")
 );
+const workspaceBudget = computed<QualityAgentWorkspaceTokenBudget | undefined>(
+  () => usage.value?.live?.workspaceTokenBudget
+);
+const workspaceBudgetMax = computed(() =>
+  (workspaceBudget.value?.limit ?? 0n).toString()
+);
+const workspaceBudgetUsed = computed(() => {
+  const budget = workspaceBudget.value;
+  if (!budget) {
+    return "0";
+  }
+  // A spent budget stays pinned at the limit so the bar never reads past full.
+  return (budget.used > budget.limit ? budget.limit : budget.used).toString();
+});
+const workspaceBudgetExhausted = computed(() => {
+  const budget = workspaceBudget.value;
+  return budget !== undefined && budget.used >= budget.limit;
+});
+const budgetBarWidth = computed(() => {
+  const budget = workspaceBudget.value;
+  if (!budget || budget.limit <= 0n) {
+    return "0%";
+  }
+  const ratio = Number(budget.used) / Number(budget.limit);
+  const clamped = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
+  return `${clamped * 100}%`;
+});
+const budgetRatioText = computed(() => {
+  const budget = workspaceBudget.value;
+  if (!budget) {
+    return "";
+  }
+  return t("qualityAgent.usageRatio", {
+    used: formatTokenCount(budget.used, locale.value),
+    limit: formatTokenCount(budget.limit, locale.value),
+  });
+});
 
 /** The lead/subagent share of today, for the two cards' hints. */
 const split = computed(() => {

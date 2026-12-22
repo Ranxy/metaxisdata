@@ -37,6 +37,16 @@ describe("formatDateTime", () => {
     );
   });
 
+  it("renders an instant in an explicit time zone", () => {
+    const instant = new Date("2026-10-31T16:00:00Z");
+    expect(
+      formatDateTime(instant, "en-US", { timeZone: "Asia/Shanghai" })
+    ).toBe("11/01/2026, 00:00");
+    expect(formatDateTime(instant, "en-US", { timeZone: "UTC" })).toBe(
+      "10/31/2026, 16:00"
+    );
+  });
+
   it("falls back for a missing or unset timestamp", () => {
     expect(formatDateTime(undefined, "en-US")).toBe("-");
     expect(formatDateTime(null, "en-US")).toBe("-");

@@ -1511,14 +1511,6 @@ CREATE TABLE IF NOT EXISTS quality_agent (
     adoption_confidence_threshold DOUBLE PRECISION NOT NULL DEFAULT 0.7,
     adoption_allow_critical BOOLEAN NOT NULL DEFAULT FALSE,
     adoption_max_per_day INT4 NOT NULL DEFAULT 10,
-    conversation_messages_per_hour INT4 NOT NULL DEFAULT 60,
-    -- Per-agent budgets; zero means the server default. The server hard caps still
-    -- apply.
-    tokens_per_hour INT8 NOT NULL DEFAULT 0,
-    wakes_per_hour INT4 NOT NULL DEFAULT 0,
-    max_concurrent_sessions INT4 NOT NULL DEFAULT 0,
-    max_new_sessions_per_hour INT4 NOT NULL DEFAULT 0,
-    max_active_sessions INT4 NOT NULL DEFAULT 0,
     created_by INT4 REFERENCES principal(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -1534,16 +1526,6 @@ COMMENT ON COLUMN quality_agent.provider_model IS 'Model the agent runs on; the 
 COMMENT ON COLUMN quality_agent.capabilities IS 'JSON array of capability ids; validated against the server capability catalog';
 COMMENT ON COLUMN quality_agent.adoption_rule_types IS 'JSON array of QualityRuleType numbers; empty means the default low-risk set';
 ALTER SEQUENCE quality_agent_id_seq RESTART WITH 101;
-
--- A: TRIAGE and MONITOR are separate workloads. max_active_sessions/max_new_sessions_per_hour
--- remain for now but no longer gate session existence after the A refactor; the triage pair
--- below is the independent budget for uncovered targets.
-ALTER TABLE quality_agent
-    ADD COLUMN IF NOT EXISTS max_triage_sessions INT4 NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS max_new_triage_sessions_per_hour INT4 NOT NULL DEFAULT 0;
-COMMENT ON COLUMN quality_agent.max_triage_sessions IS 'Concurrent TRIAGE targets; 0 means the server default';
-COMMENT ON COLUMN quality_agent.max_new_triage_sessions_per_hour IS 'TRIAGE sessions created per hour; 0 means the server default';
-
 
 -- An asset fact is what the agent knows deterministically about one target. A fact is
 -- written confirmed; a newer fact supersedes the previous one of the same subject, and
@@ -2285,17 +2267,10 @@ CREATE INDEX IF NOT EXISTS idx_quality_agent_case_action_budget
     ON quality_agent_case_action(agent_id, action, rule_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quality_agent_case_action_case
     ON quality_agent_case_action(case_id, created_at);
-COMMENT ON TABLE quality_agent_case_action IS 'Append-only ledger of the writes an agent made to checks: the budget arithmetic and the audit supplement';
+COMMENT ON TABLE quality_agent_case_action IS 'Append-only ledger of the writes an agent made to checks: the audit supplement';
 COMMENT ON COLUMN quality_agent_case_action.action IS '1 REVISE, 2 CONTROL, 3 RUN, 4 PROPOSE; only writes that happened are recorded';
 COMMENT ON COLUMN quality_agent_case_action.outcome IS '1 APPLIED; a refused write is a metric, not a ledger row';
 
--- The two write budgets an operator can raise or lower. They sit beside the other per-agent budgets
--- and keep the same convention: zero means the server default.
-ALTER TABLE quality_agent
-    ADD COLUMN IF NOT EXISTS repair_max_per_day INT4 NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS run_max_per_rule_per_day INT4 NOT NULL DEFAULT 0;
-COMMENT ON COLUMN quality_agent.repair_max_per_day IS 'Writes to checks the agent may make per rolling day; zero means the server default';
-COMMENT ON COLUMN quality_agent.run_max_per_rule_per_day IS 'Immediate runs the agent may request per check per rolling day; zero means the server default';
 -- The redesign moved "needs a person" from the session to the case. A parked session silenced every
 -- target it covered, nothing could wake it (no event, no case, no failing check), and the only way
 -- out was a person finding it in a list. Sessions parked on a decision code are released here: they

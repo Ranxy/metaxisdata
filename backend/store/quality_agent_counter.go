@@ -13,96 +13,34 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
-// SumQualityAgentSessionTokensSince is one agent's total token spend since an
-// instant. It is not the ceiling the runner enforces: subagents are held to the
-// subagent share (SumQualityAgentSubagentTokensSince), because the lead keeps a
-// reserve so it can still answer the owner.
-func (s *Store) SumQualityAgentSessionTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error) {
+// SumQualityAgentWorkspaceTokensSince sums every quality agent's recorded model
+// token usage in one workspace since an instant. It is the read behind the
+// workspace's single monthly token limit; every session role and every agent is
+// included.
+func (s *Store) SumQualityAgentWorkspaceTokensSince(ctx context.Context, workspaceID string, since time.Time) (int64, error) {
 	var total int64
 	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(m.tokens), 0)
-		FROM quality_agent_message m
-		JOIN quality_agent_session s ON s.id = m.session_id
-		WHERE m.workspace_id = $1 AND s.agent_id = $2 AND m.created_at > $3`,
-		workspaceID, agentID, since).Scan(&total); err != nil {
-		return 0, errors.Wrap(err, "failed to sum the session tokens")
+		SELECT COALESCE(SUM(tokens), 0)
+		FROM quality_agent_message
+		WHERE workspace_id = $1 AND created_at > $2`,
+		workspaceID, since).Scan(&total); err != nil {
+		return 0, errors.Wrap(err, "failed to sum the workspace agent tokens")
 	}
 	return total, nil
 }
 
-// SumQualityAgentSubagentTokensSince is the subagent share of the token budget. The
-// lead's coordination is reserved from the same hourly total, so the subagents are
-// held to four fifths and the lead can still answer the owner.
-func (s *Store) SumQualityAgentSubagentTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error) {
-	var total int64
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(m.tokens), 0)
-		FROM quality_agent_message m
-		JOIN quality_agent_session s ON s.id = m.session_id
-		WHERE m.workspace_id = $1 AND s.agent_id = $2 AND m.created_at > $3
-			AND s.role = $4`,
-		workspaceID, agentID, since,
-		int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_SUBAGENT)).Scan(&total); err != nil {
-		return 0, errors.Wrap(err, "failed to sum the subagent tokens")
-	}
-	return total, nil
-}
-
-// CountQualityAgentSessionWakesSince counts the wakes one agent's target sessions performed since
-// an instant: the wake budget's read.
-//
-// Only a wake counts. An event message is not a wake — a dozen events are folded into one wake, and
-// they have their own per-session ceiling (CountQualityAgentSessionEventsSince). Counting each event
-// here let a burst of perception spend the capacity to think, which parked the session exactly when
-// it had something to act on.
-func (s *Store) CountQualityAgentSessionWakesSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error) {
+// CountQualityAgentSessionWakesSinceForSession counts the wakes one session
+// performed since an instant. Every wake instruction row carries the WAKE
+// origin, so the result is the per-subagent wake guard's read.
+func (s *Store) CountQualityAgentSessionWakesSinceForSession(ctx context.Context, sessionID int64, since time.Time) (int64, error) {
 	var total int64
 	if err := s.GetDB().QueryRowContext(ctx, `
 		SELECT COUNT(*)
-		FROM quality_agent_message m
-		JOIN quality_agent_session s ON s.id = m.session_id
-		WHERE m.workspace_id = $1 AND s.agent_id = $2 AND m.created_at > $3
-			AND s.role = 2
-			AND m.origin = $4`, workspaceID, agentID, since,
+		FROM quality_agent_message
+		WHERE session_id = $1 AND created_at > $2 AND origin = $3`,
+		sessionID, since,
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE)).Scan(&total); err != nil {
 		return 0, errors.Wrap(err, "failed to count the session wakes")
-	}
-	return total, nil
-}
-
-// SumQualityAgentCollabTokensSince is the group lane's own token share. It is
-// counted independently of subagents so neither lane can starve the other, and
-// the lead keeps its reserve either way.
-func (s *Store) SumQualityAgentCollabTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error) {
-	var total int64
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(m.tokens), 0)
-		FROM quality_agent_message m
-		JOIN quality_agent_session s ON s.id = m.session_id
-		WHERE m.workspace_id = $1 AND s.agent_id = $2 AND m.created_at > $3
-			AND s.role = $4`,
-		workspaceID, agentID, since,
-		int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB)).Scan(&total); err != nil {
-		return 0, errors.Wrap(err, "failed to sum the collab tokens")
-	}
-	return total, nil
-}
-
-// CountQualityAgentCollabWakesSince counts the group lane's wakes since an
-// instant. It is separate from the subagent wake budget so a group burst cannot
-// starve target work.
-func (s *Store) CountQualityAgentCollabWakesSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error) {
-	var total int64
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*)
-		FROM quality_agent_message m
-		JOIN quality_agent_session s ON s.id = m.session_id
-		WHERE m.workspace_id = $1 AND s.agent_id = $2 AND m.created_at > $3
-			AND s.role = $4
-			AND m.origin = $5`, workspaceID, agentID, since,
-		int16(storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB),
-		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_WAKE)).Scan(&total); err != nil {
-		return 0, errors.Wrap(err, "failed to count the collab wakes")
 	}
 	return total, nil
 }
@@ -142,27 +80,6 @@ func (s *Store) CountQualityAgentSessionEventsSince(ctx context.Context, session
 		return 0, errors.Wrap(err, "failed to count the session events")
 	}
 	return count, nil
-}
-
-// CountQualityAgentConversationMessagesSince counts the owner's questions in one
-// agent's conversation since an instant, the per-agent message budget. Messages
-// that arrived through an external channel count too: that path is also an
-// owner turn and shares the same budget and room lock.
-func (s *Store) CountQualityAgentConversationMessagesSince(ctx context.Context, agentID int64, since time.Time) (int64, error) {
-	var total int64
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*)
-		FROM quality_agent_message m
-		JOIN quality_agent_session s ON s.id = m.session_id
-		WHERE s.agent_id = $1 AND s.role = 1 AND m.created_at > $2
-			AND m.role = $3 AND m.origin IN ($4, $5)`,
-		agentID, since,
-		int16(storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_USER),
-		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_ASK),
-		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_CHANNEL)).Scan(&total); err != nil {
-		return 0, errors.Wrap(err, "failed to count the agent conversation messages")
-	}
-	return total, nil
 }
 
 // validateSubagentName enforces the model-facing format and the reserved root name.

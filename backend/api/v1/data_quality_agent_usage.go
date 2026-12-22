@@ -49,6 +49,17 @@ func (s *DataQualityService) GetQualityAgentUsage(ctx context.Context, req *conn
 	if err != nil {
 		return nil, err
 	}
+	from, to := dataquality.AgentTokenBudgetWindowFor(now, location)
+	workspaceTokens, err := s.store.SumQualityAgentWorkspaceTokensSince(ctx, workspaceID, from)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the workspace agent token spend"))
+	}
+	usage.Live.WorkspaceTokenBudget = &v1pb.QualityAgentWorkspaceTokenBudget{
+		Limit:       settings.AgentMonthlyTokenLimit,
+		Used:        workspaceTokens,
+		PeriodStart: timestamppb.New(from),
+		ResetsAt:    timestamppb.New(to),
+	}
 
 	dayFrom, dayTo := window.DayWindow()
 	sessionRows, truncated, err := s.store.ListQualityAgentUsageSessions(ctx, workspaceID, agent.ID,
@@ -98,11 +109,8 @@ func qualityAgentUsageFromDays(window dataquality.AgentUsageWindow, zone string,
 	return usage
 }
 
-// qualityAgentUsageLive reads the runtime snapshot and the budgets that actually
-// block a subagent. The token ceiling is charged against the subagent share
-// (four fifths of the configured hourly budget); the wake ceiling counts subagent
-// wakes only. Reading the whole agent's spend beside them is reference, not a
-// second ceiling.
+// qualityAgentUsageLive reads the live lease and block snapshot. The workspace
+// token budget is attached by the caller from the same month window.
 func (s *DataQualityService) qualityAgentUsageLive(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, now time.Time) (*v1pb.QualityAgentUsageLive, error) {
 	running, err := s.store.CountQualityAgentRunningSessions(ctx, workspaceID, agent.ID, now)
 	if err != nil {
@@ -112,44 +120,9 @@ func (s *DataQualityService) qualityAgentUsageLive(ctx context.Context, workspac
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to count the parked agent sessions"))
 	}
-	since := now.Add(-time.Hour)
-	subagentTokens, err := s.store.SumQualityAgentSubagentTokensSince(ctx, workspaceID, agent.ID, since)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the agent's subagent token spend"))
-	}
-	wakes, err := s.store.CountQualityAgentSessionWakesSince(ctx, workspaceID, agent.ID, since)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the agent's wake count"))
-	}
-	tokensPerHour := agent.TokensPerHour
-	if tokensPerHour <= 0 {
-		tokensPerHour = dataquality.DefaultAgentRunnerTokensPerHour
-	}
-	wakesPerHour := agent.WakesPerHour
-	if wakesPerHour <= 0 {
-		wakesPerHour = int32(dataquality.DefaultAgentRunnerWakesPerHour)
-	}
-	writes, err := s.store.CountQualityAgentCaseActions(ctx, &store.FindQualityAgentCaseActionMessage{
-		AgentID: agent.ID,
-		Actions: agentRepairBudgetActions(),
-		Since:   now.Add(-agentBudgetWindow),
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the agent's write spend"))
-	}
 	return &v1pb.QualityAgentUsageLive{
 		RunningSessions: running,
 		BlockedSessions: parked,
-		Budget: &v1pb.QualityAgentUsageBudget{
-			TokensPerHour:          tokensPerHour,
-			SubagentTokenLimit:     tokensPerHour * 4 / 5,
-			SubagentTokensLastHour: subagentTokens,
-			WakesPerHour:           wakesPerHour,
-			WakesLastHour:          int32(wakes),
-			RetryAt:                timestamppb.New(now.Truncate(time.Hour).Add(time.Hour)),
-			WritesPerDay:           agentWriteBudget(agent).Effective().RepairsPerDay,
-			WritesLastDay:          writes,
-		},
 	}, nil
 }
 

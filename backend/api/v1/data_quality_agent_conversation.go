@@ -19,13 +19,12 @@ import (
 
 const (
 	maxQualityAgentConversationText = 16 << 10
-	defaultConversationMessagesHour = 60
 	qualityAgentAskPrefix           = "qualityAgentAsks/"
 )
 
 // qualityAgentOwnerSend is one owner turn entering the owner lane. The product
-// RPC and the external channel bridge share it so validation, the hourly budget,
-// ask answers and the wake are identical on both paths.
+// RPC and the external channel bridge share it so validation, the workspace
+// token limit, ask answers and the wake are identical on both paths.
 type qualityAgentOwnerSend struct {
 	principalID      int32
 	content          string
@@ -146,7 +145,7 @@ func (s *DataQualityService) ReceiveOwnerChannelMessage(ctx context.Context, inp
 }
 
 // sendOwnerConversationMessage is the one write path for an owner turn. It
-// validates the message, applies the per-agent hourly budget, routes an ask
+// validates the message, checks the workspace monthly token limit, routes an ask
 // answer or dismissal, appends the transcript and wakes the lead.
 func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, input qualityAgentOwnerSend) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, error) {
 	if agent.OwnerPrincipalID != nil && *agent.OwnerPrincipalID != input.principalID {
@@ -167,6 +166,9 @@ func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, w
 		return nil, nil, connect.NewError(connect.CodeFailedPrecondition,
 			errors.New("the agent is disabled; it can no longer answer"))
 	}
+	if err := s.ensureWorkspaceAgentTokenBudget(ctx, workspaceID); err != nil {
+		return nil, nil, err
+	}
 	content := strings.TrimSpace(input.content)
 	answers := input.answers
 	if content == "" && len(answers) == 0 {
@@ -174,10 +176,6 @@ func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, w
 	}
 	if len(content) > maxQualityAgentConversationText {
 		return nil, nil, connectErrorInvalid("the message is too long (max %d bytes)", maxQualityAgentConversationText)
-	}
-	limit := agent.ConversationMessagesPerHour
-	if limit <= 0 {
-		limit = defaultConversationMessagesHour
 	}
 	replyTo := strings.TrimSpace(input.replyTo)
 	if input.dismiss && replyTo == "" {
@@ -220,10 +218,10 @@ func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, w
 			answers = []*v1pb.QualityAgentAnswer{{Id: questionID, Custom: content}}
 		}
 		input.answers = answers
-		return s.answerQualityAgentAsk(ctx, workspaceID, agent, ask, answers, input, int(limit))
+		return s.answerQualityAgentAsk(ctx, workspaceID, agent, ask, answers, input)
 	}
 	if ask != nil && input.dismiss {
-		return s.dismissQualityAgentAsk(ctx, workspaceID, agent, ask, content, input, int(limit))
+		return s.dismissQualityAgentAsk(ctx, workspaceID, agent, ask, content, input)
 	}
 	origin := input.origin
 	if origin == storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_UNSPECIFIED {
@@ -235,15 +233,8 @@ func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, w
 	}
 	var conversation *store.QualityAgentSessionMessage
 	var message *store.QualityAgentTranscriptMessage
+	var err error
 	lockErr := s.store.WithQualityAgentAdvisoryLock(ctx, fmt.Sprintf("dqchat:%d", agent.ID), func() error {
-		count, err := s.store.CountQualityAgentConversationMessagesSince(ctx, agent.ID, time.Now().UTC().Add(-time.Hour))
-		if err != nil {
-			return err
-		}
-		if count >= int64(limit) {
-			return connect.NewError(connect.CodeResourceExhausted,
-				errors.New("the agent conversation reached its hourly message limit"))
-		}
 		conversation, err = s.store.EnsureQualityAgentConversation(ctx, workspaceID, agent.ID)
 		if err != nil {
 			return err
@@ -309,7 +300,7 @@ func (s *DataQualityService) replayedOwnerMessage(ctx context.Context, ask *stor
 
 // answerQualityAgentAsk validates one owner answer, builds the lead and per-request
 // envelopes, and writes them atomically with the ask and request states.
-func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, ask *store.QualityAgentAskMessage, answers []*v1pb.QualityAgentAnswer, input qualityAgentOwnerSend, limit int) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, error) {
+func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, ask *store.QualityAgentAskMessage, answers []*v1pb.QualityAgentAnswer, input qualityAgentOwnerSend) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, error) {
 	normalized := make([]*storepb.QualityAgentAskAnswer, 0, len(answers))
 	for _, answer := range answers {
 		if answer == nil {
@@ -421,14 +412,6 @@ func (s *DataQualityService) answerQualityAgentAsk(ctx context.Context, workspac
 	var conversation *store.QualityAgentSessionMessage
 	var message *store.QualityAgentTranscriptMessage
 	lockErr := s.store.WithQualityAgentAdvisoryLock(ctx, fmt.Sprintf("dqchat:%d", agent.ID), func() error {
-		count, err := s.store.CountQualityAgentConversationMessagesSince(ctx, agent.ID, time.Now().UTC().Add(-time.Hour))
-		if err != nil {
-			return err
-		}
-		if count >= int64(limit) {
-			return connect.NewError(connect.CodeResourceExhausted,
-				errors.New("the agent conversation reached its hourly message limit"))
-		}
 		conversation, err = s.store.EnsureQualityAgentConversation(ctx, workspaceID, agent.ID)
 		if err != nil {
 			return err
@@ -509,7 +492,7 @@ func storepbRequestDismissedMessage(subagent *store.QualityAgentSessionMessage, 
 // dismissQualityAgentAsk closes one open ask without pretending it was answered. The
 // owner's message, the ask/request states and the subagent notices share one
 // transaction, so a dismissal can never tell only half the story.
-func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, ask *store.QualityAgentAskMessage, content string, input qualityAgentOwnerSend, limit int) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, error) {
+func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspaceID string, agent *store.QualityAgentMessage, ask *store.QualityAgentAskMessage, content string, input qualityAgentOwnerSend) (*store.QualityAgentSessionMessage, *store.QualityAgentTranscriptMessage, error) {
 	dismissContent, err := dataquality.BuildDismissEnvelope(ask, content)
 	if err != nil {
 		return nil, nil, err
@@ -547,14 +530,6 @@ func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspa
 	var conversation *store.QualityAgentSessionMessage
 	var message *store.QualityAgentTranscriptMessage
 	lockErr := s.store.WithQualityAgentAdvisoryLock(ctx, fmt.Sprintf("dqchat:%d", agent.ID), func() error {
-		count, err := s.store.CountQualityAgentConversationMessagesSince(ctx, agent.ID, time.Now().UTC().Add(-time.Hour))
-		if err != nil {
-			return err
-		}
-		if count >= int64(limit) {
-			return connect.NewError(connect.CodeResourceExhausted,
-				errors.New("the agent conversation reached its hourly message limit"))
-		}
 		conversation, err = s.store.EnsureQualityAgentConversation(ctx, workspaceID, agent.ID)
 		if err != nil {
 			return err
@@ -595,6 +570,29 @@ func (s *DataQualityService) dismissQualityAgentAsk(ctx context.Context, workspa
 	}
 	_, _ = s.store.AdvanceQualityAgentSessionWake(ctx, conversation.ResourceID, time.Now().UTC())
 	return conversation, message, nil
+}
+
+// ensureWorkspaceAgentTokenBudget refuses an owner turn before it is stored when
+// the workspace's monthly quality-agent token limit is already spent. The wake
+// runner enforces the same limit again, so a concurrent turn cannot slip past it.
+func (s *DataQualityService) ensureWorkspaceAgentTokenBudget(ctx context.Context, workspaceID string) error {
+	settings, err := dataquality.LoadSettings(ctx, s.store)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to load the data quality settings"))
+	}
+	from, _ := dataquality.AgentTokenBudgetWindowFor(time.Now().UTC(), settings.TimeZoneLocation())
+	used, err := s.store.SumQualityAgentWorkspaceTokensSince(ctx, workspaceID, from)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the workspace agent token spend"))
+	}
+	limit := settings.AgentMonthlyTokenLimit
+	if limit <= 0 {
+		limit = dataquality.DefaultAgentMonthlyTokenLimit
+	}
+	if used >= limit {
+		return connect.NewError(connect.CodeFailedPrecondition, dataquality.ErrWorkspaceTokenBudgetExhausted)
+	}
+	return nil
 }
 
 // qualityAgentAskForReply resolves the ask an owner's message answers and proves

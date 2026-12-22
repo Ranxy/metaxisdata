@@ -647,54 +647,6 @@
                 </p>
               </div>
             </div>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-              <FormField
-                id="dq-setting-agent-file-max-mib"
-                v-model="form.agentFileMaxMiB"
-                type="number"
-                :disabled="!canUpdate || !agentSandboxEnabled"
-                :label="t('dataQualitySettings.agentFileMaxBytes')"
-                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileMaxBytesHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
-                :error="issueMessage('agentFileMaxBytesInvalid')"
-              />
-              <FormField
-                id="dq-setting-agent-file-max-attachments"
-                v-model="form.agentFileMaxAttachmentsPerMessage"
-                type="number"
-                :disabled="!canUpdate || !agentSandboxEnabled"
-                :label="t('dataQualitySettings.agentFileMaxAttachmentsPerMessage')"
-                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileMaxAttachmentsPerMessageHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
-                :error="issueMessage('agentFileMaxAttachmentsPerMessageInvalid')"
-              />
-              <FormField
-                id="dq-setting-agent-file-max-uploads"
-                v-model="form.agentFileMaxUploadsPerWake"
-                type="number"
-                :disabled="!canUpdate || !agentSandboxEnabled"
-                :label="t('dataQualitySettings.agentFileMaxUploadsPerWake')"
-                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileMaxUploadsPerWakeHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
-                :error="issueMessage('agentFileMaxUploadsPerWakeInvalid')"
-              />
-              <FormField
-                id="dq-setting-agent-file-daily-files"
-                v-model="form.agentFileDailyFileLimit"
-                type="number"
-                :disabled="!canUpdate || !agentSandboxEnabled"
-                :label="t('dataQualitySettings.agentFileDailyFileLimit')"
-                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileDailyFileLimitHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
-                :error="issueMessage('agentFileDailyFileLimitInvalid')"
-              />
-              <FormField
-                id="dq-setting-agent-file-daily-mib"
-                v-model="form.agentFileDailyMiB"
-                type="number"
-                :disabled="!canUpdate || !agentSandboxEnabled"
-                :label="t('dataQualitySettings.agentFileDailyByteLimit')"
-                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentFileDailyByteLimitHint') : t('dataQualitySettings.sandboxLimitsDisabledHint')"
-                :error="issueMessage('agentFileDailyByteLimitInvalid')"
-              />
-            </div>
           </CardContent>
         </Card>
 
@@ -723,29 +675,6 @@
                   {{ t("dataQualitySettings.reportPublicLinksEnabledHint") }}
                 </p>
               </div>
-            </div>
-
-            <!-- Reports are kept until an owner deletes one, so the rolling-day
-                 quota is the only automatic growth bound. -->
-            <div class="grid gap-4 sm:grid-cols-2">
-              <FormField
-                id="dq-setting-agent-report-daily-count"
-                v-model="form.agentReportDailyCount"
-                type="number"
-                :disabled="!canUpdate || !agentSandboxEnabled"
-                :label="t('dataQualitySettings.agentReportDailyCount')"
-                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentReportDailyCountHint') : t('dataQualitySettings.reportQuotasDisabledHint')"
-                :error="issueMessage('agentReportDailyCountInvalid')"
-              />
-              <FormField
-                id="dq-setting-agent-report-daily-mib"
-                v-model="form.agentReportDailyMiB"
-                type="number"
-                :disabled="!canUpdate || !agentSandboxEnabled"
-                :label="t('dataQualitySettings.agentReportDailyByteLimit')"
-                :hint="agentSandboxEnabled ? t('dataQualitySettings.agentReportDailyByteLimitHint') : t('dataQualitySettings.reportQuotasDisabledHint')"
-                :error="issueMessage('agentReportDailyByteLimitInvalid')"
-              />
             </div>
           </CardContent>
         </Card>
@@ -1131,6 +1060,9 @@ const baselineSensitivityModel = computed({
  */
 const agentRunnerEnabled = ref(false);
 const agentSandboxEnabled = ref(false);
+// The monthly token limit is edited on the quality agents settings page; the
+// whole data_quality message is replaced on save, so keep the value read here.
+const agentMonthlyTokenLimit = ref(0n);
 // Both switches live outside `form` but are part of what Save writes, so the
 // unsaved hint must follow them as well.
 const originalSwitches = ref("");
@@ -1367,6 +1299,8 @@ async function load() {
     agentRunnerEnabled.value = profile.dataQuality?.agentRunnerEnabled ?? false;
     agentSandboxEnabled.value =
       profile.dataQuality?.agentSandboxEnabled ?? false;
+    agentMonthlyTokenLimit.value =
+      profile.dataQuality?.agentMonthlyTokenLimit ?? 0n;
     original.value = JSON.stringify(form.value);
     originalSwitches.value = JSON.stringify({
       runner: agentRunnerEnabled.value,
@@ -1657,6 +1591,7 @@ async function handleSave() {
     const setting = formToSetting(form.value);
     setting.agentRunnerEnabled = agentRunnerEnabled.value;
     setting.agentSandboxEnabled = agentSandboxEnabled.value;
+    setting.agentMonthlyTokenLimit = agentMonthlyTokenLimit.value;
     await updateDataQualitySetting(setting);
     notify.success(t("dataQualitySettings.saved"));
     await load();

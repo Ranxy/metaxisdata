@@ -155,13 +155,14 @@ message DataQualitySetting {
   string time_zone = 13;
 
   // Fields 14 and 16-29 were removed with the external-agent/token surface: the
-  // workspace keeps only the runner switch; scope and budgets live on each agent.
+  // workspace keeps only the runner switch; scope lives on each agent and the
+  // single monthly token limit below bounds what all agents spend.
   reserved 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29;
   reserved "agent_autonomy_enabled", "agent_runner_databases", "agent_runner_goals_per_hour", "agent_runner_max_concurrent_goals", "agent_runner_tokens_per_hour", "agent_runner_wakes_per_hour", "agent_runner_max_concurrent_sessions", "agent_runner_compaction_trigger_tokens", "agent_runner_idle_wake_seconds", "agent_runner_auto_investigate_failures", "agent_runner_auto_enroll", "agent_runner_max_new_sessions_per_hour", "agent_runner_max_active_sessions", "agent_runner_dormant_review_days", "agent_runner_event_budget_percent";
 
   // Whether the built-in quality agent runner may run sessions. Off by default:
-  // turning it off stops agent wakes, reports and failure events. Per-agent
-  // budgets and scope live on the agent.
+  // turning it off stops agent wakes, reports and failure events. Scope lives on
+  // the agent; the workspace's single monthly token limit bounds its spend.
   bool agent_runner_enabled = 15;
 
   // Whether quality agents may use the sandbox workspace (file tools and
@@ -169,27 +170,12 @@ message DataQualitySetting {
   // administrator turns it on.
   bool agent_sandbox_enabled = 31;
 
-  // The stored file delivery quotas; zero means the server default. Kept field
-  // for field in step with the v1 DataQualitySetting, because the setting
-  // service converts between the two shapes field by field.
-  //
-  // Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB).
-  int64 agent_file_max_bytes = 32;
-  // Files one owner-visible message may attach (default 5, range 1-20).
-  int32 agent_file_max_attachments_per_message = 33;
-  // Files one wake may upload (default 5, range 1-20).
-  int32 agent_file_max_uploads_per_wake = 34;
-  // Files one agent may upload per rolling day (default 20, range 1-500).
-  int32 agent_file_daily_file_limit = 35;
-  // Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB).
-  int64 agent_file_daily_byte_limit = 36;
+  // Fields 32-36 and 38-39 were removed with the configurable file and report
+  // quotas. The runtime keeps fixed technical limits instead.
+  reserved 32, 33, 34, 35, 36, 38, 39;
+  reserved "agent_file_max_bytes", "agent_file_max_attachments_per_message", "agent_file_max_uploads_per_wake", "agent_file_daily_file_limit", "agent_file_daily_byte_limit", "agent_report_daily_count", "agent_report_daily_bytes";
   // Whether the workspace allows anonymous public links to reports (default off).
   bool report_public_links_enabled = 37;
-  // Reports one agent may publish per rolling day (default 10, range 1-50).
-  int32 agent_report_daily_count = 38;
-  // Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB).
-  int64 agent_report_daily_bytes = 39;
-
   // The defaults a check's learned baseline falls back to when the check itself
   // leaves the policy unset. Zero and UNSPECIFIED each mean the server default,
   // so an unset field never narrows the policy.
@@ -224,6 +210,10 @@ message DataQualitySetting {
   // when the group binding also allows guests. Off by default. A stored legacy
   // feishu_guest_read_only=true is read as true.
   bool im_guest_read_only = 48;
+
+  // The workspace's monthly token limit for every quality agent; zero means the
+  // server default. Mirrors metaxisdata.v1.DataQualitySetting.
+  int64 agent_monthly_token_limit = 49;
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest

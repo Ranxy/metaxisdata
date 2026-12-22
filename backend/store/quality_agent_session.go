@@ -42,9 +42,10 @@ type QualityAgentSessionMessage struct {
 	ContextUsage      *storepb.QualityAgentSessionContextUsage
 	NextWakeAt        *time.Time
 	LeaseUntil        *time.Time
-	// ManualResumeAt is set when a person resumed a blocked session. The next wake spends it to
-	// bypass the hourly budget once, so "resume" cannot be silently undone by the budget it was
-	// meant to override.
+	// ManualResumeAt is set when a person resumed a blocked session. The next wake
+	// spends it to bypass the subagent wake guard once, so "resume" cannot be silently
+	// undone by the guard it was meant to override. The workspace token limit is never
+	// bypassed.
 	ManualResumeAt *time.Time
 	RestartCount   int32
 	CreatedAt      time.Time
@@ -581,7 +582,7 @@ func (s *Store) ClearQualityAgentSessionManualResume(ctx context.Context, resour
 }
 
 // RecordQualityAgentReview records one deterministic daily review that found nothing
-// actionable. It writes no transcript row and spends no token or wake budget.
+// actionable. It writes no transcript row, calls no model and performs no wake.
 func (s *Store) RecordQualityAgentReview(ctx context.Context, resourceID string, reviewedAt, nextWakeAt time.Time) (bool, error) {
 	// A review that ran is a successful wake: a transient budget or infrastructure
 	// block is cleared here, in the same statement that schedules the next review, so
@@ -911,16 +912,22 @@ func scanQualityAgentSessionFields(scanner rowScanner, withLastActivity bool) (*
 	return &message, nil
 }
 
-// AdvanceQualityAgentSessionWake makes an enabled session due now without touching its
-// lease (a wake already running keeps it) or its state. An event or a person's message
-// uses it to request an immediate wake.
+// AdvanceQualityAgentSessionWake makes a runnable session due now without touching
+// its lease (a wake already running keeps it) or its state. A retryably blocked
+// session is runnable too: an owner message or event after the token limit is raised
+// must be able to wake it, and the runner re-checks the limit and re-blocks it if it
+// is still spent. Non-retryable blocks (a person's decision, the subagent wake guard)
+// stay parked.
 func (s *Store) AdvanceQualityAgentSessionWake(ctx context.Context, resourceID string, now time.Time) (bool, error) {
 	result, err := s.GetDB().ExecContext(ctx, `
 		UPDATE quality_agent_session
 		SET next_wake_at = LEAST(COALESCE(next_wake_at, $2), $2), updated_at = NOW()
-		WHERE resource_id = $1 AND archived_at IS NULL AND state = $3`,
+		WHERE resource_id = $1 AND archived_at IS NULL
+			AND (state = $3 OR (state = $4 AND blocked_code = ANY($5)))`,
 		resourceID, now,
-		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED))
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED),
+		pq.Array(retryableSessionBlockedCodes()))
 	if err != nil {
 		return false, errors.Wrap(err, "failed to advance the session wake")
 	}

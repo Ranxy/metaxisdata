@@ -902,8 +902,8 @@ async function resume() {
     );
     notify.success(t("qualityAgent.resumed"));
     syncPolling();
-    // A resume grants exactly one wake past the hourly budget. If the runtime refuses it again, the
-    // page must say why: before this the button looked like it did nothing at all.
+    // A resume grants exactly one wake past a block. If the runtime refuses it again, the page
+    // must say why: before this the button looked like it did nothing at all.
     window.setTimeout(() => void confirmResumeHeld(), 4000);
   } catch (err) {
     error.value = formatError(err);

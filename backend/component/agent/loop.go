@@ -193,6 +193,12 @@ func run(ctx context.Context, cfg Config, ch chan<- Event) {
 			sendEvent(ctx, ch, Event{Type: EventError, Error: ctx.Err()})
 			return
 		}
+		if cfg.BeforeModelCall != nil {
+			if err := cfg.BeforeModelCall(ctx); err != nil {
+				sendEvent(ctx, ch, Event{Type: EventError, Error: err})
+				return
+			}
+		}
 
 		if !sendEvent(ctx, ch, Event{Type: EventTurnStart, Turn: turn}) {
 			outcome = metrics.LLMOutcomeCanceled

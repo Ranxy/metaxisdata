@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 )
 
@@ -120,13 +119,4 @@ func TestQualityAgentFileResourceID(t *testing.T) {
 	require.Error(t, err)
 	_, err = qualityAgentFileResourceID("workspaces/ws/qualityAgentFiles/abc/extra")
 	require.Error(t, err)
-}
-
-// A control built without the wake's resolved quota still enforces the server
-// default; a quota is never silently unbounded.
-func TestWakeControlFallsBackToDefaultFileLimits(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, dataquality.DefaultAgentFileLimits(), (*wakeControl)(nil).agentFileLimits())
-	require.Equal(t, dataquality.DefaultAgentFileLimits(), (&wakeControl{}).agentFileLimits())
 }

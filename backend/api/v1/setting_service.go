@@ -195,26 +195,8 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 	if value := dataQuality.GetMaxColumnsPerAnalysis(); value < 0 || value > dataquality.MaxColumnsPerAnalysisLimit {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("max_columns_per_analysis must be between 0 and %d", dataquality.MaxColumnsPerAnalysisLimit))
 	}
-	if value := dataQuality.GetAgentFileMaxBytes(); value != 0 && (value < dataquality.MinAgentFileMaxBytes || value > dataquality.MaxAgentFileMaxBytes) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_max_bytes must be 0 or between %d and %d", dataquality.MinAgentFileMaxBytes, dataquality.MaxAgentFileMaxBytes))
-	}
-	if value := dataQuality.GetAgentFileMaxAttachmentsPerMessage(); value < 0 || value > dataquality.MaxAgentFileMaxAttachments {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_max_attachments_per_message must be between 0 and %d", dataquality.MaxAgentFileMaxAttachments))
-	}
-	if value := dataQuality.GetAgentFileMaxUploadsPerWake(); value < 0 || value > dataquality.MaxAgentFileMaxUploadsPerWake {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_max_uploads_per_wake must be between 0 and %d", dataquality.MaxAgentFileMaxUploadsPerWake))
-	}
-	if value := dataQuality.GetAgentFileDailyFileLimit(); value < 0 || value > dataquality.MaxAgentFileDailyFiles {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_daily_file_limit must be between 0 and %d", dataquality.MaxAgentFileDailyFiles))
-	}
-	if value := dataQuality.GetAgentFileDailyByteLimit(); value != 0 && (value < dataquality.MinAgentFileDailyBytes || value > dataquality.MaxAgentFileDailyBytes) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_file_daily_byte_limit must be 0 or between %d and %d", dataquality.MinAgentFileDailyBytes, dataquality.MaxAgentFileDailyBytes))
-	}
-	if value := dataQuality.GetAgentReportDailyCount(); value < 0 || value > dataquality.MaxAgentReportDailyCount {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_report_daily_count must be between 0 and %d", dataquality.MaxAgentReportDailyCount))
-	}
-	if value := dataQuality.GetAgentReportDailyBytes(); value != 0 && (value < dataquality.MinAgentReportDailyBytes || value > dataquality.MaxAgentReportDailyBytes) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("agent_report_daily_bytes must be 0 or between %d and %d", dataquality.MinAgentReportDailyBytes, dataquality.MaxAgentReportDailyBytes))
+	if value := dataQuality.GetAgentMonthlyTokenLimit(); value < 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("agent_monthly_token_limit must not be negative"))
 	}
 	switch dataQuality.GetDefaultBaselineSensitivity() {
 	case v1pb.QualityBaselineSensitivity_QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED,
@@ -279,14 +261,8 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 		QualityAgentEventRetentionDays:    dataQuality.GetQualityAgentEventRetentionDays(),
 		QualityAgentOutboundRetentionDays: dataQuality.GetQualityAgentOutboundRetentionDays(),
 		AgentSandboxEnabled:               dataQuality.GetAgentSandboxEnabled(),
+		AgentMonthlyTokenLimit:            dataQuality.GetAgentMonthlyTokenLimit(),
 		ReportPublicLinksEnabled:          dataQuality.GetReportPublicLinksEnabled(),
-		AgentFileMaxBytes:                 dataQuality.GetAgentFileMaxBytes(),
-		AgentFileMaxAttachmentsPerMessage: dataQuality.GetAgentFileMaxAttachmentsPerMessage(),
-		AgentFileMaxUploadsPerWake:        dataQuality.GetAgentFileMaxUploadsPerWake(),
-		AgentFileDailyFileLimit:           dataQuality.GetAgentFileDailyFileLimit(),
-		AgentFileDailyByteLimit:           dataQuality.GetAgentFileDailyByteLimit(),
-		AgentReportDailyCount:             dataQuality.GetAgentReportDailyCount(),
-		AgentReportDailyBytes:             dataQuality.GetAgentReportDailyBytes(),
 		DefaultBaselineSensitivity:        storepb.QualityBaselineSensitivity(dataQuality.GetDefaultBaselineSensitivity()),
 		DefaultBaselineWindowDays:         dataQuality.GetDefaultBaselineWindowDays(),
 		DefaultBaselineMinSamples:         dataQuality.GetDefaultBaselineMinSamples(),
@@ -346,14 +322,8 @@ func convertDataQualitySetting(dataQuality *storepb.DataQualitySetting) *v1pb.Da
 		QualityAgentEventRetentionDays:    dataQuality.GetQualityAgentEventRetentionDays(),
 		QualityAgentOutboundRetentionDays: dataQuality.GetQualityAgentOutboundRetentionDays(),
 		AgentSandboxEnabled:               dataQuality.GetAgentSandboxEnabled(),
+		AgentMonthlyTokenLimit:            dataQuality.GetAgentMonthlyTokenLimit(),
 		ReportPublicLinksEnabled:          dataQuality.GetReportPublicLinksEnabled(),
-		AgentFileMaxBytes:                 dataQuality.GetAgentFileMaxBytes(),
-		AgentFileMaxAttachmentsPerMessage: dataQuality.GetAgentFileMaxAttachmentsPerMessage(),
-		AgentFileMaxUploadsPerWake:        dataQuality.GetAgentFileMaxUploadsPerWake(),
-		AgentFileDailyFileLimit:           dataQuality.GetAgentFileDailyFileLimit(),
-		AgentFileDailyByteLimit:           dataQuality.GetAgentFileDailyByteLimit(),
-		AgentReportDailyCount:             dataQuality.GetAgentReportDailyCount(),
-		AgentReportDailyBytes:             dataQuality.GetAgentReportDailyBytes(),
 		DefaultBaselineSensitivity:        v1pb.QualityBaselineSensitivity(dataQuality.GetDefaultBaselineSensitivity()),
 		DefaultBaselineWindowDays:         dataQuality.GetDefaultBaselineWindowDays(),
 		DefaultBaselineMinSamples:         dataQuality.GetDefaultBaselineMinSamples(),
@@ -396,14 +366,8 @@ func resolveDataQualitySetting(setting *storepb.WorkspaceProfileSetting) *storep
 		QualityAgentEventRetentionDays:    int32(resolved.QualityAgentEventRetentionDays),
 		QualityAgentOutboundRetentionDays: int32(resolved.QualityAgentOutboundRetentionDays),
 		AgentSandboxEnabled:               resolved.AgentSandboxEnabled,
+		AgentMonthlyTokenLimit:            resolved.AgentMonthlyTokenLimit,
 		ReportPublicLinksEnabled:          resolved.ReportPublicLinksEnabled,
-		AgentFileMaxBytes:                 resolved.FileLimits.MaxBytes,
-		AgentFileMaxAttachmentsPerMessage: int32(resolved.FileLimits.MaxAttachmentsPerMessage),
-		AgentFileMaxUploadsPerWake:        int32(resolved.FileLimits.MaxUploadsPerWake),
-		AgentFileDailyFileLimit:           int32(resolved.FileLimits.DailyFiles),
-		AgentFileDailyByteLimit:           resolved.FileLimits.DailyBytes,
-		AgentReportDailyCount:             int32(resolved.ReportLimits.DailyCount),
-		AgentReportDailyBytes:             resolved.ReportLimits.DailyBytes,
 		DefaultBaselineSensitivity:        resolved.BaselineDefaults.Sensitivity,
 		DefaultBaselineWindowDays:         int32(resolved.BaselineDefaults.WindowDays),
 		DefaultBaselineMinSamples:         int32(resolved.BaselineDefaults.MinSamples),

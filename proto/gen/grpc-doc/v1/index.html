@@ -2021,10 +2021,6 @@
                 </li>
               
                 <li>
-                  <a href="#metaxisdata.v1.QualityAgentBudget"><span class="badge">M</span>QualityAgentBudget</a>
-                </li>
-              
-                <li>
                   <a href="#metaxisdata.v1.QualityAgentCase"><span class="badge">M</span>QualityAgentCase</a>
                 </li>
               
@@ -2085,10 +2081,6 @@
                 </li>
               
                 <li>
-                  <a href="#metaxisdata.v1.QualityAgentUsageBudget"><span class="badge">M</span>QualityAgentUsageBudget</a>
-                </li>
-              
-                <li>
                   <a href="#metaxisdata.v1.QualityAgentUsageDay"><span class="badge">M</span>QualityAgentUsageDay</a>
                 </li>
               
@@ -2106,6 +2098,10 @@
               
                 <li>
                   <a href="#metaxisdata.v1.QualityAgentViewerPermissions"><span class="badge">M</span>QualityAgentViewerPermissions</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.QualityAgentWorkspaceTokenBudget"><span class="badge">M</span>QualityAgentWorkspaceTokenBudget</a>
                 </li>
               
                 <li>
@@ -17838,8 +17834,8 @@ which belongs to the target. </p></td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
                   <td><p>Whether the built-in quality agent runner may run sessions. Off by default:
-turning it off stops agent wakes, reports and failure events. Per-agent
-budgets and scope live on the agent. </p></td>
+turning it off stops agent wakes, reports and failure events. Scope lives on
+the agent; the workspace&#39;s single monthly token limit bounds its spend. </p></td>
                 </tr>
               
                 <tr>
@@ -17852,48 +17848,6 @@ administrator turns it on. </p></td>
                 </tr>
               
                 <tr>
-                  <td>agent_file_max_bytes</td>
-                  <td><a href="#int64">int64</a></td>
-                  <td></td>
-                  <td><p>The largest file one upload may store, in bytes. Zero means the default
-(4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
-workspace&#39;s own single-file read limit (4 MiB), so this setting can only
-lower the limit, never raise it. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>agent_file_max_attachments_per_message</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>How many files one owner-visible message may attach. Zero means the default
-(5); accepted range 0-20. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>agent_file_max_uploads_per_wake</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>How many files one wake may upload. Zero means the default (5); accepted
-range 0-20. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>agent_file_daily_file_limit</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>How many files one agent may upload in a rolling day. Zero means the default
-(20); accepted range 0-500. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>agent_file_daily_byte_limit</td>
-                  <td><a href="#int64">int64</a></td>
-                  <td></td>
-                  <td><p>How many bytes one agent may upload in a rolling day. Zero means the default
-(128 MiB); accepted range 0 or 1 MiB-10 GiB. </p></td>
-                </tr>
-              
-                <tr>
                   <td>report_public_links_enabled</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
@@ -17901,23 +17855,6 @@ range 0-20. </p></td>
 default: a public link is readable by anyone holding it, so an
 administrator opts in deliberately. Turning it off makes every existing
 link answer NotFound without revoking it. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>agent_report_daily_count</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>How many reports one agent may publish in a rolling day. Zero means the
-server default (10); accepted range 0-50. A report is persisted forever, so
-this quota and explicit deletion are the only growth bounds. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>agent_report_daily_bytes</td>
-                  <td><a href="#int64">int64</a></td>
-                  <td></td>
-                  <td><p>How many report bytes one agent may publish in a rolling day. Zero means the
-default (32 MiB); accepted range 0 or 1 MiB-256 MiB. </p></td>
                 </tr>
               
                 <tr>
@@ -17994,6 +17931,17 @@ send attempt. Zero means the server default (30); accepted range 0-3650. </p></t
                   <td><p>Whether unlinked members of an internal group may read an agent as a guest
 when the group binding also allows guests. Off by default. A stored legacy
 feishu_guest_read_only=true is read as true. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_monthly_token_limit</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>The workspace&#39;s monthly token limit for every quality agent. Zero means the
+server default (1,000,000,000). It covers every model call of every agent in
+the workspace and resets at the start of each calendar month in time_zone.
+Once spent, no further model call starts until an administrator raises the
+limit or the month rolls over. </p></td>
                 </tr>
               
             </tbody>
@@ -20016,13 +19964,6 @@ replaced. The raw value is never returned. </p></td>
                 <tr>
                   <td>adoption</td>
                   <td><a href="#metaxisdata.v1.QualityAgentAdoptionSetting">QualityAgentAdoptionSetting</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>budget</td>
-                  <td><a href="#metaxisdata.v1.QualityAgentBudget">QualityAgentBudget</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
@@ -24880,13 +24821,6 @@ new version was created. </p></td>
                 </tr>
               
                 <tr>
-                  <td>budget</td>
-                  <td><a href="#metaxisdata.v1.QualityAgentBudget">QualityAgentBudget</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
                   <td>conversation</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
@@ -25336,95 +25270,6 @@ the question was written into. </p></td>
                   <td>repeated</td>
                   <td><p>The checks the ask&#39;s requests name, resolved from their work items so the owner can open the
 check a question is about instead of reading a resource name in the prose. </p></td>
-                </tr>
-              
-            </tbody>
-          </table>
-
-          
-
-        
-      
-        <h3 id="metaxisdata.v1.QualityAgentBudget">QualityAgentBudget</h3>
-        <p>QualityAgentBudget is one agent's runtime budget. Zero fields mean the server</p><p>default; the workspace hard caps still apply.</p>
-
-        
-          <table class="field-table">
-            <thead>
-              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
-            </thead>
-            <tbody>
-              
-                <tr>
-                  <td>tokens_per_hour</td>
-                  <td><a href="#int64">int64</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>wakes_per_hour</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>max_concurrent_sessions</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>max_new_sessions_per_hour</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>max_active_sessions</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>conversation_messages_per_hour</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>repair_max_per_day</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>How many writes to checks the agent may make per rolling day, across its whole scope. This is
-the ceiling that stops &#34;repair, freeze, reopen, repair&#34; from looping on the agent&#39;s own. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>run_max_per_rule_per_day</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>How many immediate runs the agent may request per check per rolling day. A run is its
-diagnostic, so the ceiling is per check rather than per agent. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>max_triage_sessions</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>How many uncovered targets may be triaged at once. Zero uses the server default. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>max_new_triage_sessions_per_hour</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>How many uncovered targets may enter triage per hour. Zero uses the server default. </p></td>
                 </tr>
               
             </tbody>
@@ -26862,83 +26707,6 @@ is not the whole roster (the Team page is). </p></td>
 
         
       
-        <h3 id="metaxisdata.v1.QualityAgentUsageBudget">QualityAgentUsageBudget</h3>
-        <p>QualityAgentUsageBudget resolves the configured budgets (zero means the server</p><p>default) and reports the numbers that actually block a subagent.</p>
-
-        
-          <table class="field-table">
-            <thead>
-              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
-            </thead>
-            <tbody>
-              
-                <tr>
-                  <td>tokens_per_hour</td>
-                  <td><a href="#int64">int64</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>subagent_token_limit</td>
-                  <td><a href="#int64">int64</a></td>
-                  <td></td>
-                  <td><p>tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
-from the reserve, so it can still answer the owner. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>subagent_tokens_last_hour</td>
-                  <td><a href="#int64">int64</a></td>
-                  <td></td>
-                  <td><p>The subagent spend the ceiling above is enforced against. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>wakes_per_hour</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-                <tr>
-                  <td>wakes_last_hour</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>Subagent wakes only: the budget counts those, not the lead&#39;s. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>retry_at</td>
-                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
-                  <td></td>
-                  <td><p>When a budget-blocked session retries. The window is rolling, so spend frees
-up continuously; this is the retry instant, not a reset of the counters. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>writes_per_day</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p>The rolling-day write budget: a repair or a control action spends it, a run, a
-proposal or an escalation does not. writes_last_day is what the agent spent in
-the last 24 hours. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>writes_last_day</td>
-                  <td><a href="#int32">int32</a></td>
-                  <td></td>
-                  <td><p> </p></td>
-                </tr>
-              
-            </tbody>
-          </table>
-
-          
-
-        
-      
         <h3 id="metaxisdata.v1.QualityAgentUsageDay">QualityAgentUsageDay</h3>
         <p>QualityAgentUsageDay is one calendar day cut in the response's time_zone.</p>
 
@@ -27024,10 +26792,10 @@ budget window is not parked. </p></td>
                 </tr>
               
                 <tr>
-                  <td>budget</td>
-                  <td><a href="#metaxisdata.v1.QualityAgentUsageBudget">QualityAgentUsageBudget</a></td>
+                  <td>workspace_token_budget</td>
+                  <td><a href="#metaxisdata.v1.QualityAgentWorkspaceTokenBudget">QualityAgentWorkspaceTokenBudget</a></td>
                   <td></td>
-                  <td><p> </p></td>
+                  <td><p>The workspace&#39;s monthly quality-agent token budget and its month-to-date spend. </p></td>
                 </tr>
               
             </tbody>
@@ -27265,6 +27033,51 @@ administrator when the agent has no active owner. </p></td>
                   <td></td>
                   <td><p>The caller may approve or deny an action approval. The current owner, or
 an administrator when the agent has no active owner. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.QualityAgentWorkspaceTokenBudget">QualityAgentWorkspaceTokenBudget</h3>
+        <p>QualityAgentWorkspaceTokenBudget is the one workspace-wide spend limit all</p><p>quality agents share. The window is the calendar month in the workspace check</p><p>time zone.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>limit</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>Effective monthly limit; zero in the stored setting means the server default. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>used</td>
+                  <td><a href="#int64">int64</a></td>
+                  <td></td>
+                  <td><p>Tokens all quality agents in the workspace spent since period_start. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>period_start</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>First instant of the current month in the workspace check time zone. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>resets_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>First instant of the next month, when the limit resets. </p></td>
                 </tr>
               
             </tbody>
@@ -33271,8 +33084,7 @@ duplicate. The default is false, matching SQL uniqueness. </p></td>
                   <td><a href="#google.protobuf.FieldMask">google.protobuf.FieldMask</a></td>
                   <td></td>
                   <td><p>Fields to replace: display_name, description, owner, language, databases,
-capabilities, provider_profile, provider_model, report_schedule, adoption,
-budget. </p></td>
+capabilities, provider_profile, provider_model, report_schedule, adoption. </p></td>
                 </tr>
               
             </tbody>

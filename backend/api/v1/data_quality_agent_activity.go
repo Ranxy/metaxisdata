@@ -110,13 +110,13 @@ func qualityAgentBlocked(conversation *store.QualityAgentSessionMessage, running
 
 // qualityAgentActivityPending reports the gap between a message landing and the claim
 // tick taking it: the lead is due but no wake owns it yet. It is not "starting"
-// because nothing is running, and it is false for a parked lead (a spent budget is a
-// block, not a queue) or when the workspace runtime is off.
+// because nothing is running, and it is false for a parked lead (a spent workspace
+// token limit is a block, not a queue) or when the workspace runtime is off.
 func qualityAgentActivityPending(conversation *store.QualityAgentSessionMessage, now time.Time, runnerEnabled bool) bool {
 	if !runnerEnabled || conversation == nil || conversation.ArchivedAt != nil {
 		return false
 	}
-	// The claim also takes a retryably blocked session (a spent budget window, an
+	// The claim also takes a retryably blocked session (a spent token limit, an
 	// internal error), so a due wake in that state is queued too, not parked.
 	retryableBlock := conversation.State == storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED &&
 		store.QualityAgentSessionBlockedCodeRetryable(conversation.BlockedCode)

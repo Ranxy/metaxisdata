@@ -503,18 +503,6 @@ func (f *fakeStore) MarkQualityAgentFileReady(_ context.Context, id int64, ready
 	return errors.New("the quality agent file does not exist")
 }
 
-func (f *fakeStore) CountQualityAgentFilesSince(_ context.Context, agentID int64, since time.Time) (int64, int64, error) {
-	var count, bytes int64
-	for _, file := range f.files {
-		if file.AgentID != agentID || !file.CreatedAt.After(since) {
-			continue
-		}
-		count++
-		bytes += file.SizeBytes
-	}
-	return count, bytes, nil
-}
-
 func (f *fakeStore) ReclaimUnreferencedQualityAgentFile(_ context.Context, id int64) (*store.QualityAgentFile, error) {
 	for index, file := range f.files {
 		if file.ID != id {

@@ -102,9 +102,10 @@ func TestMaterializeSkipsAnOutOfScopeTarget(t *testing.T) {
 	require.Equal(t, []string{"out-of-scope"}, fake.blockedReasonValues)
 }
 
-// Triage has its own concurrency and hourly rate. A missing model or capability parks
-// the target with a reason instead of creating an unbounded model queue.
-func TestAdmitTriageRespectsItsOwnBudget(t *testing.T) {
+// Triage has no separate admission ceiling; the session runner's fixed model
+// concurrency and per-subagent wake guard bound it. A missing model or capability
+// still parks the target with a reason.
+func TestAdmitTriageRequiresCapabilityAndModel(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -125,20 +126,6 @@ func TestAdmitTriageRespectsItsOwnBudget(t *testing.T) {
 				fake.agent.Capabilities = []string{"patrol"}
 			},
 			wantReason: "capability-suggest-disabled",
-		},
-		{
-			name: "at the concurrent triage budget",
-			setup: func(fake *fakeStore, _ *Runner) {
-				fake.activeTriage = dataquality.DefaultAgentRunnerMaxTriageSessions
-			},
-			wantReason: "triage-limit",
-		},
-		{
-			name: "at the hourly triage rate",
-			setup: func(fake *fakeStore, _ *Runner) {
-				fake.triageStartsLastHour = dataquality.DefaultAgentRunnerMaxNewTriageSessionsPerHour
-			},
-			wantReason: "triage-limit",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -280,16 +267,12 @@ func TestScanDatabaseUpsertsAndMarksGone(t *testing.T) {
 	require.True(t, fake.prioritiesUpdated)
 }
 
-// testAgent is one ACTIVE agent with its merged runtime configuration and budgets.
+// testAgent is one ACTIVE agent with its merged runtime configuration.
 func testAgent() *store.QualityAgentMessage {
 	return &store.QualityAgentMessage{
-		ID:                    7,
-		State:                 store.QualityAgentStateActive,
-		Capabilities:          []string{"suggest", "patrol"},
-		WakesPerHour:          100,
-		MaxConcurrentSessions: 2,
-		MaxNewSessionsPerHour: 10,
-		MaxActiveSessions:     100,
+		ID:           7,
+		State:        store.QualityAgentStateActive,
+		Capabilities: []string{"suggest", "patrol"},
 	}
 }
 
@@ -335,14 +318,11 @@ type fakeStore struct {
 	recoverable        []*store.QualityAgentEnrollmentMessage
 	enrollmentByTarget map[string]*store.QualityAgentEnrollmentMessage
 
-	sessionsByTarget     map[string]*store.QualityAgentSessionMessage
-	created              []*store.CreateQualityAgentSessionInput
-	activeTriage         int
-	triageStartsLastHour int
-	wakesLastHour        int64
-	databaseTime         time.Time
-	contracts            []*store.QualityContractMessage
-	rules                []*store.QualityRuleMessage
+	sessionsByTarget map[string]*store.QualityAgentSessionMessage
+	created          []*store.CreateQualityAgentSessionInput
+	databaseTime     time.Time
+	contracts        []*store.QualityContractMessage
+	rules            []*store.QualityRuleMessage
 
 	upserted            []*store.QualityAgentEnrollmentUpsert
 	markedGone          []string
@@ -393,12 +373,6 @@ func (f *fakeStore) AttachQualityAgentEnrollmentSession(_ context.Context, resou
 }
 func (f *fakeStore) ListPendingTriageQualityAgentEnrollments(context.Context, string, int64, int) ([]*store.QualityAgentEnrollmentMessage, error) {
 	return f.pendingTriage, nil
-}
-func (f *fakeStore) CountActiveTriageQualityAgentEnrollments(context.Context, string, int64) (int, error) {
-	return f.activeTriage, nil
-}
-func (f *fakeStore) CountQualityAgentTriageStartsSince(context.Context, int64, time.Time) (int, error) {
-	return f.triageStartsLastHour, nil
 }
 func (f *fakeStore) ListDueDormantQualityAgentEnrollments(context.Context, string, int64, time.Time, int) ([]*store.QualityAgentEnrollmentMessage, error) {
 	return f.dueDormant, nil
@@ -458,9 +432,6 @@ func (f *fakeStore) UpdateQualityAgentSessionMode(_ context.Context, resourceID 
 func (f *fakeStore) AdvanceQualityAgentSessionWake(_ context.Context, resourceID string, _ time.Time) (bool, error) {
 	f.advancedWakes = append(f.advancedWakes, resourceID)
 	return true, nil
-}
-func (f *fakeStore) CountQualityAgentSessionWakesSince(context.Context, string, int64, time.Time) (int64, error) {
-	return f.wakesLastHour, nil
 }
 
 func (f *fakeStore) CurrentDatabaseTime(context.Context) (time.Time, error) {

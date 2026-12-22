@@ -7751,80 +7751,6 @@ export declare type QualityAgentAdoptionStatus = Message<"metaxisdata.v1.Quality
 export declare const QualityAgentAdoptionStatusSchema: GenMessage<QualityAgentAdoptionStatus>;
 
 /**
- * QualityAgentBudget is one agent's runtime budget. Zero fields mean the server
- * default; the workspace hard caps still apply.
- *
- * @generated from message metaxisdata.v1.QualityAgentBudget
- */
-export declare type QualityAgentBudget = Message<"metaxisdata.v1.QualityAgentBudget"> & {
-  /**
-   * @generated from field: int64 tokens_per_hour = 1;
-   */
-  tokensPerHour: bigint;
-
-  /**
-   * @generated from field: int32 wakes_per_hour = 2;
-   */
-  wakesPerHour: number;
-
-  /**
-   * @generated from field: int32 max_concurrent_sessions = 3;
-   */
-  maxConcurrentSessions: number;
-
-  /**
-   * @generated from field: int32 max_new_sessions_per_hour = 4;
-   */
-  maxNewSessionsPerHour: number;
-
-  /**
-   * @generated from field: int32 max_active_sessions = 5;
-   */
-  maxActiveSessions: number;
-
-  /**
-   * @generated from field: int32 conversation_messages_per_hour = 6;
-   */
-  conversationMessagesPerHour: number;
-
-  /**
-   * How many writes to checks the agent may make per rolling day, across its whole scope. This is
-   * the ceiling that stops "repair, freeze, reopen, repair" from looping on the agent's own.
-   *
-   * @generated from field: int32 repair_max_per_day = 7;
-   */
-  repairMaxPerDay: number;
-
-  /**
-   * How many immediate runs the agent may request per check per rolling day. A run is its
-   * diagnostic, so the ceiling is per check rather than per agent.
-   *
-   * @generated from field: int32 run_max_per_rule_per_day = 8;
-   */
-  runMaxPerRulePerDay: number;
-
-  /**
-   * How many uncovered targets may be triaged at once. Zero uses the server default.
-   *
-   * @generated from field: int32 max_triage_sessions = 9;
-   */
-  maxTriageSessions: number;
-
-  /**
-   * How many uncovered targets may enter triage per hour. Zero uses the server default.
-   *
-   * @generated from field: int32 max_new_triage_sessions_per_hour = 10;
-   */
-  maxNewTriageSessionsPerHour: number;
-};
-
-/**
- * Describes the message metaxisdata.v1.QualityAgentBudget.
- * Use `create(QualityAgentBudgetSchema)` to create a new message.
- */
-export declare const QualityAgentBudgetSchema: GenMessage<QualityAgentBudget>;
-
-/**
  * QualityAgent is one built-in quality agent: a service-account identity that exists
  * only as the in-process runner's IAM and audit actor, plus the runtime configuration
  * an administrator edits. There is no token or external API surface.
@@ -7898,11 +7824,6 @@ export declare type QualityAgent = Message<"metaxisdata.v1.QualityAgent"> & {
    * @generated from field: metaxisdata.v1.QualityAgentAdoptionSetting adoption = 13;
    */
   adoption?: QualityAgentAdoptionSetting;
-
-  /**
-   * @generated from field: metaxisdata.v1.QualityAgentBudget budget = 14;
-   */
-  budget?: QualityAgentBudget;
 
   /**
    * Format: workspaces/{workspace}/qualityAgentSessions/{session}. The agent's
@@ -8118,11 +8039,6 @@ export declare type CreateQualityAgentRequest = Message<"metaxisdata.v1.CreateQu
    * @generated from field: metaxisdata.v1.QualityAgentAdoptionSetting adoption = 8;
    */
   adoption?: QualityAgentAdoptionSetting;
-
-  /**
-   * @generated from field: metaxisdata.v1.QualityAgentBudget budget = 9;
-   */
-  budget?: QualityAgentBudget;
 
   /**
    * Whether to start the agent immediately; default false keeps it DRAFT.
@@ -8489,9 +8405,11 @@ export declare type QualityAgentUsageLive = Message<"metaxisdata.v1.QualityAgent
   blockedSessions: number;
 
   /**
-   * @generated from field: metaxisdata.v1.QualityAgentUsageBudget budget = 3;
+   * The workspace's monthly quality-agent token budget and its month-to-date spend.
+   *
+   * @generated from field: metaxisdata.v1.QualityAgentWorkspaceTokenBudget workspace_token_budget = 4;
    */
-  budget?: QualityAgentUsageBudget;
+  workspaceTokenBudget?: QualityAgentWorkspaceTokenBudget;
 };
 
 /**
@@ -8501,72 +8419,47 @@ export declare type QualityAgentUsageLive = Message<"metaxisdata.v1.QualityAgent
 export declare const QualityAgentUsageLiveSchema: GenMessage<QualityAgentUsageLive>;
 
 /**
- * QualityAgentUsageBudget resolves the configured budgets (zero means the server
- * default) and reports the numbers that actually block a subagent.
+ * QualityAgentWorkspaceTokenBudget is the one workspace-wide spend limit all
+ * quality agents share. The window is the calendar month in the workspace check
+ * time zone.
  *
- * @generated from message metaxisdata.v1.QualityAgentUsageBudget
+ * @generated from message metaxisdata.v1.QualityAgentWorkspaceTokenBudget
  */
-export declare type QualityAgentUsageBudget = Message<"metaxisdata.v1.QualityAgentUsageBudget"> & {
+export declare type QualityAgentWorkspaceTokenBudget = Message<"metaxisdata.v1.QualityAgentWorkspaceTokenBudget"> & {
   /**
-   * @generated from field: int64 tokens_per_hour = 1;
-   */
-  tokensPerHour: bigint;
-
-  /**
-   * tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
-   * from the reserve, so it can still answer the owner.
+   * Effective monthly limit; zero in the stored setting means the server default.
    *
-   * @generated from field: int64 subagent_token_limit = 2;
+   * @generated from field: int64 limit = 1;
    */
-  subagentTokenLimit: bigint;
+  limit: bigint;
 
   /**
-   * The subagent spend the ceiling above is enforced against.
+   * Tokens all quality agents in the workspace spent since period_start.
    *
-   * @generated from field: int64 subagent_tokens_last_hour = 4;
+   * @generated from field: int64 used = 2;
    */
-  subagentTokensLastHour: bigint;
+  used: bigint;
 
   /**
-   * @generated from field: int32 wakes_per_hour = 5;
-   */
-  wakesPerHour: number;
-
-  /**
-   * Subagent wakes only: the budget counts those, not the lead's.
+   * First instant of the current month in the workspace check time zone.
    *
-   * @generated from field: int32 wakes_last_hour = 6;
+   * @generated from field: google.protobuf.Timestamp period_start = 3;
    */
-  wakesLastHour: number;
+  periodStart?: Timestamp;
 
   /**
-   * When a budget-blocked session retries. The window is rolling, so spend frees
-   * up continuously; this is the retry instant, not a reset of the counters.
+   * First instant of the next month, when the limit resets.
    *
-   * @generated from field: google.protobuf.Timestamp retry_at = 7;
+   * @generated from field: google.protobuf.Timestamp resets_at = 4;
    */
-  retryAt?: Timestamp;
-
-  /**
-   * The rolling-day write budget: a repair or a control action spends it, a run, a
-   * proposal or an escalation does not. writes_last_day is what the agent spent in
-   * the last 24 hours.
-   *
-   * @generated from field: int32 writes_per_day = 8;
-   */
-  writesPerDay: number;
-
-  /**
-   * @generated from field: int32 writes_last_day = 9;
-   */
-  writesLastDay: number;
+  resetsAt?: Timestamp;
 };
 
 /**
- * Describes the message metaxisdata.v1.QualityAgentUsageBudget.
- * Use `create(QualityAgentUsageBudgetSchema)` to create a new message.
+ * Describes the message metaxisdata.v1.QualityAgentWorkspaceTokenBudget.
+ * Use `create(QualityAgentWorkspaceTokenBudgetSchema)` to create a new message.
  */
-export declare const QualityAgentUsageBudgetSchema: GenMessage<QualityAgentUsageBudget>;
+export declare const QualityAgentWorkspaceTokenBudgetSchema: GenMessage<QualityAgentWorkspaceTokenBudget>;
 
 /**
  * QualityAgentUsageSession is one session's share of today's spend.
@@ -10132,8 +10025,7 @@ export declare type UpdateQualityAgentRequest = Message<"metaxisdata.v1.UpdateQu
 
   /**
    * Fields to replace: display_name, description, owner, language, databases,
-   * capabilities, provider_profile, provider_model, report_schedule, adoption,
-   * budget.
+   * capabilities, provider_profile, provider_model, report_schedule, adoption.
    *
    * @generated from field: google.protobuf.FieldMask update_mask = 2;
    */

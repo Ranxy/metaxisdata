@@ -16,22 +16,20 @@ import (
 
 // fakeStore is the in-memory slice of the store the runner tests need.
 type fakeStore struct {
-	agent             *store.QualityAgentMessage
-	claimed           []*store.QualityAgentSessionMessage
-	tokensSpent       int64
-	wakesSpent        int64
-	collabTokensSpent int64
-	collabWakesSpent  int64
-	unreadGroupWork   bool
-	lastUnreadGuests  bool
-	leadDue           bool
-	manualResumed     int
-	pendingInputSeq   int64
-	progress          []*store.QualityAgentSessionWakeResult
-	states            []storepb.QualityAgentSessionState
-	blockedCodes      []string
-	nextWakes         []*time.Time
-	releasedWakes     []*time.Time
+	agent            *store.QualityAgentMessage
+	claimed          []*store.QualityAgentSessionMessage
+	tokensSpent      int64
+	sessionWakes     int64
+	unreadGroupWork  bool
+	lastUnreadGuests bool
+	leadDue          bool
+	manualResumed    int
+	pendingInputSeq  int64
+	progress         []*store.QualityAgentSessionWakeResult
+	states           []storepb.QualityAgentSessionState
+	blockedCodes     []string
+	nextWakes        []*time.Time
+	releasedWakes    []*time.Time
 	// leaseCleared models the store's state write, which nulls the lease; a release
 	// afterwards matches no row.
 	leaseCleared         bool
@@ -142,24 +140,12 @@ func (f *fakeStore) ReleaseQualityAgentSessionLease(_ context.Context, _ string,
 	return true, nil
 }
 
-func (f *fakeStore) SumQualityAgentSessionTokensSince(context.Context, string, int64, time.Time) (int64, error) {
+func (f *fakeStore) SumQualityAgentWorkspaceTokensSince(context.Context, string, time.Time) (int64, error) {
 	return f.tokensSpent, nil
 }
 
-func (f *fakeStore) SumQualityAgentSubagentTokensSince(context.Context, string, int64, time.Time) (int64, error) {
-	return f.tokensSpent, nil
-}
-
-func (f *fakeStore) CountQualityAgentSessionWakesSince(context.Context, string, int64, time.Time) (int64, error) {
-	return f.wakesSpent, nil
-}
-
-func (f *fakeStore) SumQualityAgentCollabTokensSince(context.Context, string, int64, time.Time) (int64, error) {
-	return f.collabTokensSpent, nil
-}
-
-func (f *fakeStore) CountQualityAgentCollabWakesSince(context.Context, string, int64, time.Time) (int64, error) {
-	return f.collabWakesSpent, nil
+func (f *fakeStore) CountQualityAgentSessionWakesSinceForSession(context.Context, int64, time.Time) (int64, error) {
+	return f.sessionWakes, nil
 }
 
 func (f *fakeStore) HasQualityAgentUnreadGroupWork(_ context.Context, _ int64, includeGuests bool) (bool, error) {
@@ -276,11 +262,8 @@ func testRunner(stores *fakeStore, engine Waker) *Runner {
 		tick:         time.Second,
 	}
 	stores.agent = &store.QualityAgentMessage{
-		ID:                    3,
-		State:                 store.QualityAgentStateActive,
-		TokensPerHour:         1_000_000,
-		WakesPerHour:          100,
-		MaxConcurrentSessions: 2,
+		ID:    3,
+		State: store.QualityAgentStateActive,
 	}
 	stores.databases = []string{"instances/i1/databases/d1"}
 	return runner
@@ -306,8 +289,8 @@ func TestHostParksTheEnrollmentAfterTriage(t *testing.T) {
 }
 
 // Before spending a wake the runner checks that the session may still run: the agent
-// must be active, the database still in scope, and both hourly budgets unspent. A
-// refusal parks the session with its stable code and consumes no wake.
+// must be active, the database still in scope, and the workspace monthly token limit
+// unspent. A refusal parks the session with its stable code and consumes no wake.
 func TestHostParksASessionItMayNotRun(t *testing.T) {
 	t.Parallel()
 
@@ -329,15 +312,9 @@ func TestHostParksASessionItMayNotRun(t *testing.T) {
 			wantCode: "out-of-scope",
 		},
 		{
-			name:     "the hourly token budget is spent",
-			prepare:  func(f *fakeStore) { f.tokensSpent = 2_000_000 },
+			name:     "the workspace monthly token limit is spent",
+			prepare:  func(f *fakeStore) { f.tokensSpent = dataquality.DefaultAgentMonthlyTokenLimit + 1 },
 			wantCode: "token-budget",
-			wantWake: &nextHour,
-		},
-		{
-			name:     "the hourly wake budget is spent",
-			prepare:  func(f *fakeStore) { f.wakesSpent = int64(f.agent.WakesPerHour) },
-			wantCode: "wake-budget",
 			wantWake: &nextHour,
 		},
 	} {
@@ -623,12 +600,13 @@ func TestHostReviewsWithoutAModelSlot(t *testing.T) {
 	require.Empty(t, stores.releasedWakes, "a review is not requeued for model concurrency")
 }
 
-// The lead is the coordinator: it runs even when the subagent token and wake budgets
-// are spent, so the owner's question can still be answered.
-func TestHostRunsTheLeadEvenWhenTheSubagentBudgetsAreSpent(t *testing.T) {
+// The workspace monthly token limit covers the lead too: when it is spent, the
+// owner conversation does not call a model either.
+func TestHostStopsTheLeadAtTheWorkspaceTokenLimit(t *testing.T) {
 	t.Parallel()
 
-	stores := &fakeStore{tokensSpent: 10_000_000, wakesSpent: 10_000}
+	nextHour := time.Unix(10_000, 0).UTC().Truncate(time.Hour).Add(time.Hour)
+	stores := &fakeStore{tokensSpent: dataquality.DefaultAgentMonthlyTokenLimit + 1}
 	engine := &fakeEngine{}
 	runner := testRunner(stores, engine)
 	lead := testSession()
@@ -639,21 +617,21 @@ func TestHostRunsTheLeadEvenWhenTheSubagentBudgetsAreSpent(t *testing.T) {
 
 	runner.host(context.Background(), lead, dataquality.Settings{})
 
-	require.Equal(t, 1, engine.called)
-	require.Empty(t, stores.blockedCodes)
+	require.Zero(t, engine.called)
+	require.Equal(t, []string{"token-budget"}, stores.blockedCodes)
+	require.WithinDuration(t, nextHour, *stores.nextWakes[0], time.Second)
 }
 
-// A session skipped because its agent is at the concurrent-session budget is handed
-// back to the queue instead of being parked, so a claim batch larger than the budget
-// cannot livelock every session in the batch.
-func TestHostRequeuesASessionOverTheAgentConcurrencyBudget(t *testing.T) {
+// A session skipped because its agent is at the fixed model-concurrency limit is
+// handed back to the queue instead of being parked, so a claim batch larger than the
+// limit cannot livelock every session in the batch.
+func TestHostRequeuesASessionAtTheFixedAgentConcurrency(t *testing.T) {
 	t.Parallel()
 
 	stores := &fakeStore{}
 	engine := &fakeEngine{}
 	runner := testRunner(stores, engine)
-	stores.agent.MaxConcurrentSessions = 1
-	runner.agentSlots = map[int64]int{stores.agent.ID: 1}
+	runner.agentSlots = map[int64]int{stores.agent.ID: dataquality.AgentModelConcurrency}
 
 	runner.host(context.Background(), testSession(), dataquality.Settings{})
 
@@ -883,10 +861,9 @@ func TestHostCollabAndLeadSerializeWithLeadPriority(t *testing.T) {
 	})
 }
 
-// The group lane has its own budget share: half the hourly token budget and the
-// agent's wake budget, counted on the group lane alone, so the subagent reserve
-// never blocks it and its spend never blocks a subagent.
-func TestHostCollabUsesItsOwnBudgetShare(t *testing.T) {
+// The workspace monthly token limit covers every lane — lead, target and group —
+// and a manual resume never buys a model call past a spent spend limit.
+func TestHostAppliesTheWorkspaceTokenLimitToEveryLane(t *testing.T) {
 	t.Parallel()
 
 	now := time.Unix(10_000, 0).UTC()
@@ -902,47 +879,51 @@ func TestHostCollabUsesItsOwnBudgetShare(t *testing.T) {
 		wantManual int
 	}{
 		{
-			name:       "subagent spend does not block the group lane",
-			session:    collabSession,
-			prepare:    func(f *fakeStore) { f.tokensSpent = 10_000_000 },
-			wantCalled: 1,
-		},
-		{
-			name:     "the group lane token share is half the hourly budget",
-			session:  collabSession,
-			prepare:  func(f *fakeStore) { f.collabTokensSpent = 500_000 },
+			name:    "the lead stops when the workspace limit is spent",
+			session: leadSession,
+			prepare: func(f *fakeStore) {
+				f.tokensSpent = dataquality.DefaultAgentMonthlyTokenLimit + 1
+			},
 			wantCode: "token-budget",
 			wantWake: &nextHour,
 		},
 		{
-			name:       "the group lane token share admits spend under half",
-			session:    collabSession,
-			prepare:    func(f *fakeStore) { f.collabTokensSpent = 499_999 },
-			wantCalled: 1,
-		},
-		{
-			name:     "the group lane wake budget is the agent's",
-			session:  collabSession,
-			prepare:  func(f *fakeStore) { f.collabWakesSpent = int64(f.agent.WakesPerHour) },
-			wantCode: "wake-budget",
+			name:    "a target stops when the workspace limit is spent",
+			session: testSession,
+			prepare: func(f *fakeStore) {
+				f.tokensSpent = dataquality.DefaultAgentMonthlyTokenLimit + 1
+			},
+			wantCode: "token-budget",
 			wantWake: &nextHour,
 		},
 		{
-			name: "a manual resume spends its marker and bypasses the group lane share",
+			name:    "the group lane stops when the workspace limit is spent",
+			session: collabSession,
+			prepare: func(f *fakeStore) {
+				f.tokensSpent = dataquality.DefaultAgentMonthlyTokenLimit + 1
+			},
+			wantCode: "token-budget",
+			wantWake: &nextHour,
+		},
+		{
+			name:       "spend under the limit still wakes the group lane",
+			session:    collabSession,
+			prepare:    func(f *fakeStore) { f.tokensSpent = dataquality.DefaultAgentMonthlyTokenLimit - 1 },
+			wantCalled: 1,
+		},
+		{
+			name: "a manual resume still stops at the spent workspace limit",
 			session: func() *store.QualityAgentSessionMessage {
-				session := collabSession()
+				session := testSession()
 				session.ManualResumeAt = &resumedAt
 				return session
 			},
-			prepare:    func(f *fakeStore) { f.collabTokensSpent = 500_000 },
-			wantCalled: 1,
+			prepare: func(f *fakeStore) {
+				f.tokensSpent = dataquality.DefaultAgentMonthlyTokenLimit + 1
+			},
+			wantCode:   "token-budget",
+			wantWake:   &nextHour,
 			wantManual: 1,
-		},
-		{
-			name:       "group lane spend does not block a target session",
-			session:    testSession,
-			prepare:    func(f *fakeStore) { f.collabTokensSpent = 10_000_000 },
-			wantCalled: 1,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -963,6 +944,64 @@ func TestHostCollabUsesItsOwnBudgetShare(t *testing.T) {
 			require.Equal(t, []string{tc.wantCode}, stores.blockedCodes)
 			require.Len(t, stores.nextWakes, 1)
 			require.WithinDuration(t, *tc.wantWake, *stores.nextWakes[0], time.Second)
+		})
+	}
+}
+
+// A subagent stops at its own fixed wake guard; the lead and the group lane are
+// not guarded because their output is visible to the owner or the group.
+func TestHostParksASubagentAtItsWakeGuard(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{sessionWakes: dataquality.AgentWakeGuardLimit}
+	engine := &fakeEngine{}
+	runner := testRunner(stores, engine)
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
+
+	require.Zero(t, engine.called)
+	require.Equal(t, []string{"wake-guard"}, stores.blockedCodes)
+	require.Len(t, stores.nextWakes, 1)
+	require.Nil(t, stores.nextWakes[0], "the guard stops the subagent until a person resumes it")
+}
+
+// A manual resume buys exactly one wake past the guard and consumes its marker.
+func TestHostManualResumeBuysOneWakePastTheWakeGuard(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	resumedAt := now.Add(-time.Minute)
+	stores := &fakeStore{sessionWakes: dataquality.AgentWakeGuardLimit}
+	engine := &fakeEngine{}
+	runner := testRunner(stores, engine)
+	session := testSession()
+	session.ManualResumeAt = &resumedAt
+	runner.host(context.Background(), session, dataquality.Settings{})
+
+	require.Equal(t, 1, engine.called)
+	require.Equal(t, 1, stores.manualResumed)
+	require.Empty(t, stores.blockedCodes)
+}
+
+// The guard belongs to subagents only: a main lane with many wakes still answers.
+func TestHostDoesNotWakeGuardTheMainLanes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		session func() *store.QualityAgentSessionMessage
+	}{
+		{name: "lead", session: leadSession},
+		{name: "group lane", session: collabSession},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stores := &fakeStore{sessionWakes: dataquality.AgentWakeGuardLimit + 1}
+			engine := &fakeEngine{}
+			runner := testRunner(stores, engine)
+			runner.host(context.Background(), tc.session(), dataquality.Settings{})
+
+			require.Equal(t, 1, engine.called)
+			require.Empty(t, stores.blockedCodes)
 		})
 	}
 }
@@ -1066,15 +1105,14 @@ func TestHostCollabBlockedOutcomeDoesNotNotifyTheLead(t *testing.T) {
 	require.Zero(t, notified)
 }
 
-// The group lane takes one concurrency slot beyond the subagent budget.
+// The group lane takes one concurrency slot beyond the fixed subagent limit.
 func TestHostCollabGetsADedicatedConcurrencySlot(t *testing.T) {
 	t.Parallel()
 
 	stores := &fakeStore{}
 	engine := &fakeEngine{}
 	runner := testRunner(stores, engine)
-	stores.agent.MaxConcurrentSessions = 1
-	runner.agentSlots = map[int64]int{stores.agent.ID: 1}
+	runner.agentSlots = map[int64]int{stores.agent.ID: dataquality.AgentModelConcurrency}
 
 	runner.host(context.Background(), collabSession(), dataquality.Settings{})
 

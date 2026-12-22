@@ -77,7 +77,6 @@ type Store interface {
 	GetQualityAgentFileBySessionKey(ctx context.Context, sessionID int64, idempotencyKey string) (*store.QualityAgentFile, error)
 	ListQualityAgentFilesByResourceIDs(ctx context.Context, sessionID int64, resourceIDs []string) ([]*store.QualityAgentFile, error)
 	MarkQualityAgentFileReady(ctx context.Context, id int64, readyAt time.Time) error
-	CountQualityAgentFilesSince(ctx context.Context, agentID int64, since time.Time) (int64, int64, error)
 	ReclaimUnreferencedQualityAgentFile(ctx context.Context, id int64) (*store.QualityAgentFile, error)
 	UpdateQualityAgentSessionCompaction(ctx context.Context, resourceID, summary string, throughSeq int64) (bool, error)
 	UpdateQualityAgentSessionContextUsage(ctx context.Context, resourceID string, usage *storepb.QualityAgentSessionContextUsage) (bool, error)
@@ -400,9 +399,9 @@ func NewModelEngine(store Store, chat Chat, resolve ResolveModel, m *metrics.Met
 	return engine
 }
 
-// Options carries the per-wake budgets the runner resolves. The compaction
-// trigger is derived from the pinned model's capacities; an explicit value is a
-// test/override hook only.
+// Options carries per-wake runtime overrides. The compaction trigger is derived
+// from the pinned model's capacities; an explicit value is a test/override hook
+// only.
 type Options struct {
 	// CompactionTriggerTokens overrides the derived context size that triggers
 	// compaction; zero derives it from the model capacities.
@@ -411,13 +410,10 @@ type Options struct {
 	// workspace tool set and the workspace prompt fragment, so the model never
 	// sees a capability the workspace administrator turned off.
 	SandboxEnabled bool
-	// ReportLimits is the workspace's agent report publication quota. Zero means
-	// the server defaults, resolved here for the same reason as FileLimits.
-	ReportLimits dataquality.AgentReportLimits
-	// FileLimits is the workspace's file delivery quota. Zero means the server
-	// default; Wake resolves it once and copies it into the wake control so every
-	// tool of the wake enforces the same numbers.
-	FileLimits dataquality.AgentFileLimits
+	// BeforeModelCall runs before every model call of the wake. The runner uses it
+	// to re-check the workspace monthly token limit before a new turn starts; nil
+	// permits the call.
+	BeforeModelCall func(ctx context.Context) error
 }
 
 // Outcome is what the runner persists after one wake.
@@ -463,12 +459,6 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	// One effective flag for the prompt and the tool set: the switch alone would
 	// advertise tools a wake without a manager cannot run.
 	options.SandboxEnabled = options.SandboxEnabled && e.sandbox != nil
-	if options.FileLimits == (dataquality.AgentFileLimits{}) {
-		options.FileLimits = dataquality.DefaultAgentFileLimits()
-	}
-	if options.ReportLimits == (dataquality.AgentReportLimits{}) {
-		options.ReportLimits = dataquality.DefaultAgentReportLimits()
-	}
 	agent, err := e.store.GetQualityAgentByID(ctx, session.AgentID)
 	if err != nil {
 		return Outcome{}, errors.Wrap(err, "failed to read the session agent")
@@ -869,8 +859,6 @@ func (e *Engine) modelWake(
 		ownerAsked:    askedByOwner,
 		ownerSpeakers: speakers,
 		fileDelivery:  options.SandboxEnabled,
-		fileLimits:    options.FileLimits,
-		reportLimits:  options.ReportLimits,
 	}
 	set, err := e.toolSet(session, sessionAgent, control, options)
 	if err != nil {
@@ -896,6 +884,7 @@ func (e *Engine) modelWake(
 			MaxConversationBytes: agent.DefaultMaxConversationBytes,
 			IncludeUsage:         true,
 			Metrics:              e.metrics,
+			BeforeModelCall:      options.BeforeModelCall,
 			ParallelSafe:         set.IsParallelSafe,
 			MaxParallelToolCalls: e.maxParallelReads,
 		}
@@ -1048,6 +1037,18 @@ func (e *Engine) modelWake(
 			recordEstimate()
 			failure = runLoop(conversation)
 		}
+	}
+	if failure != nil && errors.Is(failure.Error, dataquality.ErrWorkspaceTokenBudgetExhausted) {
+		summary := "the workspace reached its monthly agent token limit"
+		e.recordEngine(ctx, session, wake, turn, summary)
+		return Outcome{
+			Blocked:       true,
+			BlockedCode:   "token-budget",
+			BlockedReason: summary,
+			ProcessedSeq:  session.ProcessedSeq,
+			EngineState:   state,
+			Summary:       summary,
+		}, nil
 	}
 	if failure != nil {
 		summary := "the model call failed; retrying later"

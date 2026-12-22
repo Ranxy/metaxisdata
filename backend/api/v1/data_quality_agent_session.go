@@ -164,8 +164,9 @@ func (s *DataQualityService) ResumeQualityAgentSession(ctx context.Context, req 
 	if err != nil {
 		return nil, err
 	}
-	// A resume is a person's decision, and the next budget check must not silently overrule it: the
-	// marker buys exactly one wake past the hourly ceiling, then it is consumed.
+	// A resume is a person's decision, and the subagent wake guard must not silently
+	// overrule it: the marker buys exactly one wake past the guard, then it is
+	// consumed. The workspace token limit is never bypassed.
 	if _, resourceID, nameErr := s.qualityAgentSessionResourceID(ctx, req.Msg.GetName()); nameErr == nil {
 		if markErr := s.store.MarkQualityAgentSessionManualResume(ctx, resourceID, now); markErr != nil {
 			slog.Warn("failed to record the manual resume", log.WithError(markErr))

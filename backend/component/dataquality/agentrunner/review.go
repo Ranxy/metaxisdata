@@ -12,7 +12,7 @@ import (
 
 // NeedsModel reports whether this scheduled wake has actionable evidence. A false
 // result means the daily review can run deterministically: no model, no wake
-// transcript row, no token or wake-budget spend. The group lane has no target:
+// transcript row and no token spend. The group lane has no target:
 // its only work is a relevant unread group message or subscribed thread reply.
 func (e *Engine) NeedsModel(ctx context.Context, session *store.QualityAgentSessionMessage) (bool, error) {
 	if session == nil || session.ID == 0 {

@@ -36,20 +36,6 @@ export const DAILY_LLM_ANALYSIS_LIMIT_MAX = 1_000_000;
 export const MAX_DAILY_COLUMN_ANALYSIS_LIMIT = 1_000_000;
 export const LLM_CONCURRENCY_LIMIT_MAX = 64;
 
-/** The single-file ceiling, in MiB: the sandbox workspace's own read limit. */
-export const AGENT_FILE_MAX_MIB = 4;
-/** The smallest single-file limit the server accepts, in MiB (64 KiB). */
-export const AGENT_FILE_MIN_MIB = 0.0625;
-export const AGENT_FILE_MAX_ATTACHMENTS_MAX = 20;
-export const AGENT_FILE_MAX_UPLOADS_PER_WAKE_MAX = 20;
-export const AGENT_FILE_DAILY_FILE_LIMIT_MAX = 500;
-export const AGENT_FILE_DAILY_MIB_MAX = 10 * 1024;
-/** The report publication quota ceilings: 50 reports / 256 MiB per rolling day. */
-export const AGENT_REPORT_DAILY_COUNT_MAX = 50;
-export const AGENT_REPORT_DAILY_MIB_MAX = 256;
-
-const BYTES_PER_MIB = 1024 * 1024;
-
 /** The digest's clock value: a 24-hour "HH:MM". */
 export const DIGEST_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -111,26 +97,12 @@ export interface DataQualitySettingsForm {
   llmConcurrencyLimit: string;
   /** Blank/0 means the server default (50); the form caps at 200. */
   maxColumnsPerAnalysis: string;
-  /** The single-file limit in MiB; blank/0 means the server default (4 MiB). */
-  agentFileMaxMiB: string;
-  /** Blank/0 means the server default (5). */
-  agentFileMaxAttachmentsPerMessage: string;
-  /** Blank/0 means the server default (5). */
-  agentFileMaxUploadsPerWake: string;
-  /** Blank/0 means the server default (20). */
-  agentFileDailyFileLimit: string;
-  /** The daily byte budget in MiB; blank/0 means the server default (128 MiB). */
-  agentFileDailyMiB: string;
-  /** Reports an agent may publish per day; blank/0 means the server default (10). */
-  agentReportDailyCount: string;
   /** The default sensitivity a learned-baseline check inherits. */
   baselineSensitivity: QualityBaselineSensitivity;
   /** The default observation window in days; blank/0 means the server default (14). */
   baselineWindowDays: string;
   /** The default minimum observation count; blank/0 means the server default (7). */
   baselineMinSamples: string;
-  /** The daily report byte budget in MiB; blank/0 means the default (32 MiB). */
-  agentReportDailyMiB: string;
   sendSampleValuesToLlm: boolean;
   /**
    * The IANA zone the time variables resolve in; blank means UTC. The server
@@ -164,22 +136,11 @@ export function settingsToForm(
     dailyLlmAnalysisLimit: numberToInput(setting?.dailyLlmAnalysisLimit),
     llmConcurrencyLimit: numberToInput(setting?.llmConcurrencyLimit),
     maxColumnsPerAnalysis: numberToInput(setting?.maxColumnsPerAnalysis),
-    agentFileMaxMiB: bytesToMiBInput(setting?.agentFileMaxBytes),
-    agentFileMaxAttachmentsPerMessage: numberToInput(
-      setting?.agentFileMaxAttachmentsPerMessage
-    ),
-    agentFileMaxUploadsPerWake: numberToInput(
-      setting?.agentFileMaxUploadsPerWake
-    ),
-    agentFileDailyFileLimit: numberToInput(setting?.agentFileDailyFileLimit),
-    agentFileDailyMiB: bytesToMiBInput(setting?.agentFileDailyByteLimit),
-    agentReportDailyCount: numberToInput(setting?.agentReportDailyCount),
     baselineSensitivity:
       setting?.defaultBaselineSensitivity ??
       QualityBaselineSensitivity.UNSPECIFIED,
     baselineWindowDays: numberToInput(setting?.defaultBaselineWindowDays),
     baselineMinSamples: numberToInput(setting?.defaultBaselineMinSamples),
-    agentReportDailyMiB: bytesToMiBInput(setting?.agentReportDailyBytes),
     sendSampleValuesToLlm: setting?.sendSampleValuesToLlm ?? false,
     // A blank zone is UTC; the field shows that only as a placeholder so an
     // unconfigured workspace is not made to look explicitly configured.
@@ -216,18 +177,9 @@ export function formToSetting(
     dailyLlmAnalysisLimit: inputToInt(form.dailyLlmAnalysisLimit) ?? 0,
     llmConcurrencyLimit: inputToInt(form.llmConcurrencyLimit) ?? 0,
     maxColumnsPerAnalysis: inputToInt(form.maxColumnsPerAnalysis) ?? 0,
-    agentFileMaxBytes: mibInputToBytes(form.agentFileMaxMiB),
-    agentFileMaxAttachmentsPerMessage:
-      inputToInt(form.agentFileMaxAttachmentsPerMessage) ?? 0,
-    agentFileMaxUploadsPerWake:
-      inputToInt(form.agentFileMaxUploadsPerWake) ?? 0,
-    agentFileDailyFileLimit: inputToInt(form.agentFileDailyFileLimit) ?? 0,
-    agentFileDailyByteLimit: mibInputToBytes(form.agentFileDailyMiB),
-    agentReportDailyCount: inputToInt(form.agentReportDailyCount) ?? 0,
     defaultBaselineSensitivity: form.baselineSensitivity,
     defaultBaselineWindowDays: inputToInt(form.baselineWindowDays) ?? 0,
     defaultBaselineMinSamples: inputToInt(form.baselineMinSamples) ?? 0,
-    agentReportDailyBytes: mibInputToBytes(form.agentReportDailyMiB),
     sendSampleValuesToLlm: form.sendSampleValuesToLlm,
     reportPublicLinksEnabled: form.reportPublicLinksEnabled,
     timeZone: form.checkTimeZone.trim(),
@@ -359,66 +311,6 @@ export function validateSettingsForm(
       max: MAX_COLUMNS_PER_ANALYSIS_MAX,
     });
   }
-  const singleFile = checkMiBRange(
-    form.agentFileMaxMiB,
-    AGENT_FILE_MIN_MIB,
-    AGENT_FILE_MAX_MIB
-  );
-  if (singleFile === "invalid") {
-    issue("agentFileMaxBytesInvalid", {
-      min: AGENT_FILE_MIN_MIB,
-      max: AGENT_FILE_MAX_MIB,
-    });
-  }
-  for (const [value, max, key] of [
-    [
-      form.agentFileMaxAttachmentsPerMessage,
-      AGENT_FILE_MAX_ATTACHMENTS_MAX,
-      "agentFileMaxAttachmentsPerMessageInvalid",
-    ],
-    [
-      form.agentFileMaxUploadsPerWake,
-      AGENT_FILE_MAX_UPLOADS_PER_WAKE_MAX,
-      "agentFileMaxUploadsPerWakeInvalid",
-    ],
-    [
-      form.agentFileDailyFileLimit,
-      AGENT_FILE_DAILY_FILE_LIMIT_MAX,
-      "agentFileDailyFileLimitInvalid",
-    ],
-  ] as const) {
-    if (checkRange(value, 0, max) === "invalid") {
-      issue(key, { max });
-    }
-  }
-  const dailyMiB = checkMiBRange(
-    form.agentFileDailyMiB,
-    1,
-    AGENT_FILE_DAILY_MIB_MAX
-  );
-  if (dailyMiB === "invalid") {
-    issue("agentFileDailyByteLimitInvalid", {
-      min: 1,
-      max: AGENT_FILE_DAILY_MIB_MAX,
-    });
-  }
-  if (
-    checkRange(form.agentReportDailyCount, 0, AGENT_REPORT_DAILY_COUNT_MAX) ===
-    "invalid"
-  ) {
-    issue("agentReportDailyCountInvalid", {
-      max: AGENT_REPORT_DAILY_COUNT_MAX,
-    });
-  }
-  if (
-    checkMiBRange(form.agentReportDailyMiB, 1, AGENT_REPORT_DAILY_MIB_MAX) ===
-    "invalid"
-  ) {
-    issue("agentReportDailyByteLimitInvalid", {
-      min: 1,
-      max: AGENT_REPORT_DAILY_MIB_MAX,
-    });
-  }
   // The stored pair is always written with both halves: both blank means Auto,
   // and half a pair is rejected by the server even while LLM analysis is off, so
   // the form refuses it too.
@@ -482,22 +374,6 @@ function checkRange(value: string, min: number, max: number): RangeCheck {
   return "valid";
 }
 
-/** A MiB field: blank or 0 is the server default; otherwise within [min, max]. */
-function checkMiBRange(value: string, min: number, max: number): RangeCheck {
-  const text = value.trim();
-  if (text === "") {
-    return "empty";
-  }
-  const parsed = Number(text);
-  if (!Number.isFinite(parsed)) {
-    return "invalid";
-  }
-  if (parsed === 0) {
-    return "valid";
-  }
-  return parsed >= min && parsed <= max ? "valid" : "invalid";
-}
-
 function checkNonNegative(value: string): RangeCheck {
   const text = value.trim();
   if (text === "") {
@@ -505,30 +381,6 @@ function checkNonNegative(value: string): RangeCheck {
   }
   const parsed = Number(text);
   return Number.isInteger(parsed) && parsed >= 0 ? "valid" : "invalid";
-}
-
-/**
- * A byte limit as the MiB the field shows. Zero (or unset) means "server
- * default" and is blank; four decimals keep the 64 KiB minimum exact.
- */
-export function bytesToMiBInput(value: bigint | number | undefined): string {
-  if (value === undefined || Number(value) <= 0) {
-    return "";
-  }
-  return String(Number((Number(value) / BYTES_PER_MIB).toFixed(4)));
-}
-
-/** A MiB field as bytes; blank or zero is the stored "use the default" 0. */
-export function mibInputToBytes(value: string): bigint {
-  const text = value.trim();
-  if (text === "") {
-    return 0n;
-  }
-  const mib = Number(text);
-  if (!Number.isFinite(mib) || mib <= 0) {
-    return 0n;
-  }
-  return BigInt(Math.round(mib * BYTES_PER_MIB));
 }
 
 /** A stored number as an input value; 0 means "server default" and is blank. */

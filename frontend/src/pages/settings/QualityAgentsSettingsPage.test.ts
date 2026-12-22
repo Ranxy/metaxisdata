@@ -304,13 +304,14 @@ describe("QualityAgentsSettingsPage", () => {
         dataQuality: create(DataQualitySettingSchema, {
           enableLlmAnalysis: true,
           agentRunnerEnabled: true,
+          agentMonthlyTokenLimit: 1_000_000_000n,
         }),
       })
     );
     mocks.createQualityAgent.mockResolvedValue({ agent: undefined });
     mocks.updateQualityAgent.mockResolvedValue(undefined);
-    mocks.updateDataQualitySetting.mockResolvedValue(
-      create(WorkspaceProfileSettingSchema, {})
+    mocks.updateDataQualitySetting.mockImplementation(async (setting) =>
+      create(WorkspaceProfileSettingSchema, { dataQuality: setting })
     );
   });
 
@@ -359,6 +360,107 @@ describe("QualityAgentsSettingsPage", () => {
       providerProfile: mainProfile,
       providerModel: "reasoner",
     });
+    // Per-agent budgets were removed; the workspace limit is the only token
+    // control and it is not part of an agent's create payload.
+    expect(request.config).not.toHaveProperty("budget");
+  });
+
+  it("edits an agent without a per-agent budget section or mask", async () => {
+    mocks.listQualityAgents.mockResolvedValue([
+      create(QualityAgentSchema, {
+        name: "workspaces/ws/qualityAgents/a",
+        displayName: "Agent A",
+        owner: "users/1",
+        providerProfile: mainProfile,
+        providerModel: "fast",
+        capabilities: ["suggest"],
+        databases: ["instances/i/databases/d"],
+        state: QualityAgentState.ACTIVE,
+      }),
+    ]);
+    const wrapper = await mountPage();
+    await openEdit(wrapper);
+
+    expect(dialogText()).not.toContain("Budget and limits");
+    expect(dialogText()).not.toContain("Tokens/hour");
+
+    dialogButton(i18n.global.t("qualityAgents.saveAction"))?.click();
+    await flushPromises();
+    const [, paths] = mocks.updateQualityAgent.mock.calls[0] ?? [];
+    expect(paths).not.toContain("budget");
+  });
+
+  it("shows the resolved workspace monthly token limit and saves a new one", async () => {
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+    expect((input.element as HTMLInputElement).value).toBe("1000000000");
+
+    // The resolved value is what the server would enforce, so it is shown
+    // even when the stored setting was zero.
+    const save = wrapper
+      .findAll("button")
+      .find(
+        (button) =>
+          button.text().trim() ===
+          i18n.global.t("qualityAgents.monthlyTokenLimitSave")
+      );
+    expect(save?.attributes("disabled")).toBeDefined();
+
+    await input.setValue("2000000000");
+    await flushPromises();
+    expect(save?.attributes("disabled")).toBeUndefined();
+    await save?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+    const setting = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
+    expect(setting.agentMonthlyTokenLimit).toBe(2_000_000_000n);
+    // Saving the limit replaces the whole data_quality message; the runner
+    // switch read at load goes back untouched.
+    expect(setting.agentRunnerEnabled).toBe(true);
+    expect((input.element as HTMLInputElement).value).toBe("2000000000");
+  });
+
+  it("rejects a negative, fractional or oversized token limit without saving", async () => {
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+    const save = wrapper
+      .findAll("button")
+      .find(
+        (button) =>
+          button.text().trim() ===
+          i18n.global.t("qualityAgents.monthlyTokenLimitSave")
+      );
+
+    for (const invalid of ["-5", "1.5"]) {
+      await input.setValue(invalid);
+      await flushPromises();
+      await save?.trigger("click");
+      await flushPromises();
+      expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+      expect(wrapper.text()).toContain(
+        i18n.global.t("qualityAgents.monthlyTokenLimitInvalid")
+      );
+      expect(input.attributes("aria-invalid")).toBe("true");
+    }
+
+    await input.setValue("99999999999999999999");
+    await flushPromises();
+    await save?.trigger("click");
+    await flushPromises();
+    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgents.monthlyTokenLimitTooLarge")
+    );
+
+    await input.setValue("0");
+    await flushPromises();
+    await save?.trigger("click");
+    await flushPromises();
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+    expect(
+      mocks.updateDataQualitySetting.mock.calls[0]?.[0]?.agentMonthlyTokenLimit
+    ).toBe(0n);
   });
 
   it("keeps an enabled model, auto-selects a single one and ignores a same-value click", async () => {
@@ -636,6 +738,7 @@ describe("QualityAgentsSettingsPage", () => {
     // The switch must not be shown from a default value: a click would write an
     // empty data_quality message over the stored workspace settings.
     expect(wrapper.find("#qa-runner-enabled").exists()).toBe(false);
+    expect(wrapper.find("#qa-monthly-token-limit").exists()).toBe(false);
     expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
 
     resolveSetting(
@@ -643,6 +746,7 @@ describe("QualityAgentsSettingsPage", () => {
         dataQuality: create(DataQualitySettingSchema, {
           enableLlmAnalysis: true,
           agentRunnerEnabled: true,
+          agentMonthlyTokenLimit: 1_000_000_000n,
         }),
       })
     );
@@ -651,6 +755,10 @@ describe("QualityAgentsSettingsPage", () => {
     expect(wrapper.find("#qa-runner-enabled").attributes("data-state")).toBe(
       "unchecked"
     );
+    expect(
+      (wrapper.find("#qa-monthly-token-limit").element as HTMLInputElement)
+        .value
+    ).toBe("1000000000");
   });
 
   it("keeps the workspace switch unavailable after a failed setting read and recovers on retry", async () => {
@@ -658,6 +766,7 @@ describe("QualityAgentsSettingsPage", () => {
     const wrapper = await mountPage();
 
     expect(wrapper.find("#qa-runner-enabled").exists()).toBe(false);
+    expect(wrapper.find("#qa-monthly-token-limit").exists()).toBe(false);
     expect(wrapper.text()).toContain(
       i18n.global.t("qualityAgents.settingLoadFailed")
     );
@@ -667,6 +776,7 @@ describe("QualityAgentsSettingsPage", () => {
       create(WorkspaceProfileSettingSchema, {
         dataQuality: create(DataQualitySettingSchema, {
           agentRunnerEnabled: false,
+          agentMonthlyTokenLimit: 1_000_000_000n,
         }),
       })
     );
@@ -679,6 +789,10 @@ describe("QualityAgentsSettingsPage", () => {
     expect(wrapper.find("#qa-runner-enabled").attributes("data-state")).toBe(
       "checked"
     );
+    expect(
+      (wrapper.find("#qa-monthly-token-limit").element as HTMLInputElement)
+        .value
+    ).toBe("1000000000");
   });
 
   it("defaults the owner to the current member and never offers system accounts", async () => {

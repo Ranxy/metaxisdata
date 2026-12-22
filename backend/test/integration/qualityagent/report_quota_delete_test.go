@@ -22,12 +22,12 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
-// TestQualityAgentHTTPReportQuotaAndDelete drives the agent report quota and the
-// delete lifecycle through the real store and server: a spent quota refuses a
-// second report but not a retry of the first, delete hides the report from every
-// read, the conversation card keeps a tombstone, a public link is revoked, and the
-// maintenance reclaim removes the row past its grace window.
-func TestQualityAgentHTTPReportQuotaAndDelete(t *testing.T) {
+// TestQualityAgentHTTPReportDelete drives the agent report delete lifecycle through
+// the real store and server: publishing is no longer limited by a daily quota,
+// delete hides the report from every read, the conversation card keeps a tombstone,
+// a public link is revoked, and the maintenance reclaim removes the row past its
+// grace window.
+func TestQualityAgentHTTPReportDelete(t *testing.T) {
 	require.NotNil(t, testEnv)
 	ctx := context.Background()
 	adminToken := testEnv.AdminToken()
@@ -57,7 +57,6 @@ func TestQualityAgentHTTPReportQuotaAndDelete(t *testing.T) {
 		filestore.BackendPostgres: filestore.NewPostgres(testEnv.Store),
 	})
 	service := reportcomponent.NewService(testEnv.Store, registry)
-	quota := &reportcomponent.AgentReportQuota{DailyCount: 1, DailyBytes: 1 << 20}
 	createInput := func(key, title string) *reportcomponent.CreateInput {
 		return &reportcomponent.CreateInput{
 			WorkspaceID:          workspaceID,
@@ -70,22 +69,20 @@ func TestQualityAgentHTTPReportQuotaAndDelete(t *testing.T) {
 			ContentType:          "text/markdown",
 			Content:              []byte("# Quota report\n\none fact\n"),
 			IdempotencyKey:       key,
-			Quota:                quota,
 		}
 	}
-	first, created, err := service.Create(ctx, createInput("it-quota-1", "Quota report one"))
+	first, created, err := service.Create(ctx, createInput("it-report-1", "Report one"))
 	require.NoError(t, err)
 	require.True(t, created)
 
-	// A second report in the window is refused, and the refusal is the actionable
-	// size/quota code the agent tool maps to ResourceExhausted.
-	_, _, err = service.Create(ctx, createInput("it-quota-2", "Quota report two"))
-	require.Error(t, err)
-	require.Equal(t, common.SizeExceeded, common.ErrorCode(err))
+	// The report publication quota was removed: a second report is accepted.
+	second, created, err := service.Create(ctx, createInput("it-report-2", "Report two"))
+	require.NoError(t, err)
+	require.True(t, created)
+	require.NotEqual(t, first.ID, second.ID)
 
-	// A retried publish reuses its artifact, so a spent quota cannot break the
-	// retry that produced it.
-	retried, created, err := service.Create(ctx, createInput("it-quota-1", "Quota report one"))
+	// A retried publish still reuses its artifact.
+	retried, created, err := service.Create(ctx, createInput("it-report-1", "Report one"))
 	require.NoError(t, err)
 	require.False(t, created)
 	require.Equal(t, first.ID, retried.ID)

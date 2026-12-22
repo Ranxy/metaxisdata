@@ -4231,27 +4231,6 @@ message QualityAgentAdoptionStatus {
   int32 approved_last_24h = 6;
 }
 
-// QualityAgentBudget is one agent's runtime budget. Zero fields mean the server
-// default; the workspace hard caps still apply.
-message QualityAgentBudget {
-  int64 tokens_per_hour = 1;
-  int32 wakes_per_hour = 2;
-  int32 max_concurrent_sessions = 3;
-  int32 max_new_sessions_per_hour = 4;
-  int32 max_active_sessions = 5;
-  int32 conversation_messages_per_hour = 6;
-  // How many writes to checks the agent may make per rolling day, across its whole scope. This is
-  // the ceiling that stops "repair, freeze, reopen, repair" from looping on the agent's own.
-  int32 repair_max_per_day = 7;
-  // How many immediate runs the agent may request per check per rolling day. A run is its
-  // diagnostic, so the ceiling is per check rather than per agent.
-  int32 run_max_per_rule_per_day = 8;
-  // How many uncovered targets may be triaged at once. Zero uses the server default.
-  int32 max_triage_sessions = 9;
-  // How many uncovered targets may enter triage per hour. Zero uses the server default.
-  int32 max_new_triage_sessions_per_hour = 10;
-}
-
 // QualityAgent is one built-in quality agent: a service-account identity that exists
 // only as the in-process runner's IAM and audit actor, plus the runtime configuration
 // an administrator edits. There is no token or external API surface.
@@ -4281,7 +4260,9 @@ message QualityAgent {
   reserved 11;
   QualityAgentReportSchedule report_schedule = 12;
   QualityAgentAdoptionSetting adoption = 13;
-  QualityAgentBudget budget = 14;
+  // Removed with the per-agent budgets; the workspace has one monthly token limit.
+  reserved 14;
+  reserved "budget";
   // Format: workspaces/{workspace}/qualityAgentSessions/{session}. The agent's
   // conversation session, created lazily.
   string conversation = 15;
@@ -4350,7 +4331,9 @@ message CreateQualityAgentRequest {
   repeated string capabilities = 6;
   QualityAgentReportSchedule report_schedule = 7;
   QualityAgentAdoptionSetting adoption = 8;
-  QualityAgentBudget budget = 9;
+  // Removed with the per-agent budgets; the workspace has one monthly token limit.
+  reserved 9;
+  reserved "budget";
   // Whether to start the agent immediately; default false keeps it DRAFT.
   bool start = 10;
   // BCP-47 language for owner-visible prose; empty defaults to the owner's
@@ -4473,32 +4456,25 @@ message QualityAgentUsageLive {
   // Blocked sessions that are not currently leased: a session retrying inside its
   // budget window is not parked.
   int32 blocked_sessions = 2;
-  QualityAgentUsageBudget budget = 3;
+  // Removed with the per-agent budgets; the workspace monthly budget is below.
+  reserved 3;
+  reserved "budget";
+  // The workspace's monthly quality-agent token budget and its month-to-date spend.
+  QualityAgentWorkspaceTokenBudget workspace_token_budget = 4;
 }
 
-// QualityAgentUsageBudget resolves the configured budgets (zero means the server
-// default) and reports the numbers that actually block a subagent.
-message QualityAgentUsageBudget {
-  reserved 3;
-  reserved "tokens_last_hour";
-
-  int64 tokens_per_hour = 1;
-  // tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
-  // from the reserve, so it can still answer the owner.
-  int64 subagent_token_limit = 2;
-  // The subagent spend the ceiling above is enforced against.
-  int64 subagent_tokens_last_hour = 4;
-  int32 wakes_per_hour = 5;
-  // Subagent wakes only: the budget counts those, not the lead's.
-  int32 wakes_last_hour = 6;
-  // When a budget-blocked session retries. The window is rolling, so spend frees
-  // up continuously; this is the retry instant, not a reset of the counters.
-  google.protobuf.Timestamp retry_at = 7;
-  // The rolling-day write budget: a repair or a control action spends it, a run, a
-  // proposal or an escalation does not. writes_last_day is what the agent spent in
-  // the last 24 hours.
-  int32 writes_per_day = 8;
-  int32 writes_last_day = 9;
+// QualityAgentWorkspaceTokenBudget is the one workspace-wide spend limit all
+// quality agents share. The window is the calendar month in the workspace check
+// time zone.
+message QualityAgentWorkspaceTokenBudget {
+  // Effective monthly limit; zero in the stored setting means the server default.
+  int64 limit = 1;
+  // Tokens all quality agents in the workspace spent since period_start.
+  int64 used = 2;
+  // First instant of the current month in the workspace check time zone.
+  google.protobuf.Timestamp period_start = 3;
+  // First instant of the next month, when the limit resets.
+  google.protobuf.Timestamp resets_at = 4;
 }
 
 // QualityAgentUsageSession is one session's share of today's spend.
@@ -5101,8 +5077,7 @@ message AdoptQualityAgentPendingSuggestionsResponse {
 message UpdateQualityAgentRequest {
   QualityAgent quality_agent = 1 [(google.api.field_behavior) = REQUIRED];
   // Fields to replace: display_name, description, owner, language, databases,
-  // capabilities, provider_profile, provider_model, report_schedule, adoption,
-  // budget.
+  // capabilities, provider_profile, provider_model, report_schedule, adoption.
   google.protobuf.FieldMask update_mask = 2;
 }
 

@@ -100,24 +100,9 @@ type QualityAgentMessage struct {
 	AdoptionAllowCritical       bool
 	AdoptionMaxPerDay           int32
 
-	ConversationMessagesPerHour int32
-	TokensPerHour               int64
-	WakesPerHour                int32
-	MaxConcurrentSessions       int32
-	MaxNewSessionsPerHour       int32
-	MaxActiveSessions           int32
-	MaxTriageSessions           int32
-	MaxNewTriageSessionsPerHour int32
-
 	// Participation is the delegation default for this agent; every database and target
 	// inherits it unless a narrower row says otherwise.
 	Participation QualityAgentParticipation
-
-	// RepairMaxPerDay and RunMaxPerRulePerDay are the agent's write budgets: how many writes to
-	// checks it may make per rolling day, and how many immediate runs per check per rolling day.
-	// Zero means the server default, like the other budgets.
-	RepairMaxPerDay     int32
-	RunMaxPerRulePerDay int32
 
 	CreatedBy *int32
 	CreatedAt time.Time
@@ -128,11 +113,7 @@ const qualityAgentColumns = `id, resource_id, principal_id, display_name, descri
 	provider_profile, provider_model, state, owner_principal_id, capabilities,
 	report_frequency, report_time, report_timezone, report_weekday, adoption_mode,
 	adoption_rule_types, adoption_confidence_threshold, adoption_allow_critical,
-	adoption_max_per_day, conversation_messages_per_hour, tokens_per_hour,
-	wakes_per_hour, max_concurrent_sessions, max_new_sessions_per_hour,
-	max_active_sessions, max_triage_sessions, max_new_triage_sessions_per_hour,
-	participation, repair_max_per_day, run_max_per_rule_per_day,
-	created_by, created_at, updated_at`
+	adoption_max_per_day, participation, created_by, created_at, updated_at`
 
 // CreateQualityAgent creates the agent principal and its row with the default
 // runtime configuration. The principal holds no workspace policy binding; the
@@ -291,7 +272,7 @@ func (s *Store) writeQualityAgentConfig(ctx context.Context, message *QualityAge
 	defer tx.Rollback()
 	updated, err := scanQualityAgent(tx.QueryRowContext(ctx, `
 		UPDATE quality_agent SET
-			owner_principal_id = CASE WHEN $26 THEN owner_principal_id ELSE $2 END,
+			owner_principal_id = CASE WHEN $16 THEN owner_principal_id ELSE $2 END,
 			capabilities = $3,
 			report_frequency = $4,
 			report_time = $5,
@@ -302,19 +283,9 @@ func (s *Store) writeQualityAgentConfig(ctx context.Context, message *QualityAge
 			adoption_confidence_threshold = $10,
 			adoption_allow_critical = $11,
 			adoption_max_per_day = $12,
-			conversation_messages_per_hour = $13,
-			tokens_per_hour = $14,
-			wakes_per_hour = $15,
-			max_concurrent_sessions = $16,
-			max_new_sessions_per_hour = $17,
-			max_active_sessions = $18,
-			max_triage_sessions = $19,
-			max_new_triage_sessions_per_hour = $20,
-			language = $21,
-			provider_profile = $22,
-			provider_model = $23,
-			repair_max_per_day = $24,
-			run_max_per_rule_per_day = $25,
+			language = $13,
+			provider_profile = $14,
+			provider_model = $15,
 			updated_at = NOW()
 		WHERE id = $1
 		RETURNING `+qualityAgentColumns,
@@ -322,12 +293,8 @@ func (s *Store) writeQualityAgentConfig(ctx context.Context, message *QualityAge
 		int16(message.ReportFrequency), message.ReportTime, message.ReportTimezone,
 		message.ReportWeekday, int16(message.AdoptionMode), ruleTypes,
 		message.AdoptionConfidenceThreshold, message.AdoptionAllowCritical,
-		message.AdoptionMaxPerDay, message.ConversationMessagesPerHour,
-		message.TokensPerHour, message.WakesPerHour, message.MaxConcurrentSessions,
-		message.MaxNewSessionsPerHour, message.MaxActiveSessions,
-		message.MaxTriageSessions, message.MaxNewTriageSessionsPerHour, message.Language,
-		message.ProviderProfile, message.ProviderModel, message.RepairMaxPerDay,
-		message.RunMaxPerRulePerDay, preserveOwner))
+		message.AdoptionMaxPerDay, message.Language, message.ProviderProfile,
+		message.ProviderModel, preserveOwner))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, common.Errorf(common.NotFound, "quality agent %d not found", message.ID)
@@ -571,11 +538,7 @@ func scanQualityAgent(scanner rowScanner) (*QualityAgentMessage, error) {
 		&reportFrequency, &message.ReportTime, &message.ReportTimezone,
 		&message.ReportWeekday, &adoptionMode, &ruleTypes,
 		&message.AdoptionConfidenceThreshold, &message.AdoptionAllowCritical,
-		&message.AdoptionMaxPerDay, &message.ConversationMessagesPerHour,
-		&message.TokensPerHour, &message.WakesPerHour, &message.MaxConcurrentSessions,
-		&message.MaxNewSessionsPerHour, &message.MaxActiveSessions,
-		&message.MaxTriageSessions, &message.MaxNewTriageSessionsPerHour, &participation,
-		&message.RepairMaxPerDay, &message.RunMaxPerRulePerDay, &createdBy,
+		&message.AdoptionMaxPerDay, &participation, &createdBy,
 		&message.CreatedAt, &message.UpdatedAt,
 	); err != nil {
 		return nil, err

@@ -167,7 +167,7 @@ func TestWithdrawDraftToolReachesTheApplicationLayer(t *testing.T) {
 
 // A drafting call spends the agent's own model tokens even though it happens inside
 // a tool. The usage is recorded on the tool's transcript row, which is the one ledger
-// both the hourly token budget and the usage report read.
+// both the workspace monthly token limit and the usage report read.
 func TestDraftChecksRecordsItsModelUsageOnTheToolRow(t *testing.T) {
 	t.Parallel()
 

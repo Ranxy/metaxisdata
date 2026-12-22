@@ -14,7 +14,6 @@ import {
   QualityAgentSessionState,
   QualityAgentState,
   type QualityAgentUsage,
-  QualityAgentUsageBudgetSchema,
   type QualityAgentUsageDay,
   QualityAgentUsageDaySchema,
   QualityAgentUsageLiveSchema,
@@ -22,6 +21,7 @@ import {
   type QualityAgentUsageSession,
   QualityAgentUsageSessionSchema,
   QualityAgentUsageTotalsSchema,
+  QualityAgentWorkspaceTokenBudgetSchema,
   QualityTargetPathSchema,
   QualityTargetSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
@@ -125,6 +125,8 @@ interface UsageOptions {
   daily?: QualityAgentUsageDay[];
   sessions?: QualityAgentUsageSession[];
   sessionsTruncated?: boolean;
+  budgetLimit?: bigint;
+  budgetUsed?: bigint;
 }
 
 function usageFixture(options: UsageOptions = {}): QualityAgentUsage {
@@ -158,13 +160,11 @@ function usageFixture(options: UsageOptions = {}): QualityAgentUsage {
     live: create(QualityAgentUsageLiveSchema, {
       runningSessions: 3,
       blockedSessions: 1,
-      budget: create(QualityAgentUsageBudgetSchema, {
-        tokensPerHour: 100_000n,
-        subagentTokenLimit: 80_000n,
-        subagentTokensLastHour: 5000n,
-        wakesPerHour: 60,
-        wakesLastHour: 4,
-        retryAt: timestampFromDate(new Date("2026-11-29T13:00:00Z")),
+      workspaceTokenBudget: create(QualityAgentWorkspaceTokenBudgetSchema, {
+        limit: options.budgetLimit ?? 1_000_000_000n,
+        used: options.budgetUsed ?? 5000n,
+        periodStart: timestampFromDate(new Date("2026-10-31T16:00:00Z")),
+        resetsAt: timestampFromDate(new Date("2026-11-30T16:00:00Z")),
       }),
     }),
     sessions: options.sessions ?? [leadSessionFixture(), sessionFixture()],
@@ -359,11 +359,11 @@ describe("QualityAgentUsagePage", () => {
     const wrapper = await mountPage();
 
     // The empty state is scoped to the chart and the tables; the zero cards, the
-    // live snapshot and the budget stay readable.
+    // live snapshot and the workspace budget stay readable.
     expect(wrapper.text()).toContain("No token usage yet");
     expect(wrapper.text()).toContain("workspace runtime is on");
     expect(wrapper.text()).toContain("Today's tokens");
-    expect(wrapper.text()).toContain("Budgets");
+    expect(wrapper.text()).toContain("Workspace monthly token budget");
     expect(wrapper.find('[data-testid="usage-chart"]').exists()).toBe(false);
     expect(wrapper.findAll("table")).toHaveLength(0);
     wrapper.unmount();
@@ -485,11 +485,25 @@ describe("QualityAgentUsagePage", () => {
     wrapper.unmount();
   });
 
-  it("shows the enforced subagent ceiling, not the total hourly budget", async () => {
+  it("shows the workspace monthly token budget and its reset window", async () => {
     const wrapper = await mountPage();
 
-    expect(wrapper.text()).toContain("5,000 / 80,000");
-    expect(wrapper.text()).not.toContain("100,000");
+    expect(wrapper.text()).toContain("Workspace monthly token budget");
+    expect(wrapper.text()).toContain("5,000 / 1,000,000,000");
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgent.usageWorkspaceWindow", {
+        start: "11/01/2026, 00:00",
+        resets: "12/01/2026, 00:00",
+      })
+    );
+    const progress = wrapper.find('[role="progressbar"]');
+    expect(progress.exists()).toBe(true);
+    expect(progress.attributes("aria-valuenow")).toBe("5000");
+    expect(progress.attributes("aria-valuemax")).toBe("1000000000");
+    expect(progress.attributes("aria-valuetext")).toBe("5,000 / 1,000,000,000");
+    // The removed hourly ceilings keep no place on the page.
+    expect(wrapper.text()).not.toContain("Subagent wakes");
+    expect(wrapper.text()).not.toContain("Writes to checks");
     wrapper.unmount();
   });
 
@@ -509,11 +523,17 @@ describe("QualityAgentUsagePage", () => {
   it("renders int64 token counts without losing precision", async () => {
     const large = 9_007_199_254_740_993n;
     mocks.getQualityAgentUsage.mockResolvedValue(
-      usageFixture({ leadTokens: large, subagentTokens: 0n })
+      usageFixture({
+        leadTokens: large,
+        subagentTokens: 0n,
+        budgetLimit: large,
+        budgetUsed: 1n,
+      })
     );
     const wrapper = await mountPage();
 
     expect(wrapper.text()).toContain("9,007,199,254,740,993");
+    expect(wrapper.text()).toContain("1 / 9,007,199,254,740,993");
     wrapper.unmount();
   });
 });

@@ -234,13 +234,14 @@ message DataQualitySetting {
   string time_zone = 13;
 
   // Fields 14 and 16-29 were removed with the external-agent/token surface: the
-  // workspace keeps only the runner switch; scope and budgets live on each agent.
+  // workspace keeps only the runner switch; scope lives on each agent and the
+  // single monthly token limit below bounds what all agents spend.
   reserved 14, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29;
   reserved "agent_autonomy_enabled", "agent_runner_databases", "agent_runner_goals_per_hour", "agent_runner_max_concurrent_goals", "agent_runner_tokens_per_hour", "agent_runner_wakes_per_hour", "agent_runner_max_concurrent_sessions", "agent_runner_compaction_trigger_tokens", "agent_runner_idle_wake_seconds", "agent_runner_auto_investigate_failures", "agent_runner_auto_enroll", "agent_runner_max_new_sessions_per_hour", "agent_runner_max_active_sessions", "agent_runner_dormant_review_days", "agent_runner_event_budget_percent";
 
   // Whether the built-in quality agent runner may run sessions. Off by default:
-  // turning it off stops agent wakes, reports and failure events. Per-agent
-  // budgets and scope live on the agent.
+  // turning it off stops agent wakes, reports and failure events. Scope lives on
+  // the agent; the workspace's single monthly token limit bounds its spend.
   bool agent_runner_enabled = 15;
 
   // Whether quality agents may use the sandbox workspace (file tools and
@@ -248,48 +249,16 @@ message DataQualitySetting {
   // administrator turns it on.
   bool agent_sandbox_enabled = 31;
 
-  // The quality agent's file delivery quotas. Zero always means the server
-  // default; a value outside its documented range is refused when written and
-  // clamped when read (the data_quality contract). The quotas bound what the
-  // agent may upload; they never affect files already delivered, which stay
-  // downloadable for as long as the transcript is kept.
-
-  // The largest file one upload may store, in bytes. Zero means the default
-  // (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
-  // workspace's own single-file read limit (4 MiB), so this setting can only
-  // lower the limit, never raise it.
-  int64 agent_file_max_bytes = 32;
-
-  // How many files one owner-visible message may attach. Zero means the default
-  // (5); accepted range 0-20.
-  int32 agent_file_max_attachments_per_message = 33;
-
-  // How many files one wake may upload. Zero means the default (5); accepted
-  // range 0-20.
-  int32 agent_file_max_uploads_per_wake = 34;
-
-  // How many files one agent may upload in a rolling day. Zero means the default
-  // (20); accepted range 0-500.
-  int32 agent_file_daily_file_limit = 35;
-
-  // How many bytes one agent may upload in a rolling day. Zero means the default
-  // (128 MiB); accepted range 0 or 1 MiB-10 GiB.
-  int64 agent_file_daily_byte_limit = 36;
+  // Fields 32-36 and 38-39 were removed with the configurable file and report
+  // quotas. The runtime keeps fixed technical limits instead.
+  reserved 32, 33, 34, 35, 36, 38, 39;
+  reserved "agent_file_max_bytes", "agent_file_max_attachments_per_message", "agent_file_max_uploads_per_wake", "agent_file_daily_file_limit", "agent_file_daily_byte_limit", "agent_report_daily_count", "agent_report_daily_bytes";
 
   // Whether the workspace allows anonymous public links to reports. Off by
   // default: a public link is readable by anyone holding it, so an
   // administrator opts in deliberately. Turning it off makes every existing
   // link answer NotFound without revoking it.
   bool report_public_links_enabled = 37;
-
-  // How many reports one agent may publish in a rolling day. Zero means the
-  // server default (10); accepted range 0-50. A report is persisted forever, so
-  // this quota and explicit deletion are the only growth bounds.
-  int32 agent_report_daily_count = 38;
-
-  // How many report bytes one agent may publish in a rolling day. Zero means the
-  // default (32 MiB); accepted range 0 or 1 MiB-256 MiB.
-  int64 agent_report_daily_bytes = 39;
 
   // The defaults a check's learned baseline falls back to when the check itself
   // leaves the policy unset. Zero and UNSPECIFIED each mean the server default
@@ -326,6 +295,13 @@ message DataQualitySetting {
   // when the group binding also allows guests. Off by default. A stored legacy
   // feishu_guest_read_only=true is read as true.
   bool im_guest_read_only = 48;
+
+  // The workspace's monthly token limit for every quality agent. Zero means the
+  // server default (1,000,000,000). It covers every model call of every agent in
+  // the workspace and resets at the start of each calendar month in time_zone.
+  // Once spent, no further model call starts until an administrator raises the
+  // limit or the month rolls over.
+  int64 agent_monthly_token_limit = 49;
 }
 
 // QualityBaselineSensitivity is how many spreads of history a learned data

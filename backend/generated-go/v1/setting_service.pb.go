@@ -459,42 +459,18 @@ type DataQualitySetting struct {
 	// which belongs to the target.
 	TimeZone string `protobuf:"bytes,13,opt,name=time_zone,json=timeZone,proto3" json:"time_zone,omitempty"`
 	// Whether the built-in quality agent runner may run sessions. Off by default:
-	// turning it off stops agent wakes, reports and failure events. Per-agent
-	// budgets and scope live on the agent.
+	// turning it off stops agent wakes, reports and failure events. Scope lives on
+	// the agent; the workspace's single monthly token limit bounds its spend.
 	AgentRunnerEnabled bool `protobuf:"varint,15,opt,name=agent_runner_enabled,json=agentRunnerEnabled,proto3" json:"agent_runner_enabled,omitempty"`
 	// Whether quality agents may use the sandbox workspace (file tools and
 	// report publishing). Off by default: agent tool sets do not grow unless an
 	// administrator turns it on.
 	AgentSandboxEnabled bool `protobuf:"varint,31,opt,name=agent_sandbox_enabled,json=agentSandboxEnabled,proto3" json:"agent_sandbox_enabled,omitempty"`
-	// The largest file one upload may store, in bytes. Zero means the default
-	// (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
-	// workspace's own single-file read limit (4 MiB), so this setting can only
-	// lower the limit, never raise it.
-	AgentFileMaxBytes int64 `protobuf:"varint,32,opt,name=agent_file_max_bytes,json=agentFileMaxBytes,proto3" json:"agent_file_max_bytes,omitempty"`
-	// How many files one owner-visible message may attach. Zero means the default
-	// (5); accepted range 0-20.
-	AgentFileMaxAttachmentsPerMessage int32 `protobuf:"varint,33,opt,name=agent_file_max_attachments_per_message,json=agentFileMaxAttachmentsPerMessage,proto3" json:"agent_file_max_attachments_per_message,omitempty"`
-	// How many files one wake may upload. Zero means the default (5); accepted
-	// range 0-20.
-	AgentFileMaxUploadsPerWake int32 `protobuf:"varint,34,opt,name=agent_file_max_uploads_per_wake,json=agentFileMaxUploadsPerWake,proto3" json:"agent_file_max_uploads_per_wake,omitempty"`
-	// How many files one agent may upload in a rolling day. Zero means the default
-	// (20); accepted range 0-500.
-	AgentFileDailyFileLimit int32 `protobuf:"varint,35,opt,name=agent_file_daily_file_limit,json=agentFileDailyFileLimit,proto3" json:"agent_file_daily_file_limit,omitempty"`
-	// How many bytes one agent may upload in a rolling day. Zero means the default
-	// (128 MiB); accepted range 0 or 1 MiB-10 GiB.
-	AgentFileDailyByteLimit int64 `protobuf:"varint,36,opt,name=agent_file_daily_byte_limit,json=agentFileDailyByteLimit,proto3" json:"agent_file_daily_byte_limit,omitempty"`
 	// Whether the workspace allows anonymous public links to reports. Off by
 	// default: a public link is readable by anyone holding it, so an
 	// administrator opts in deliberately. Turning it off makes every existing
 	// link answer NotFound without revoking it.
 	ReportPublicLinksEnabled bool `protobuf:"varint,37,opt,name=report_public_links_enabled,json=reportPublicLinksEnabled,proto3" json:"report_public_links_enabled,omitempty"`
-	// How many reports one agent may publish in a rolling day. Zero means the
-	// server default (10); accepted range 0-50. A report is persisted forever, so
-	// this quota and explicit deletion are the only growth bounds.
-	AgentReportDailyCount int32 `protobuf:"varint,38,opt,name=agent_report_daily_count,json=agentReportDailyCount,proto3" json:"agent_report_daily_count,omitempty"`
-	// How many report bytes one agent may publish in a rolling day. Zero means the
-	// default (32 MiB); accepted range 0 or 1 MiB-256 MiB.
-	AgentReportDailyBytes int64 `protobuf:"varint,39,opt,name=agent_report_daily_bytes,json=agentReportDailyBytes,proto3" json:"agent_report_daily_bytes,omitempty"`
 	// The defaults a check's learned baseline falls back to when the check itself
 	// leaves the policy unset. Zero and UNSPECIFIED each mean the server default
 	// (STANDARD sensitivity, a 14-day window, seven observations), so an unset
@@ -524,8 +500,14 @@ type DataQualitySetting struct {
 	// when the group binding also allows guests. Off by default. A stored legacy
 	// feishu_guest_read_only=true is read as true.
 	ImGuestReadOnly bool `protobuf:"varint,48,opt,name=im_guest_read_only,json=imGuestReadOnly,proto3" json:"im_guest_read_only,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The workspace's monthly token limit for every quality agent. Zero means the
+	// server default (1,000,000,000). It covers every model call of every agent in
+	// the workspace and resets at the start of each calendar month in time_zone.
+	// Once spent, no further model call starts until an administrator raises the
+	// limit or the month rolls over.
+	AgentMonthlyTokenLimit int64 `protobuf:"varint,49,opt,name=agent_monthly_token_limit,json=agentMonthlyTokenLimit,proto3" json:"agent_monthly_token_limit,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *DataQualitySetting) Reset() {
@@ -670,60 +652,11 @@ func (x *DataQualitySetting) GetAgentSandboxEnabled() bool {
 	return false
 }
 
-func (x *DataQualitySetting) GetAgentFileMaxBytes() int64 {
-	if x != nil {
-		return x.AgentFileMaxBytes
-	}
-	return 0
-}
-
-func (x *DataQualitySetting) GetAgentFileMaxAttachmentsPerMessage() int32 {
-	if x != nil {
-		return x.AgentFileMaxAttachmentsPerMessage
-	}
-	return 0
-}
-
-func (x *DataQualitySetting) GetAgentFileMaxUploadsPerWake() int32 {
-	if x != nil {
-		return x.AgentFileMaxUploadsPerWake
-	}
-	return 0
-}
-
-func (x *DataQualitySetting) GetAgentFileDailyFileLimit() int32 {
-	if x != nil {
-		return x.AgentFileDailyFileLimit
-	}
-	return 0
-}
-
-func (x *DataQualitySetting) GetAgentFileDailyByteLimit() int64 {
-	if x != nil {
-		return x.AgentFileDailyByteLimit
-	}
-	return 0
-}
-
 func (x *DataQualitySetting) GetReportPublicLinksEnabled() bool {
 	if x != nil {
 		return x.ReportPublicLinksEnabled
 	}
 	return false
-}
-
-func (x *DataQualitySetting) GetAgentReportDailyCount() int32 {
-	if x != nil {
-		return x.AgentReportDailyCount
-	}
-	return 0
-}
-
-func (x *DataQualitySetting) GetAgentReportDailyBytes() int64 {
-	if x != nil {
-		return x.AgentReportDailyBytes
-	}
-	return 0
 }
 
 func (x *DataQualitySetting) GetDefaultBaselineSensitivity() QualityBaselineSensitivity {
@@ -787,6 +720,13 @@ func (x *DataQualitySetting) GetImGuestReadOnly() bool {
 		return x.ImGuestReadOnly
 	}
 	return false
+}
+
+func (x *DataQualitySetting) GetAgentMonthlyTokenLimit() int64 {
+	if x != nil {
+		return x.AgentMonthlyTokenLimit
+	}
+	return 0
 }
 
 // QualityDigestSetting is the schedule of the weekly data quality digest.
@@ -1761,7 +1701,7 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\x17sso_email_identity_idps\x18\n" +
 	" \x03(\tR\x14ssoEmailIdentityIdps\x12E\n" +
 	"\fdata_quality\x18\v \x01(\v2\".metaxisdata.v1.DataQualitySettingR\vdataQualityJ\x04\b\a\x10\bJ\x04\b\t\x10\n" +
-	"R\x1dallowed_llm_provider_profilesR\x18allow_sso_email_identity\"\xaf\x14\n" +
+	"R\x1dallowed_llm_provider_profilesR\x18allow_sso_email_identity\"\xaa\x13\n" +
 	"\x12DataQualitySetting\x12.\n" +
 	"\x13enable_llm_analysis\x18\x01 \x01(\bR\x11enableLlmAnalysis\x120\n" +
 	"\x14llm_provider_profile\x18\x02 \x01(\tR\x12llmProviderProfile\x12,\n" +
@@ -1779,15 +1719,8 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"\rweekly_digest\x18\f \x01(\v2$.metaxisdata.v1.QualityDigestSettingR\fweeklyDigest\x12\x1b\n" +
 	"\ttime_zone\x18\r \x01(\tR\btimeZone\x120\n" +
 	"\x14agent_runner_enabled\x18\x0f \x01(\bR\x12agentRunnerEnabled\x122\n" +
-	"\x15agent_sandbox_enabled\x18\x1f \x01(\bR\x13agentSandboxEnabled\x12/\n" +
-	"\x14agent_file_max_bytes\x18  \x01(\x03R\x11agentFileMaxBytes\x12Q\n" +
-	"&agent_file_max_attachments_per_message\x18! \x01(\x05R!agentFileMaxAttachmentsPerMessage\x12C\n" +
-	"\x1fagent_file_max_uploads_per_wake\x18\" \x01(\x05R\x1aagentFileMaxUploadsPerWake\x12<\n" +
-	"\x1bagent_file_daily_file_limit\x18# \x01(\x05R\x17agentFileDailyFileLimit\x12<\n" +
-	"\x1bagent_file_daily_byte_limit\x18$ \x01(\x03R\x17agentFileDailyByteLimit\x12=\n" +
-	"\x1breport_public_links_enabled\x18% \x01(\bR\x18reportPublicLinksEnabled\x127\n" +
-	"\x18agent_report_daily_count\x18& \x01(\x05R\x15agentReportDailyCount\x127\n" +
-	"\x18agent_report_daily_bytes\x18' \x01(\x03R\x15agentReportDailyBytes\x12l\n" +
+	"\x15agent_sandbox_enabled\x18\x1f \x01(\bR\x13agentSandboxEnabled\x12=\n" +
+	"\x1breport_public_links_enabled\x18% \x01(\bR\x18reportPublicLinksEnabled\x12l\n" +
 	"\x1cdefault_baseline_sensitivity\x18( \x01(\x0e2*.metaxisdata.v1.QualityBaselineSensitivityR\x1adefaultBaselineSensitivity\x12?\n" +
 	"\x1cdefault_baseline_window_days\x18) \x01(\x05R\x19defaultBaselineWindowDays\x12?\n" +
 	"\x1cdefault_baseline_min_samples\x18* \x01(\x05R\x19defaultBaselineMinSamples\x127\n" +
@@ -1796,7 +1729,8 @@ const file_v1_setting_service_proto_rawDesc = "" +
 	"!quality_agent_room_retention_days\x18- \x01(\x05R\x1dqualityAgentRoomRetentionDays\x12J\n" +
 	"\"quality_agent_event_retention_days\x18. \x01(\x05R\x1equalityAgentEventRetentionDays\x12P\n" +
 	"%quality_agent_outbound_retention_days\x18/ \x01(\x05R!qualityAgentOutboundRetentionDays\x12+\n" +
-	"\x12im_guest_read_only\x180 \x01(\bR\x0fimGuestReadOnlyJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percent\"\x9b\x01\n" +
+	"\x12im_guest_read_only\x180 \x01(\bR\x0fimGuestReadOnly\x129\n" +
+	"\x19agent_monthly_token_limit\x181 \x01(\x03R\x16agentMonthlyTokenLimitJ\x04\b\x0e\x10\x0fJ\x04\b\x10\x10\x11J\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eJ\x04\b \x10!J\x04\b!\x10\"J\x04\b\"\x10#J\x04\b#\x10$J\x04\b$\x10%J\x04\b&\x10'J\x04\b'\x10(R\x16agent_autonomy_enabledR\x16agent_runner_databasesR\x1bagent_runner_goals_per_hourR!agent_runner_max_concurrent_goalsR\x1cagent_runner_tokens_per_hourR\x1bagent_runner_wakes_per_hourR$agent_runner_max_concurrent_sessionsR&agent_runner_compaction_trigger_tokensR\x1eagent_runner_idle_wake_secondsR&agent_runner_auto_investigate_failuresR\x18agent_runner_auto_enrollR&agent_runner_max_new_sessions_per_hourR agent_runner_max_active_sessionsR agent_runner_dormant_review_daysR!agent_runner_event_budget_percentR\x14agent_file_max_bytesR&agent_file_max_attachments_per_messageR\x1fagent_file_max_uploads_per_wakeR\x1bagent_file_daily_file_limitR\x1bagent_file_daily_byte_limitR\x18agent_report_daily_countR\x18agent_report_daily_bytes\"\x9b\x01\n" +
 	"\x14QualityDigestSetting\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x129\n" +
 	"\vday_of_week\x18\x02 \x01(\x0e2\x19.metaxisdata.v1.DayOfWeekR\tdayOfWeek\x12\x12\n" +

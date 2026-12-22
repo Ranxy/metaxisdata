@@ -962,7 +962,7 @@ func TestActivityIsClearedByEveryLeaseClearingPath(t *testing.T) {
 	row := reload()
 	_, applied, err := f.env.store.UpdateQualityAgentSessionState(f.ctx, f.session.ResourceID,
 		row.Revision, storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED,
-		"token-budget", "the hourly token budget is spent", nil)
+		"token-budget", "the monthly token budget is spent", nil)
 	require.NoError(t, err)
 	require.True(t, applied)
 	require.Equal(t, storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE, reload().ActivityState)
@@ -1179,9 +1179,10 @@ func TestQualityAgentUsageCountsRunningAndParkedSessions(t *testing.T) {
 	require.Equal(t, int32(2), running)
 }
 
-// A drafting call recorded on a tool row is the subagent's model spend, so the sum
-// the runner enforces the hourly ceiling against must include it. This is the
-// regression the fixed ledger exists for: before the fix, drafting escaped the budget.
+// A drafting call recorded on a tool row is the agent's model spend, so the
+// workspace sum the runner enforces the monthly limit against must include it.
+// This is the regression the fixed ledger exists for: before the fix, drafting
+// escaped the budget read.
 func TestQualityAgentUsageDraftingSpendCountsTowardTheTokenBudget(t *testing.T) {
 	t.Parallel()
 
@@ -1197,9 +1198,9 @@ func TestQualityAgentUsageDraftingSpendCountsTowardTheTokenBudget(t *testing.T) 
 		setUsageMessageTime(t, f, message.ID, now)
 	}
 
-	spent, err := f.env.store.SumQualityAgentSubagentTokensSince(f.ctx, f.env.workspaceID, f.agent.ID, now.Add(-time.Hour))
+	spent, err := f.env.store.SumQualityAgentWorkspaceTokensSince(f.ctx, f.env.workspaceID, now.Add(-time.Hour))
 	require.NoError(t, err)
-	require.Equal(t, int64(150), spent, "the drafting tool row is part of the enforced subagent spend")
+	require.GreaterOrEqual(t, spent, int64(150), "the drafting tool row is part of the workspace spend")
 }
 
 // A relayed agent message makes the lead due after the coalescing delay while a

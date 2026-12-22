@@ -438,8 +438,8 @@ const routes: RouteRecordRaw[] = [
       },
       {
         // The agent's model-token accounting: today's totals, the lead/subagent
-        // split and the daily history, plus the hourly budgets a subagent is held
-        // to. The owner and administrators may read it.
+        // split and the daily history, plus the workspace monthly token budget
+        // every quality agent shares. The owner and administrators may read it.
         path: "agents/:workspace/:agentId/usage",
         name: "QualityAgentUsage",
         component: () =>

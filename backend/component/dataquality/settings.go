@@ -10,7 +10,6 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/schedule"
-	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -69,24 +68,20 @@ const (
 	// the workspace does not name one.
 	DefaultTimeZone = "UTC"
 
-	// DefaultAgentRunnerTokensPerHour is the fallback hourly token ceiling of one
-	// agent whose own budget does not say.
-	DefaultAgentRunnerTokensPerHour int64 = 100_000_000
-	// DefaultAgentRunnerWakesPerHour is the fallback hourly wake budget of one agent
-	// whose own budget does not say. It is shared by every target session the agent
-	// runs, and a wake is a model call: a fleet of targets each concluding once an hour
-	// must fit, while a session that wakes itself in a loop must not.
-	DefaultAgentRunnerWakesPerHour = 120
-	// DefaultAgentRunnerMaxConcurrentSessions is the fallback concurrent session
-	// budget of one agent whose own budget does not say. It is how many wakes may think
-	// at once.
-	DefaultAgentRunnerMaxConcurrentSessions = 8
-	// MaxAgentRunnerConcurrentSessions is the hard concurrency ceiling.
-	MaxAgentRunnerConcurrentSessions = 16
-	// MaxAgentRunnerTokensPerHour is the hard ceiling of the hourly token budget.
-	MaxAgentRunnerTokensPerHour int64 = 1_000_000_000_000
-	// MaxAgentRunnerWakesPerHour is the hard ceiling of the hourly wake budget.
-	MaxAgentRunnerWakesPerHour = 1000
+	// DefaultAgentMonthlyTokenLimit is the default monthly token limit shared by
+	// every quality agent in the workspace. Zero in the stored setting means this
+	// default; the workspace can raise or lower it.
+	DefaultAgentMonthlyTokenLimit int64 = 1_000_000_000
+	// AgentModelConcurrency is the fixed number of model wakes one agent may run at
+	// once. The lead and the group lane each get one slot beyond it so a subagent
+	// burst cannot make the owner or a group wait; it is not user-configurable.
+	AgentModelConcurrency = 8
+	// AgentWakeGuardLimit is the fixed number of wakes one subagent may perform in
+	// AgentWakeGuardWindow before it stops for a person. It guards against a runaway
+	// loop, not normal traffic: the lead and the group lane are not guarded because
+	// their output is visible to the owner or the group.
+	AgentWakeGuardLimit  = 10
+	AgentWakeGuardWindow = 10 * time.Minute
 	// MinAgentModelOutputTokens is the smallest output budget a quality agent may
 	// run with: below it a compaction summary cannot carry the checkpoint, so an
 	// agent's provider/model pair is rejected at write time.
@@ -101,48 +96,9 @@ const (
 	// when no event or person wakes it sooner.
 	DefaultAgentRunnerIdleWakeSeconds = 86_400
 
-	// DefaultAgentRunnerMaxNewSessionsPerHour is the fallback hourly admission rate
-	// of one agent whose own budget does not say.
-	DefaultAgentRunnerMaxNewSessionsPerHour = 10
-	// MaxAgentRunnerNewSessionsPerHour is the hard ceiling of that rate.
-	MaxAgentRunnerNewSessionsPerHour = 1000
-	// DefaultAgentRunnerMaxActiveSessions is the fallback active-enrollment budget
-	// of one agent whose own budget does not say.
-	DefaultAgentRunnerMaxActiveSessions = 100
-	// MaxAgentRunnerActiveSessions is the hard ceiling of the active set.
-	MaxAgentRunnerActiveSessions = 10000
-	// DefaultAgentRunnerMaxTriageSessions is the fallback number of targets that may
-	// be triaged at once. Triage is a model call per uncovered target, so it is
-	// separate from the monitor existence, which is unbounded.
-	DefaultAgentRunnerMaxTriageSessions = 8
-	// MaxAgentRunnerMaxTriageSessions is the hard ceiling of that concurrency.
-	MaxAgentRunnerMaxTriageSessions = 32
-	// DefaultAgentRunnerMaxNewTriageSessionsPerHour is the fallback triage rate: ten
-	// thousand uncovered targets drain in about two weeks at thirty an hour.
-	DefaultAgentRunnerMaxNewTriageSessionsPerHour = 30
-	// MaxAgentRunnerMaxNewTriageSessionsPerHour is the hard ceiling of that rate.
-	MaxAgentRunnerMaxNewTriageSessionsPerHour = 1000
-	// MaxAgentRunnerConversationMessagesPerHour is the hard ceiling of an agent's
-	// owner-conversation message budget.
-	MaxAgentRunnerConversationMessagesPerHour = 10_000
-	// DefaultAgentRepairsPerDay is the fallback of an agent's daily write budget: how many
-	// definition or state writes it may make across its whole scope in one rolling day. It is the
-	// ceiling that stops "repair, freeze, reopen, repair" from looping on the agent's own.
-	DefaultAgentRepairsPerDay = 20
-	// MaxAgentRepairsPerDay is the hard ceiling of that budget.
-	MaxAgentRepairsPerDay = 100
-	// DefaultAgentRunsPerRulePerDay is the fallback of the immediate-run budget: a run is the agent's
-	// diagnostic, so the ceiling is per check rather than per agent.
-	DefaultAgentRunsPerRulePerDay = 5
-	// MaxAgentRunsPerRulePerDay is the hard ceiling of that budget.
-	MaxAgentRunsPerRulePerDay = 100
 	// DefaultAgentRunnerDormantReviewDays is how long a triaged target sleeps
 	// before it is reviewed again.
 	DefaultAgentRunnerDormantReviewDays = 30
-	// DefaultAgentRunnerEventBudgetPercent is the share of an agent's hourly wake
-	// budget reserved for failed checks and people, leaving the rest to automated
-	// admission.
-	DefaultAgentRunnerEventBudgetPercent = 50
 
 	// DefaultCheckTimeout is how long one check's query may run when its config
 	// does not say.
@@ -150,60 +106,6 @@ const (
 	// MaxCheckTimeout is the ceiling a per-check override may name. A batch still
 	// ends with its own deadline, so this bounds one query, not one target's run.
 	MaxCheckTimeout = 300 * time.Second
-
-	// The quality agent's file delivery quotas. A zero in the stored setting means
-	// the default; a nonzero but out-of-range value is clamped when read and
-	// refused when written. The ceilings are hard because a settings field is not
-	// a security boundary: an administrator typing a terabyte must not be able to
-	// fill the metadata database.
-	//
-	// DefaultAgentFileMaxBytes and MaxAgentFileMaxBytes are the same number on
-	// purpose: an upload can never exceed what the sandbox workspace can read
-	// (agentsandbox.MaxFileBytes), so the setting can only tighten the limit.
-	DefaultAgentFileMaxBytes int64 = agentsandbox.MaxFileBytes
-	// MinAgentFileMaxBytes is the smallest useful single-file ceiling.
-	MinAgentFileMaxBytes int64 = 64 << 10
-	// MaxAgentFileMaxBytes is the workspace's own single-file read limit.
-	MaxAgentFileMaxBytes int64 = agentsandbox.MaxFileBytes
-
-	// DefaultAgentFileMaxAttachments bounds the files one owner-visible message
-	// carries when the workspace does not say.
-	DefaultAgentFileMaxAttachments = 5
-	// MaxAgentFileMaxAttachments is the hard ceiling of that bound.
-	MaxAgentFileMaxAttachments = 20
-
-	// DefaultAgentFileMaxUploadsPerWake bounds the files one wake uploads when the
-	// workspace does not say.
-	DefaultAgentFileMaxUploadsPerWake = 5
-	// MaxAgentFileMaxUploadsPerWake is the hard ceiling of that bound.
-	MaxAgentFileMaxUploadsPerWake = 20
-
-	// DefaultAgentFileDailyFiles is the rolling-day file budget of one agent.
-	DefaultAgentFileDailyFiles = 20
-	// MaxAgentFileDailyFiles is the hard ceiling of that budget.
-	MaxAgentFileDailyFiles = 500
-
-	// DefaultAgentFileDailyBytes is the rolling-day byte budget of one agent. It
-	// is what the PostgreSQL store's backup size can grow by per agent per day.
-	DefaultAgentFileDailyBytes int64 = 128 << 20
-	// MinAgentFileDailyBytes is the smallest useful daily byte budget.
-	MinAgentFileDailyBytes int64 = 1 << 20
-	// MaxAgentFileDailyBytes is the hard ceiling of that budget.
-	MaxAgentFileDailyBytes int64 = 10 << 30
-
-	// The quality agent's report publication quota. Reports persist until an
-	// owner deletes one, so the rolling-day quota is the only automatic growth
-	// bound; a zero in the stored setting means the default, and an out-of-range
-	// value is clamped when read and refused when written.
-	DefaultAgentReportDailyCount = 10
-	// MaxAgentReportDailyCount is the hard ceiling of that count.
-	MaxAgentReportDailyCount = 50
-	// DefaultAgentReportDailyBytes is the rolling-day report byte budget.
-	DefaultAgentReportDailyBytes int64 = 32 << 20
-	// MinAgentReportDailyBytes is the smallest useful daily report budget.
-	MinAgentReportDailyBytes int64 = 1 << 20
-	// MaxAgentReportDailyBytes is the hard ceiling of that budget.
-	MaxAgentReportDailyBytes int64 = 256 << 20
 
 	// The external-channel retention defaults. Room history, terminal inbound
 	// events and terminal outbound messages each age out independently; a zero
@@ -225,50 +127,6 @@ type DigestSchedule struct {
 	Hour     int
 	Minute   int
 	Timezone string
-}
-
-// AgentFileLimits is the resolved file delivery quota of the quality agents in
-// one workspace. Every field is always populated: a workspace that never saved
-// the settings gets the defaults, and stored values are clamped to the hard
-// ceilings (see the quota constants).
-type AgentFileLimits struct {
-	// MaxBytes is the largest file one upload may store. It never exceeds the
-	// sandbox workspace's own single-file read limit.
-	MaxBytes int64
-	// MaxAttachmentsPerMessage bounds the files one owner-visible message carries.
-	MaxAttachmentsPerMessage int
-	// MaxUploadsPerWake bounds the files one wake uploads.
-	MaxUploadsPerWake int
-	// DailyFiles and DailyBytes bound one agent's rolling-day uploads.
-	DailyFiles int
-	DailyBytes int64
-}
-
-// AgentReportLimits is the resolved report publication quota of one agent: how
-// many reports and how many report bytes it may publish in a rolling day.
-type AgentReportLimits struct {
-	DailyCount int
-	DailyBytes int64
-}
-
-// DefaultAgentReportLimits returns the report quota of a workspace that never
-// saved it.
-func DefaultAgentReportLimits() AgentReportLimits {
-	return AgentReportLimits{
-		DailyCount: DefaultAgentReportDailyCount,
-		DailyBytes: DefaultAgentReportDailyBytes,
-	}
-}
-
-// DefaultAgentFileLimits returns the quotas of a workspace that never saved them.
-func DefaultAgentFileLimits() AgentFileLimits {
-	return AgentFileLimits{
-		MaxBytes:                 DefaultAgentFileMaxBytes,
-		MaxAttachmentsPerMessage: DefaultAgentFileMaxAttachments,
-		MaxUploadsPerWake:        DefaultAgentFileMaxUploadsPerWake,
-		DailyFiles:               DefaultAgentFileDailyFiles,
-		DailyBytes:               DefaultAgentFileDailyBytes,
-	}
 }
 
 // Settings is the resolved data quality configuration of the workspace: the
@@ -294,8 +152,13 @@ type Settings struct {
 	TimeZone string
 	// AgentRunnerEnabled is the workspace switch for the built-in quality agent
 	// runner. Off by default: turning it off stops agent wakes, reports and
-	// failure events. Per-agent budgets and scope live on the agent.
+	// failure events. Scope lives on the agent; the monthly token limit below
+	// bounds what every agent in the workspace may spend.
 	AgentRunnerEnabled bool
+	// AgentMonthlyTokenLimit is the workspace's monthly token ceiling shared by
+	// every quality agent. Always populated: DefaultAgentMonthlyTokenLimit when
+	// the stored setting is zero or negative.
+	AgentMonthlyTokenLimit int64
 	// QualityAgentIMEnabled is the workspace switch for external agent channels:
 	// the long connections, the inbound event inbox and the outbound queue. Off
 	// by default; stored messages and bindings are retained when it is off.
@@ -317,15 +180,11 @@ type Settings struct {
 	// sandbox workspace. Off by default: agent tool sets stay minimal unless an
 	// administrator turns it on.
 	AgentSandboxEnabled bool
-	// FileLimits is the agent file delivery quota. Always populated.
-	FileLimits AgentFileLimits
 	// ReportPublicLinksEnabled is the workspace switch for anonymous report
 	// links. Off by default: a link is readable by anyone holding it, so an
 	// administrator opts in deliberately. Turning it off makes every existing
 	// link answer NotFound without revoking it.
 	ReportPublicLinksEnabled bool
-	// ReportLimits is the agent report publication quota. Always populated.
-	ReportLimits AgentReportLimits
 	// BaselineDefaults are what a check's learned baseline falls back to when the
 	// check leaves the policy unset. Always populated.
 	BaselineDefaults BaselineDefaults
@@ -354,8 +213,7 @@ func DefaultSettings() Settings {
 		SendSampleValuesToLLM:             false,
 		Digest:                            defaultDigestSchedule(),
 		TimeZone:                          DefaultTimeZone,
-		FileLimits:                        DefaultAgentFileLimits(),
-		ReportLimits:                      DefaultAgentReportLimits(),
+		AgentMonthlyTokenLimit:            DefaultAgentMonthlyTokenLimit,
 		BaselineDefaults:                  DefaultBaselineDefaults(),
 		QualityAgentRoomRetentionDays:     DefaultQualityAgentRoomRetentionDays,
 		QualityAgentEventRetentionDays:    DefaultQualityAgentEventRetentionDays,
@@ -394,6 +252,7 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.Digest = DigestScheduleFromStore(dataQuality.GetWeeklyDigest())
 	settings.TimeZone = timeZoneFromStore(dataQuality.GetTimeZone())
 	settings.AgentRunnerEnabled = dataQuality.GetAgentRunnerEnabled()
+	settings.AgentMonthlyTokenLimit = positiveOrDefault64(dataQuality.GetAgentMonthlyTokenLimit(), DefaultAgentMonthlyTokenLimit)
 	settings.QualityAgentIMEnabled = dataQuality.GetQualityAgentImEnabled()
 	settings.ImGuestReadOnly = dataQuality.GetImGuestReadOnly()
 	settings.FeishuGuestReadOnly = dataQuality.GetFeishuGuestReadOnly()
@@ -404,15 +263,8 @@ func SettingsFromProfile(profile *storepb.WorkspaceProfileSetting) Settings {
 	settings.QualityAgentOutboundRetentionDays = boundedLimit(int(dataQuality.GetQualityAgentOutboundRetentionDays()),
 		DefaultQualityAgentOutboundRetentionDays, MaxQualityAgentRetentionDays)
 	settings.AgentSandboxEnabled = dataQuality.GetAgentSandboxEnabled()
-	settings.FileLimits = agentFileLimitsFromStore(dataQuality)
 	settings.ReportPublicLinksEnabled = dataQuality.GetReportPublicLinksEnabled()
 	settings.BaselineDefaults = baselineDefaultsFromStore(dataQuality)
-	settings.ReportLimits = AgentReportLimits{
-		DailyCount: boundedLimit(int(dataQuality.GetAgentReportDailyCount()),
-			DefaultAgentReportDailyCount, MaxAgentReportDailyCount),
-		DailyBytes: boundedBytes(dataQuality.GetAgentReportDailyBytes(),
-			DefaultAgentReportDailyBytes, MinAgentReportDailyBytes, MaxAgentReportDailyBytes),
-	}
 	return settings
 }
 
@@ -464,24 +316,6 @@ func baselineDefaultsFromStore(dataQuality *storepb.DataQualitySetting) Baseline
 		defaults.MinSamples = max(BaselineMinSamplesFloor, min(minSamples, BaselineMaxSamples))
 	}
 	return defaults
-}
-
-// agentFileLimitsFromStore resolves the stored file delivery quotas, filling the
-// defaults and clamping out-of-range values exactly the way every other numeric
-// data quality setting resolves.
-func agentFileLimitsFromStore(dataQuality *storepb.DataQualitySetting) AgentFileLimits {
-	return AgentFileLimits{
-		MaxBytes: boundedBytes(dataQuality.GetAgentFileMaxBytes(),
-			DefaultAgentFileMaxBytes, MinAgentFileMaxBytes, MaxAgentFileMaxBytes),
-		MaxAttachmentsPerMessage: boundedLimit(int(dataQuality.GetAgentFileMaxAttachmentsPerMessage()),
-			DefaultAgentFileMaxAttachments, MaxAgentFileMaxAttachments),
-		MaxUploadsPerWake: boundedLimit(int(dataQuality.GetAgentFileMaxUploadsPerWake()),
-			DefaultAgentFileMaxUploadsPerWake, MaxAgentFileMaxUploadsPerWake),
-		DailyFiles: boundedLimit(int(dataQuality.GetAgentFileDailyFileLimit()),
-			DefaultAgentFileDailyFiles, MaxAgentFileDailyFiles),
-		DailyBytes: boundedBytes(dataQuality.GetAgentFileDailyByteLimit(),
-			DefaultAgentFileDailyBytes, MinAgentFileDailyBytes, MaxAgentFileDailyBytes),
-	}
 }
 
 // LoadSettings reads the workspace profile setting and resolves it into Settings.
@@ -548,6 +382,14 @@ func positiveOrDefault(value, fallback int32) int {
 	return int(value)
 }
 
+// positiveOrDefault64 is positiveOrDefault for int64 settings.
+func positiveOrDefault64(value, fallback int64) int64 {
+	if value <= 0 {
+		return fallback
+	}
+	return value
+}
+
 // boundedLimit resolves an integer setting with a hard ceiling: zero and negative
 // values fall back to the default, and a value above the maximum is clamped. It is
 // shared by the settings reader and the quota, so a stored out-of-band value and a
@@ -556,22 +398,6 @@ func boundedLimit(value, fallback, maximum int) int {
 	switch {
 	case value <= 0:
 		return fallback
-	case value > maximum:
-		return maximum
-	default:
-		return value
-	}
-}
-
-// boundedBytes is boundedLimit for byte budgets that also have a minimum: zero
-// and negative values fall back to the default, and a positive value outside the
-// range is clamped to the nearer bound.
-func boundedBytes(value, fallback, minimum, maximum int64) int64 {
-	switch {
-	case value <= 0:
-		return fallback
-	case value < minimum:
-		return minimum
 	case value > maximum:
 		return maximum
 	default:

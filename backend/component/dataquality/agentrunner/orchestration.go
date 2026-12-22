@@ -894,7 +894,7 @@ func (e *Engine) replyOwner(ctx context.Context, session *store.QualityAgentSess
 	if err := json.Unmarshal([]byte(arguments), &input); err != nil {
 		return "", errors.Wrap(err, "invalid reply_owner arguments")
 	}
-	files, err := e.resolveDeliverableFiles(ctx, session, control, input.Files)
+	files, err := e.resolveDeliverableFiles(ctx, session, input.Files)
 	if err != nil {
 		return "", err
 	}
@@ -1048,9 +1048,9 @@ func ownerMessageOncePerWakeError() error {
 // resolveDeliverableFiles turns the addresses one delivery tool call named into the
 // file rows it may attach. It accepts the full resource name the upload tool returned
 // or the bare id, deduplicates preserving the model's order, and refuses a file that
-// this session did not upload or has not finished storing. The quota is the wake's
-// resolved one, so the delivery tools enforce the same setting as the upload tool.
-func (e *Engine) resolveDeliverableFiles(ctx context.Context, session *store.QualityAgentSessionMessage, control *wakeControl, addresses []string) ([]*store.QualityAgentFile, error) {
+// this session did not upload or has not finished storing. The attachment count is
+// the fixed per-message technical limit, not a workspace setting.
+func (e *Engine) resolveDeliverableFiles(ctx context.Context, session *store.QualityAgentSessionMessage, addresses []string) ([]*store.QualityAgentFile, error) {
 	if len(addresses) == 0 {
 		return nil, nil
 	}
@@ -1068,10 +1068,9 @@ func (e *Engine) resolveDeliverableFiles(ctx context.Context, session *store.Qua
 		seen[id] = true
 		ids = append(ids, id)
 	}
-	limits := control.agentFileLimits()
-	if len(ids) > limits.MaxAttachmentsPerMessage {
+	if len(ids) > agentFileMaxAttachmentsPerMessage {
 		attachErr := tool.NewError(tool.CodeInvalidArgument,
-			fmt.Sprintf("attach at most %d files per message", limits.MaxAttachmentsPerMessage))
+			fmt.Sprintf("attach at most %d files per message", agentFileMaxAttachmentsPerMessage))
 		attachErr.Hint = "deliver the rest in another message or in the report"
 		return nil, attachErr
 	}

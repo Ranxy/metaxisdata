@@ -23,8 +23,8 @@ const (
 )
 
 // ListQualityAgentCaseActions lists the writes one agent made to checks, newest first. The owner and
-// administrators may read it: it is the record behind the write budget, and the answer to "what has
-// this agent changed" that does not require reading a transcript.
+// administrators may read it: it is the audit supplement and the answer to "what has this agent
+// changed" that does not require reading a transcript.
 func (s *DataQualityService) ListQualityAgentCaseActions(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1pb.ListQualityAgentCaseActionsResponse], error) {
 	workspaceID, agent, err := s.qualityAgentForRequest(ctx, req.Msg.GetParent(), false)
 	if err != nil {

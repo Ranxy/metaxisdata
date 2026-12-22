@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
-	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -138,7 +137,7 @@ func deliverableFilesParameters(description string) map[string]any {
 	return map[string]any{
 		"type":        "array",
 		"items":       map[string]any{"type": "string"},
-		"maxItems":    dataquality.MaxAgentFileMaxAttachments,
+		"maxItems":    agentFileMaxAttachmentsPerMessage,
 		"description": description,
 	}
 }

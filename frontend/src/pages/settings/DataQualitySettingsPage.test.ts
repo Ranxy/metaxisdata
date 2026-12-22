@@ -915,6 +915,7 @@ describe("DataQualitySettingsPage", () => {
           enableLlmAnalysis: true,
           agentRunnerEnabled: true,
           agentSandboxEnabled: true,
+          agentMonthlyTokenLimit: 1_500_000_000n,
         }),
       })
     );
@@ -931,6 +932,9 @@ describe("DataQualitySettingsPage", () => {
     const untouched = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
     expect(untouched?.agentRunnerEnabled).toBe(true);
     expect(untouched?.agentSandboxEnabled).toBe(true);
+    // The limit belongs to the quality agents settings page; saving this page
+    // must not reset it to the server default.
+    expect(untouched?.agentMonthlyTokenLimit).toBe(1_500_000_000n);
 
     // Toggling the sandbox is part of the unsaved state and reaches the request.
     await wrapper.find("#dq-setting-agent-sandbox").trigger("click");
@@ -1104,80 +1108,6 @@ describe("DataQualitySettingsPage", () => {
     );
   });
 
-  it("loads the resolved agent quotas and saves the MiB fields as bytes", async () => {
-    mocks.getWorkspaceProfileSetting.mockResolvedValue(
-      create(WorkspaceProfileSettingSchema, {
-        dataQuality: create(DataQualitySettingSchema, {
-          agentSandboxEnabled: true,
-          agentFileMaxBytes: 4n * 1024n * 1024n,
-          agentFileMaxAttachmentsPerMessage: 5,
-          agentFileMaxUploadsPerWake: 5,
-          agentFileDailyFileLimit: 20,
-          agentFileDailyByteLimit: 128n * 1024n * 1024n,
-        }),
-      })
-    );
-    const wrapper = await mountPage();
-
-    // The API returns the resolved values, so an untouched workspace shows the
-    // effective limits instead of an empty field.
-    expect(
-      (
-        wrapper.find("#dq-setting-agent-file-max-mib")
-          .element as HTMLInputElement
-      ).value
-    ).toBe("4");
-    expect(
-      (
-        wrapper.find("#dq-setting-agent-file-max-attachments")
-          .element as HTMLInputElement
-      ).value
-    ).toBe("5");
-    expect(
-      (
-        wrapper.find("#dq-setting-agent-file-daily-mib")
-          .element as HTMLInputElement
-      ).value
-    ).toBe("128");
-
-    await wrapper.find("#dq-setting-agent-file-max-mib").setValue("2");
-    await wrapper.find("#dq-setting-agent-file-daily-mib").setValue("64");
-    await saveButton(wrapper)?.trigger("click");
-    await flushPromises();
-
-    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
-    const setting = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
-    expect(setting.agentFileMaxBytes).toBe(2n * 1024n * 1024n);
-    expect(setting.agentFileMaxAttachmentsPerMessage).toBe(5);
-    expect(setting.agentFileMaxUploadsPerWake).toBe(5);
-    expect(setting.agentFileDailyFileLimit).toBe(20);
-    expect(setting.agentFileDailyByteLimit).toBe(64n * 1024n * 1024n);
-  });
-
-  it("refuses a single-file limit above the sandbox read limit", async () => {
-    mocks.getWorkspaceProfileSetting.mockResolvedValue(
-      create(WorkspaceProfileSettingSchema, {
-        dataQuality: create(DataQualitySettingSchema, {
-          enableLlmAnalysis: true,
-          agentSandboxEnabled: true,
-        }),
-      })
-    );
-    const wrapper = await mountPage();
-
-    await wrapper.find("#dq-setting-agent-file-max-mib").setValue("8");
-    await saveButton(wrapper)?.trigger("click");
-    await flushPromises();
-
-    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain(
-      i18n.global.t("dataQualitySettings.validation.agentFileMaxBytesInvalid", {
-        min: 0.0625,
-        max: 4,
-      })
-    );
-  });
-
   it("keeps Save inactive while pristine and offers a dirty Save row at the foot", async () => {
     const wrapper = await mountPage();
 
@@ -1229,22 +1159,10 @@ describe("DataQualitySettingsPage", () => {
     const wrapper = await mountPage();
     const sampleLimit = wrapper.find("#dq-setting-sample-limit")
       .element as HTMLInputElement;
-    const fileLimit = wrapper.find("#dq-setting-agent-file-max-mib")
-      .element as HTMLInputElement;
-    const reportCount = wrapper.find("#dq-setting-agent-report-daily-count")
-      .element as HTMLInputElement;
 
-    // The fixture enables failure samples but not the sandbox; its limits and
-    // the report-publishing quotas are inert, so they stay disabled.
+    // Failure samples are stored by default, so the limit is editable until the
+    // switch is turned off.
     expect(sampleLimit.disabled).toBe(false);
-    expect(fileLimit.disabled).toBe(true);
-    expect(reportCount.disabled).toBe(true);
-    expect(wrapper.text()).toContain(
-      i18n.global.t("dataQualitySettings.sandboxLimitsDisabledHint")
-    );
-    expect(wrapper.text()).toContain(
-      i18n.global.t("dataQualitySettings.reportQuotasDisabledHint")
-    );
 
     await wrapper.find("#dq-setting-store-samples").trigger("click");
     await flushPromises();
@@ -1252,11 +1170,6 @@ describe("DataQualitySettingsPage", () => {
     expect(wrapper.text()).toContain(
       i18n.global.t("dataQualitySettings.failureSampleLimitDisabledHint")
     );
-
-    await wrapper.find("#dq-setting-agent-sandbox").trigger("click");
-    await flushPromises();
-    expect(fileLimit.disabled).toBe(false);
-    expect(reportCount.disabled).toBe(false);
   });
 
   it("asks before leaving a dirty form", async () => {
