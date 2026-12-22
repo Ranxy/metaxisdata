@@ -116,9 +116,6 @@ func (s *ImAccountService) CreateImLinkCode(ctx context.Context, req *connect.Re
 		Provider:    storepb.ImProvider(provider),
 	})
 	if err != nil {
-		if errors.Is(err, store.ErrImLinkCodeRateLimited) {
-			return nil, connect.NewError(connect.CodeResourceExhausted, err)
-		}
 		if common.ErrorCode(err) == common.Invalid {
 			return nil, connectErrorInvalid("%s", err.Error())
 		}

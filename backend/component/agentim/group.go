@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
@@ -199,15 +198,10 @@ func groupChatUnavailableReason(err error) (reason string, fatal bool) {
 	return bindingReasonRemoved, true
 }
 
-// guidanceBucket is the 10-minute window a guidance key is scoped to.
-func guidanceBucket(now time.Time) int64 {
-	return now.UTC().Truncate(guidanceWindow).Unix()
-}
-
-// groupGuidanceKey scopes one guidance kind to one sender in one group chat;
-// the sender can be told the same thing at most once per window.
-func groupGuidanceKey(channelID int64, chatID, openID, kind string, now time.Time) string {
-	return fmt.Sprintf("guidance:group:%d:%s:%s:%s:%d", channelID, chatID, openID, kind, guidanceBucket(now))
+// groupGuidanceKey names one source message's guidance in one channel, so a
+// retried event cannot send it twice while a later message gets its own reply.
+func groupGuidanceKey(channelID int64, messageID, kind string) string {
+	return fmt.Sprintf("guidance:group:%d:%s:%s", channelID, messageID, kind)
 }
 
 // groupWelcomeKey is the outbox idempotency key of a binding's welcome, so a

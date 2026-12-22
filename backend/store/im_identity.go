@@ -23,16 +23,8 @@ const ImLinkCodeTTL = 10 * time.Minute
 const ImLinkCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 // ImLinkCodeLength is the number of characters in a link code. Ten characters
-// from a 32-character alphabet carry 50 bits; the DM failed-attempt limiter is
-// the second layer, not the only one.
+// from a 32-character alphabet carry 50 bits.
 const ImLinkCodeLength = 10
-
-// ImLinkCodeCreateLimit bounds how many codes one principal may create for one
-// provider in ImLinkCodeCreateWindow.
-const (
-	ImLinkCodeCreateLimit  = 10
-	ImLinkCodeCreateWindow = time.Hour
-)
 
 // Errors the channel bridge and ImAccountService distinguish without parsing
 // messages.
@@ -40,7 +32,6 @@ var (
 	ErrImLinkCodeInvalid          = errors.New("the link code is not valid")
 	ErrImLinkCodeExpired          = errors.New("the link code has expired")
 	ErrImLinkCodeProviderMismatch = errors.New("the link code belongs to another provider")
-	ErrImLinkCodeRateLimited      = errors.New("too many link codes were requested; try again later")
 	ErrImIdentityConflict         = errors.New("this IM account is already linked to another user")
 	// ErrQualityAgentChannelIssuerMismatch means the channel has already frozen
 	// an issuer from an earlier authenticated event and this event belongs to a
@@ -261,16 +252,6 @@ func (s *Store) CreateImLinkCode(ctx context.Context, input *CreateImLinkCodeInp
 	}
 	if deleted || principalType != "END_USER" {
 		return nil, common.Errorf(common.Invalid, "the user account is not active")
-	}
-	var recent int64
-	if err := tx.QueryRowContext(ctx, `
-		SELECT count(*) FROM im_link_code
-		WHERE principal_id = $1 AND provider = $2 AND created_at > $3`,
-		input.PrincipalID, int16(input.Provider), now.Add(-ImLinkCodeCreateWindow)).Scan(&recent); err != nil {
-		return nil, errors.Wrap(err, "failed to count the recent IM link codes")
-	}
-	if recent >= ImLinkCodeCreateLimit {
-		return nil, ErrImLinkCodeRateLimited
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE im_link_code

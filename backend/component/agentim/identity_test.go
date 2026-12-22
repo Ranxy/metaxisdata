@@ -3,37 +3,12 @@ package agentim
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 )
-
-func TestLinkAttemptLimiterBlocksThenExpires(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC)
-	bridge := NewBridge(nil, nil)
-	bridge.now = func() time.Time { return now }
-
-	for range linkAttemptLimit {
-		require.False(t, bridge.linkAttemptBlocked(11, "ou_1"))
-		bridge.recordLinkFailure(11, "ou_1")
-	}
-	require.True(t, bridge.linkAttemptBlocked(11, "ou_1"))
-	require.False(t, bridge.linkAttemptBlocked(11, "ou_2"), "the limit is per sender")
-	require.False(t, bridge.linkAttemptBlocked(12, "ou_1"), "the limit is per channel")
-
-	now = now.Add(linkAttemptWindow)
-	require.False(t, bridge.linkAttemptBlocked(11, "ou_1"), "the window expires")
-
-	bridge.recordLinkFailure(11, "ou_1")
-	require.False(t, bridge.linkAttemptBlocked(11, "ou_1"))
-	bridge.clearLinkFailures(11, "ou_1")
-	require.False(t, bridge.linkAttemptBlocked(11, "ou_1"))
-}
 
 func TestQuoteDisplayNameBoundsAndEscapes(t *testing.T) {
 	t.Parallel()

@@ -229,7 +229,7 @@ func (b *Bridge) insertGroupRoomMessage(ctx context.Context, channel *store.Qual
 }
 
 // groupRefusal answers an unknown, pending, suspended or inactive group: nothing
-// is stored or woken, and a mention gets one rate-limited guidance.
+// is stored or woken, and a mention gets one short guidance.
 func (b *Bridge) groupRefusal(ctx context.Context, channel *store.QualityAgentChannelMessage, message *ch.MessageEvent, kind string) (EventOutcome, error) {
 	b.metrics.CountAgentGroupMessage(metrics.AgentGroupMessageRefused)
 	if message.MentionedBot {
@@ -238,13 +238,13 @@ func (b *Bridge) groupRefusal(ctx context.Context, channel *store.QualityAgentCh
 	return EventOutcome{Ignored: true, Reason: kind}, nil
 }
 
-// groupGuidance queues one rate-limited guidance reply into the group chat.
+// groupGuidance queues one short guidance reply into the group chat.
 func (b *Bridge) groupGuidance(ctx context.Context, channel *store.QualityAgentChannelMessage, message *ch.MessageEvent, kind string) (EventOutcome, error) {
 	text := groupGuidanceText(kind)
 	if text == "" {
 		return EventOutcome{Ignored: true, Reason: kind}, nil
 	}
-	key := groupGuidanceKey(channel.ID, message.ChatID, message.Sender.ChannelLocalID, kind, b.now())
+	key := groupGuidanceKey(channel.ID, message.MessageID, kind)
 	if err := b.enqueueDirect(ctx, channel.ID, message.ChatID, text, key, nil, nil); err != nil {
 		return EventOutcome{}, err
 	}
