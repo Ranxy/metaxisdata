@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 // fakeStore is the in-memory slice of the store the engine tests need.
 type fakeStore struct {
 	messages                []*store.QualityAgentTranscriptMessage
+	recordedTokens          atomic.Int64
 	memories                []*store.QualityMemoryMessage
 	executions              map[int64]*store.QualityExecutionMessage
 	memoryInputs            []*store.CreateQualityMemoryInput
@@ -319,7 +321,14 @@ func (f *fakeStore) AppendQualityAgentTranscriptMessage(_ context.Context, input
 	message.ID = f.nextSeq
 	message.Seq = f.nextSeq
 	f.messages = append(f.messages, &message)
+	f.recordedTokens.Add(int64(message.Tokens))
 	return &message, nil
+}
+
+// transcriptTokens is the race-safe token ledger the budget checks read while the
+// engine is still writing transcript rows.
+func (f *fakeStore) transcriptTokens() int64 {
+	return f.recordedTokens.Load()
 }
 
 func (f *fakeStore) UpdateQualityAgentSystemMessage(_ context.Context, sessionID int64, content string) (bool, error) {

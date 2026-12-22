@@ -303,12 +303,7 @@ func TestWakeStopsBeforeADraftingCallAfterTheLimitIsCrossed(t *testing.T) {
 		return nil, nil, nil, &llm.Usage{TotalTokens: 10}, nil
 	}
 	check := func(extraTokens int64) error {
-		var total int64
-		for _, message := range stores.messages {
-			total += int64(message.Tokens)
-		}
-		total += extraTokens
-		if total >= 100 {
+		if stores.transcriptTokens()+extraTokens >= 100 {
 			return dataquality.ErrWorkspaceTokenBudgetExhausted
 		}
 		return nil
