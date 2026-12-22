@@ -49,6 +49,7 @@ func TestFeishuLiveEndToEnd(t *testing.T) {
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 	channelsClient := v1connect.NewAgentChannelServiceClient(httpClient, testEnv.BaseURL)
 	imClient := v1connect.NewQualityAgentImServiceClient(httpClient, testEnv.BaseURL)
+	imAccountsClient := v1connect.NewImAccountServiceClient(httpClient, testEnv.BaseURL)
 	settingsClient := v1connect.NewSettingServiceClient(httpClient, testEnv.BaseURL)
 	dataQualityClient := v1connect.NewDataQualityServiceClient(httpClient, testEnv.BaseURL)
 	sdk := lark.NewClient(appID, appSecret,
@@ -134,17 +135,24 @@ func TestFeishuLiveEndToEnd(t *testing.T) {
 	t.Logf("initial group binding status=%s", initialBinding.Status)
 
 	// Link the owner through the real one-time direct-message command.
-	linkCode, err := channelsClient.CreateQualityAgentLinkCode(ctx, withToken(f.ownerToken, &v1pb.CreateQualityAgentLinkCodeRequest{Name: channelName}))
+	ownerID := *f.agent.OwnerPrincipalID
+	linkCode, err := imAccountsClient.CreateImLinkCode(ctx, withToken(f.ownerToken, &v1pb.CreateImLinkCodeRequest{
+		Parent:   common.FormatUserUID(int(ownerID)),
+		Provider: v1pb.ImProvider_IM_PROVIDER_FEISHU,
+	}))
 	require.NoError(t, err)
 	linkCommand := strings.TrimSpace(linkCode.Msg.GetLinkCommand())
 	require.NotEmpty(t, linkCommand)
 	fmt.Printf("LIVE_ACTION: In Feishu, send this direct message to the bot: %s\n", linkCommand)
 	fmt.Printf("LIVE_ACTION: Then send one more direct message to the bot: live dm check\n")
-	ownerID := *f.agent.OwnerPrincipalID
 	var ownerOpenID string
 	require.Eventually(t, func() bool {
 		return testEnv.Store.GetDB().QueryRowContext(ctx,
-			`SELECT open_id FROM quality_agent_external_identity WHERE channel_id = $1 AND principal_id = $2 AND status = 1`,
+			`SELECT al.alias FROM im_account_alias al
+			 JOIN im_account ac ON ac.id = al.account_id
+			 WHERE al.channel_id = $1 AND ac.principal_id = $2
+			   AND al.status = 1 AND ac.status = 1
+			 ORDER BY al.id DESC LIMIT 1`,
 			channelRow.ID, ownerID).Scan(&ownerOpenID) == nil
 	}, 8*time.Minute, time.Second, "the owner link never arrived; server logs tail:\n%s", liveLogsTail())
 	fmt.Printf("LIVE_STATUS: owner linked to Feishu open_id=%s\n", ownerOpenID)

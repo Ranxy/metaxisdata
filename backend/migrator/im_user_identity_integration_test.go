@@ -119,6 +119,11 @@ func TestImUserIdentityBackfill(t *testing.T) {
 	require.Equal(t, "", stringQuery(t, db, "SELECT tenant_key FROM quality_agent_channel WHERE id = 206"))
 	require.Equal(t, "", stringQuery(t, db, "SELECT tenant_key FROM quality_agent_channel WHERE id = 207"))
 
+	// A credential rotation clears the captured issuer while alias rows remain.
+	// Replaying the incremental must not re-freeze the old legacy tenant.
+	_, err = db.ExecContext(ctx, "UPDATE quality_agent_channel SET tenant_key = '' WHERE id = 201")
+	require.NoError(t, err)
+
 	// Replaying the incremental must not duplicate accounts, aliases or conflicts.
 	files, err := getSortedVersionedFiles(migrationFS)
 	require.NoError(t, err)
@@ -136,6 +141,8 @@ func TestImUserIdentityBackfill(t *testing.T) {
 	require.Equal(t, 6, count("SELECT count(*) FROM im_account"))
 	require.Equal(t, 7, count("SELECT count(*) FROM im_account_alias"))
 	require.Equal(t, 4, count("SELECT count(*) FROM im_identity_conflict"))
+	require.Equal(t, "", stringQuery(t, db, "SELECT tenant_key FROM quality_agent_channel WHERE id = 201"),
+		"the backfill must not re-freeze an issuer after a credential change")
 }
 
 func stringQuery(t *testing.T, db *sql.DB, query string) string {

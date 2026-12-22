@@ -79,13 +79,15 @@ type AgentChannelServiceClient interface {
 	// bindings and cancels pending outbound messages. The agent's owner or an
 	// administrator may unbind.
 	UnbindQualityAgentChannel(ctx context.Context, in *UnbindQualityAgentChannelRequest, opts ...grpc.CallOption) (*QualityAgentChannel, error)
-	// Create a one-time link code for the caller. The caller sends
-	// "link <code>" to the channel bot in a Feishu direct message; the adapter
-	// then binds that Feishu identity to the caller. Offline OAuth is out of
-	// scope for V1.
+	// Deprecated: Do not use.
+	// Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+	// wrapper creates a provider-level code narrowed to this channel and issuer.
+	// The caller sends "link <code>" to the channel bot in a direct message.
 	CreateQualityAgentLinkCode(ctx context.Context, in *CreateQualityAgentLinkCodeRequest, opts ...grpc.CallOption) (*QualityAgentLinkCode, error)
-	// Unlink the caller's own Feishu identity from a channel. If the caller is the
-	// agent owner, the direct-message binding is revoked too.
+	// Deprecated: Do not use.
+	// Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+	// account-level: it removes every channel alias of the caller's account
+	// recognized on this channel, so other channels lose recognition too.
 	UnlinkQualityAgentIdentity(ctx context.Context, in *UnlinkQualityAgentIdentityRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// List the group chats bound to one agent. The owner or an administrator may
 	// list; pending bindings never process messages.
@@ -196,6 +198,7 @@ func (c *agentChannelServiceClient) UnbindQualityAgentChannel(ctx context.Contex
 	return out, nil
 }
 
+// Deprecated: Do not use.
 func (c *agentChannelServiceClient) CreateQualityAgentLinkCode(ctx context.Context, in *CreateQualityAgentLinkCodeRequest, opts ...grpc.CallOption) (*QualityAgentLinkCode, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QualityAgentLinkCode)
@@ -206,6 +209,7 @@ func (c *agentChannelServiceClient) CreateQualityAgentLinkCode(ctx context.Conte
 	return out, nil
 }
 
+// Deprecated: Do not use.
 func (c *agentChannelServiceClient) UnlinkQualityAgentIdentity(ctx context.Context, in *UnlinkQualityAgentIdentityRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
@@ -317,13 +321,15 @@ type AgentChannelServiceServer interface {
 	// bindings and cancels pending outbound messages. The agent's owner or an
 	// administrator may unbind.
 	UnbindQualityAgentChannel(context.Context, *UnbindQualityAgentChannelRequest) (*QualityAgentChannel, error)
-	// Create a one-time link code for the caller. The caller sends
-	// "link <code>" to the channel bot in a Feishu direct message; the adapter
-	// then binds that Feishu identity to the caller. Offline OAuth is out of
-	// scope for V1.
+	// Deprecated: Do not use.
+	// Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+	// wrapper creates a provider-level code narrowed to this channel and issuer.
+	// The caller sends "link <code>" to the channel bot in a direct message.
 	CreateQualityAgentLinkCode(context.Context, *CreateQualityAgentLinkCodeRequest) (*QualityAgentLinkCode, error)
-	// Unlink the caller's own Feishu identity from a channel. If the caller is the
-	// agent owner, the direct-message binding is revoked too.
+	// Deprecated: Do not use.
+	// Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+	// account-level: it removes every channel alias of the caller's account
+	// recognized on this channel, so other channels lose recognition too.
 	UnlinkQualityAgentIdentity(context.Context, *UnlinkQualityAgentIdentityRequest) (*emptypb.Empty, error)
 	// List the group chats bound to one agent. The owner or an administrator may
 	// list; pending bindings never process messages.

@@ -226,6 +226,7 @@ func configureGrpcRouters(
 	oauthService := apiv1.NewOAuthService(stores, profile, stateCfg)
 	identityProviderService := apiv1.NewIdentityProviderService(stores)
 	connectedAppService := apiv1.NewConnectedAppService(stores, iamManager, stateCfg)
+	imAccountService := apiv1.NewImAccountService(stores, iamManager)
 	reportComponent := reportcomponent.NewService(stores, fileStore)
 	reportComponent.SetMetrics(m)
 	reportService := apiv1.NewReportService(stores, reportComponent, iamManager, stateCfg, notifier, m)
@@ -328,6 +329,8 @@ func configureGrpcRouters(
 	connectHandlers[identityProviderPath] = identityProviderHandler
 	connectedAppPath, connectedAppHandler := v1connect.NewConnectedAppServiceHandler(connectedAppService, handlerOpts)
 	connectHandlers[connectedAppPath] = connectedAppHandler
+	imAccountPath, imAccountHandler := v1connect.NewImAccountServiceHandler(imAccountService, handlerOpts, connect.WithReadMaxBytes(maxUserServiceRequestBytes))
+	connectHandlers[imAccountPath] = imAccountHandler
 	reportPath, reportHandler := v1connect.NewReportServiceHandler(reportService, handlerOpts)
 	connectHandlers[reportPath] = reportHandler
 	// grpc reflection handlers.
@@ -351,6 +354,7 @@ func configureGrpcRouters(
 		v1connect.ApplicationServiceName,
 		v1connect.IdentityProviderServiceName,
 		v1connect.ConnectedAppServiceName,
+		v1connect.ImAccountServiceName,
 		v1connect.DataQualityServiceName,
 		v1connect.AgentChannelServiceName,
 		v1connect.QualityAgentImServiceName,
@@ -430,6 +434,9 @@ func configureGrpcRouters(
 		return err
 	}
 	if err := v1pb.RegisterConnectedAppServiceHandler(ctx, mux, grpcConn); err != nil {
+		return err
+	}
+	if err := v1pb.RegisterImAccountServiceHandler(ctx, mux, grpcConn); err != nil {
 		return err
 	}
 	if err := v1pb.RegisterReportServiceHandler(ctx, mux, grpcConn); err != nil {

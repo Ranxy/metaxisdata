@@ -103,6 +103,13 @@ const (
 	ReasonAliasIssuerMismatch    = "alias_issuer_mismatch"
 	ReasonAliasStableMismatch    = "alias_stable_mismatch"
 	ReasonPrincipalAliasConflict = "principal_alias_conflict"
+	// ReasonIssuerMismatch means the event's issuer disagrees with the issuer
+	// already frozen on the authenticated channel. The channel is authoritative;
+	// a caller-supplied issuer never overrides it.
+	ReasonIssuerMismatch = "issuer_mismatch"
+	// ReasonProviderMismatch means the sender's provider disagrees with the
+	// channel's provider.
+	ReasonProviderMismatch = "provider_mismatch"
 )
 
 // Account is the account facts the decision needs. Active means the account
@@ -249,6 +256,19 @@ func Decide(facts Facts) Resolution {
 	if facts.Sender.IsBot || strings.TrimSpace(facts.Sender.Alias) == "" {
 		return Resolution{Status: StatusUnlinked}
 	}
+	if facts.Channel.Provider != storepb.ImProvider_IM_PROVIDER_UNSPECIFIED &&
+		facts.Sender.Key.Provider != storepb.ImProvider_IM_PROVIDER_UNSPECIFIED &&
+		facts.Channel.Provider != facts.Sender.Key.Provider {
+		return conflict(ReasonProviderMismatch)
+	}
+	channelIssuer := strings.TrimSpace(facts.Channel.Issuer)
+	senderIssuer := strings.TrimSpace(facts.Sender.Key.Issuer)
+	if channelIssuer != "" && senderIssuer != "" && channelIssuer != senderIssuer {
+		// A channel belongs to one issuer. Bridge.Process already rejects a
+		// mismatching event before resolution; the shared resolver enforces the
+		// same invariant for every other caller, including future adapters.
+		return conflict(ReasonIssuerMismatch)
+	}
 	effectiveIssuer := EffectiveIssuer(facts.Channel, facts.Sender)
 
 	alias := facts.Alias
@@ -267,7 +287,13 @@ func Decide(facts Facts) Resolution {
 			return Resolution{Status: StatusUnlinked}
 		}
 		if !stable.PrincipalActive {
-			return Resolution{Status: StatusInactive, PrincipalID: stable.PrincipalID, AccountID: stable.ID}
+			return Resolution{
+				Status:             StatusInactive,
+				PrincipalID:        stable.PrincipalID,
+				AccountID:          stable.ID,
+				AccountSubjectKind: stable.SubjectKind,
+				DisplayName:        displayName(stable),
+			}
 		}
 		if facts.PrincipalHasOtherAlias {
 			return conflict(ReasonPrincipalAliasConflict)

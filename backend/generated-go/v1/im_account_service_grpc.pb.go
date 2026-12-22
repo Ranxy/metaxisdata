@@ -41,12 +41,13 @@ const (
 // No method carries a (metaxisdata.v1.permission) annotation except the admin
 // conflict read: the same call serves a user managing their own account and an
 // administrator acting for another user, so each handler scopes its query and
-// authorizes the widen itself. The widen checks use metaxisdata.users.get for
-// reading another user's accounts and metaxisdata.users.update for unlinking
-// them.
+// authorizes the widen itself. The widen checks use metaxisdata.users.get or
+// metaxisdata.users.update for reading another user's accounts and
+// metaxisdata.users.update for unlinking them.
 type ImAccountServiceClient interface {
 	// List a user's active linked IM accounts. The caller may read their own
-	// accounts; reading another user's accounts requires metaxisdata.users.get.
+	// accounts; reading another user's accounts requires metaxisdata.users.get or
+	// metaxisdata.users.update.
 	// The response also names the providers the workspace can currently redeem,
 	// i.e. providers with an enabled channel bound to an agent.
 	ListImAccounts(ctx context.Context, in *ListImAccountsRequest, opts ...grpc.CallOption) (*ListImAccountsResponse, error)
@@ -131,12 +132,13 @@ func (c *imAccountServiceClient) ListImIdentityConflicts(ctx context.Context, in
 // No method carries a (metaxisdata.v1.permission) annotation except the admin
 // conflict read: the same call serves a user managing their own account and an
 // administrator acting for another user, so each handler scopes its query and
-// authorizes the widen itself. The widen checks use metaxisdata.users.get for
-// reading another user's accounts and metaxisdata.users.update for unlinking
-// them.
+// authorizes the widen itself. The widen checks use metaxisdata.users.get or
+// metaxisdata.users.update for reading another user's accounts and
+// metaxisdata.users.update for unlinking them.
 type ImAccountServiceServer interface {
 	// List a user's active linked IM accounts. The caller may read their own
-	// accounts; reading another user's accounts requires metaxisdata.users.get.
+	// accounts; reading another user's accounts requires metaxisdata.users.get or
+	// metaxisdata.users.update.
 	// The response also names the providers the workspace can currently redeem,
 	// i.e. providers with an enabled channel bound to an agent.
 	ListImAccounts(context.Context, *ListImAccountsRequest) (*ListImAccountsResponse, error)

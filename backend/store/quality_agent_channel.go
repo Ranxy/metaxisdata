@@ -309,7 +309,15 @@ func (s *Store) UpdateQualityAgentChannel(ctx context.Context, input *UpdateQual
 	// from the previous app (or tenant) and must not resolve until the new app
 	// observes them; the user-level accounts survive for other channels.
 	if clearAliases {
-		if err := revokeImAliasesForChannelTx(ctx, tx, current.ID, time.Now().UTC()); err != nil {
+		now := time.Now().UTC()
+		if err := revokeImAliasesForChannelTx(ctx, tx, current.ID, now); err != nil {
+			return nil, err
+		}
+		// The old app's owner direct-message binding names an external chat and
+		// tenant that the new app cannot deliver to. Revoke it (and its pending
+		// owner outbound) with the old aliases so re-enabling cannot mirror into
+		// a stale chat.
+		if err := revokeQualityAgentOwnerP2PForChannelTx(ctx, tx, current.ID, now); err != nil {
 			return nil, err
 		}
 	}
@@ -320,16 +328,17 @@ func (s *Store) UpdateQualityAgentChannel(ctx context.Context, input *UpdateQual
 }
 
 // SetQualityAgentChannelBotIdentity records what a successful credential test
-// discovered.
-func (s *Store) SetQualityAgentChannelBotIdentity(ctx context.Context, resourceID, botOpenID, botName, tenantKey string) error {
+// discovered. BotInfo carries no tenant_key, so the issuer is deliberately not
+// written here: only the first authenticated event freezes it.
+func (s *Store) SetQualityAgentChannelBotIdentity(ctx context.Context, resourceID, botOpenID, botName string) error {
 	if resourceID == "" {
 		return common.Errorf(common.Invalid, "a channel resource id is required")
 	}
 	if _, err := s.GetDB().ExecContext(ctx, `
 		UPDATE quality_agent_channel
-		SET bot_open_id = $2, bot_name = $3, tenant_key = $4,
+		SET bot_open_id = $2, bot_name = $3,
 		    last_error = '', updated_at = NOW()
-		WHERE resource_id = $1`, resourceID, botOpenID, botName, tenantKey); err != nil {
+		WHERE resource_id = $1`, resourceID, botOpenID, botName); err != nil {
 		return errors.Wrap(err, "failed to record the channel bot identity")
 	}
 	return nil

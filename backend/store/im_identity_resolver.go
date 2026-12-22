@@ -348,10 +348,22 @@ func (s *Store) resolveImIdentityOnce(ctx context.Context, input *ImResolveInput
 		return nil, err
 	}
 	if principal == nil {
-		return &imidentity.Resolution{Status: imidentity.StatusInactive, PrincipalID: principalID}, nil
+		return &imidentity.Resolution{
+			Status:             imidentity.StatusInactive,
+			PrincipalID:        principalID,
+			AccountID:          resolution.AccountID,
+			AccountSubjectKind: resolution.AccountSubjectKind,
+			DisplayName:        resolution.DisplayName,
+		}, nil
 	}
 	if !principal.Active {
-		return &imidentity.Resolution{Status: imidentity.StatusInactive, PrincipalID: principalID}, nil
+		return &imidentity.Resolution{
+			Status:             imidentity.StatusInactive,
+			PrincipalID:        principalID,
+			AccountID:          resolution.AccountID,
+			AccountSubjectKind: resolution.AccountSubjectKind,
+			DisplayName:        firstNonEmptyImString(principal.Name, resolution.DisplayName),
+		}, nil
 	}
 
 	switch resolution.Action {
@@ -641,7 +653,10 @@ func (s *Store) consumeImLinkCodeOnce(ctx context.Context, input *ImLinkConsumeI
 	if err != nil {
 		return nil, err
 	}
-	if alias != nil && alias.Account.Account.AccountActive && alias.Account.Account.PrincipalActive {
+	aliasActive := alias != nil && alias.Account.Account.AccountActive &&
+		alias.Account.Account.PrincipalActive &&
+		imidentity.AccountIssuerValid(alias.Account.Account.Issuer, alias.Account.Account.SubjectKind, channelFacts, effectiveIssuer)
+	if aliasActive {
 		if alias.Account.Account.PrincipalID == principalID {
 			return &ImLinkConsumeResult{
 				Outcome:            ImLinkConsumeAlreadyLinked,
@@ -743,30 +758,32 @@ func (s *Store) consumeImLinkCodeOnce(ctx context.Context, input *ImLinkConsumeI
 			ResourceID: resourceID,
 		}
 	}
-	if alias != nil && alias.Account.Account.ID != account.Account.ID {
+	// Free both unique alias constraints before inserting the new active alias:
+	// the sender's stale alias (if any) and every active alias of the target
+	// principal on this channel. A link deliberately replaces the principal's
+	// channel alias while keeping the other accounts.
+	if alias != nil {
 		if err := revokeImAliasTx(ctx, tx, alias.AliasID, now); err != nil {
 			return nil, err
 		}
-	}
-	var aliasID int64
-	if err := tx.QueryRowContext(ctx, `
-		INSERT INTO im_account_alias
-			(account_id, channel_id, alias_kind, alias, display_name, origin, status,
-			 first_seen_at, last_seen_at)
-		VALUES ($1, $2, $3, $4, $5, 1, 1, $6, $6)
-		RETURNING id`,
-		account.Account.ID, channel.ID, sender.AliasKind, sender.Alias,
-		target.Name, now).Scan(&aliasID); err != nil {
-		return nil, errors.Wrap(err, "failed to create the IM alias")
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE im_account_alias al
 		SET status = 2, revoked_at = $3, updated_at = $3
 		FROM im_account a
 		WHERE al.account_id = a.id AND al.channel_id = $1 AND al.status = 1
-		  AND a.principal_id = $2 AND a.status = 1 AND al.id <> $4`,
-		channel.ID, principalID, now, aliasID); err != nil {
-		return nil, errors.Wrap(err, "failed to revoke the principal's other IM aliases")
+		  AND a.principal_id = $2`,
+		channel.ID, principalID, now); err != nil {
+		return nil, errors.Wrap(err, "failed to revoke the principal's active IM aliases")
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO im_account_alias
+			(account_id, channel_id, alias_kind, alias, display_name, origin, status,
+			 first_seen_at, last_seen_at)
+		VALUES ($1, $2, $3, $4, $5, 1, 1, $6, $6)`,
+		account.Account.ID, channel.ID, sender.AliasKind, sender.Alias,
+		target.Name, now); err != nil {
+		return nil, errors.Wrap(err, "failed to create the IM alias")
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE im_link_code

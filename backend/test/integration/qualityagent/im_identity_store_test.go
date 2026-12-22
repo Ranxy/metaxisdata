@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	apiv1 "github.com/Ranxy/metaxisdata/backend/api/v1"
+	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -91,6 +93,14 @@ func imCodeSuperseded(t *testing.T, code string) bool {
 	return supersededAt.Valid
 }
 
+func imRecognizedChannelIDs(channels []store.ImAccountChannel) []int64 {
+	ids := make([]int64, 0, len(channels))
+	for _, channel := range channels {
+		ids = append(ids, channel.ChannelID)
+	}
+	return ids
+}
+
 // A link on one channel resolves on another channel of the same issuer, and the
 // fallback account upgrades once an event supplies a stable subject.
 func TestImIdentityLinkAndCrossChannelResolution(t *testing.T) {
@@ -137,6 +147,16 @@ func TestImIdentityLinkAndCrossChannelResolution(t *testing.T) {
 	require.Equal(t, "tenant_it", account.Issuer)
 	require.Equal(t, unionID, account.Subject)
 
+	// The same-issuer channel is already recognized through the stable key,
+	// before any message lazily creates its alias (D1).
+	earlyAccounts, err := testEnv.Store.ListImAccountsByPrincipal(ctx, int32(owner.ID))
+	require.NoError(t, err)
+	require.Len(t, earlyAccounts, 1)
+	require.Contains(t, imRecognizedChannelIDs(earlyAccounts[0].RecognizedChannels), channelB.ID)
+	earlyLinks, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, int32(owner.ID))
+	require.NoError(t, err)
+	require.Contains(t, earlyLinks, channelB.ID)
+
 	// Another channel of the same issuer lazily creates an observed alias.
 	observed, err := testEnv.Store.ResolveImIdentity(ctx, &store.ImResolveInput{
 		Channel: channelB,
@@ -150,7 +170,8 @@ func TestImIdentityLinkAndCrossChannelResolution(t *testing.T) {
 	accounts, err := testEnv.Store.ListImAccountsByPrincipal(ctx, int32(owner.ID))
 	require.NoError(t, err)
 	require.Len(t, accounts, 1)
-	require.Len(t, accounts[0].RecognizedChannels, 2)
+	require.Contains(t, imRecognizedChannelIDs(accounts[0].RecognizedChannels), channelA.ID)
+	require.Contains(t, imRecognizedChannelIDs(accounts[0].RecognizedChannels), channelB.ID)
 	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, int32(owner.ID))
 	require.NoError(t, err)
 	require.Contains(t, links, channelA.ID)
@@ -164,14 +185,14 @@ func TestImIdentityLinkAndCrossChannelResolution(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, imidentity.StatusConflict, conflicted.Status)
-	require.Equal(t, imidentity.ReasonAliasIssuerMismatch, conflicted.Reason)
+	require.Equal(t, imidentity.ReasonIssuerMismatch, conflicted.Reason)
 	conflicts, err := testEnv.Store.ListImIdentityConflicts(ctx, imTestWorkspaceID(t), 20, 0)
 	require.NoError(t, err)
 	require.NotEmpty(t, conflicts)
 	found := false
 	for _, conflict := range conflicts {
 		if conflict.Kind == storepb.ImIdentityConflictKind_IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH &&
-			conflict.Reason == imidentity.ReasonAliasIssuerMismatch &&
+			conflict.Reason == imidentity.ReasonIssuerMismatch &&
 			conflict.ChannelResourceID == channelA.ResourceID {
 			found = true
 			break
@@ -229,10 +250,23 @@ func TestImIdentityLinkCodeOccupancyExpiryAndTargeting(t *testing.T) {
 	require.False(t, already.LinkedNow)
 	require.False(t, imCodeUsed(t, again.Code))
 
+	// A second open id for the same account on the same channel replaces the
+	// principal's existing channel alias instead of colliding with it.
+	replacementCode := newImTestLinkCode(t, int32(owner.ID), nil)
+	replacementOpenID := fmt.Sprintf("ou_occ_replacement_%d", fixtureSequence.Add(1))
+	replaced, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+		Channel: channel,
+		Sender:  imTestSender(replacementOpenID, unionID, "tenant_it"),
+		Code:    replacementCode.Code,
+	})
+	require.NoError(t, err)
+	require.True(t, replaced.LinkedNow)
+	require.Equal(t, linked.AccountID, replaced.AccountID, "the stable account stays the same")
+
 	// Another user's code against the same active alias is a conflict and is not burned.
 	conflictCode := newImTestLinkCode(t, int32(other.ID), nil)
 	_, err = testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
-		Channel: channel, Sender: imTestSender(openID, unionID, "tenant_it"), Code: conflictCode.Code,
+		Channel: channel, Sender: imTestSender(replacementOpenID, unionID, "tenant_it"), Code: conflictCode.Code,
 	})
 	require.ErrorIs(t, err, store.ErrImIdentityConflict)
 	require.False(t, imCodeUsed(t, conflictCode.Code))
@@ -380,4 +414,120 @@ func TestImIdentityChannelIssuerFreezesAndRejectsMismatch(t *testing.T) {
 	providers, err := testEnv.Store.ListLinkableImProviders(ctx, imTestWorkspaceID(t))
 	require.NoError(t, err)
 	require.Contains(t, providers, storepb.ImProvider_IM_PROVIDER_FEISHU)
+}
+
+// A credential change revokes the channel's old aliases but keeps the
+// user-level account, and deleting the channel keeps the account for its other
+// channels. A same-issuer new app observes the stable key again lazily.
+func TestImIdentityChannelCredentialChangeAndDeleteKeepAccount(t *testing.T) {
+	ctx := context.Background()
+	owner := newIntegrationMember(t, "im-channel-life", "Channel Life Owner")
+	channel := newImTestChannel(t, "life")
+	openID := fmt.Sprintf("ou_life_%d", fixtureSequence.Add(1))
+	unionID := fmt.Sprintf("on_life_%d", fixtureSequence.Add(1))
+	code := newImTestLinkCode(t, int32(owner.ID), nil)
+	linked, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+		Channel: channel,
+		Sender:  imTestSender(openID, unionID, "tenant_it"),
+		Code:    code.Code,
+	})
+	require.NoError(t, err)
+	require.True(t, linked.LinkedNow)
+
+	newAppID := fmt.Sprintf("cli_im_life_changed_%d", fixtureSequence.Add(1))
+	newSecret := "im-life-new-secret"
+	updated, err := testEnv.Store.UpdateQualityAgentChannel(ctx, &store.UpdateQualityAgentChannelInput{
+		ResourceID: channel.ResourceID,
+		AppID:      &newAppID,
+		AppSecret:  &newSecret,
+	})
+	require.NoError(t, err)
+	require.Equal(t, newAppID, updated.AppID)
+	require.Empty(t, updated.TenantKey, "a credential change clears the issuer for re-capture")
+
+	accounts, err := testEnv.Store.ListImAccountsByPrincipal(ctx, int32(owner.ID))
+	require.NoError(t, err)
+	require.Len(t, accounts, 1)
+	require.NotContains(t, imRecognizedChannelIDs(accounts[0].RecognizedChannels), channel.ID,
+		"the old app's aliases are revoked and its issuer is cleared")
+
+	_, err = testEnv.Store.EnsureQualityAgentChannelIssuer(ctx, channel.ID, "tenant_it")
+	require.NoError(t, err)
+	reloaded, err := testEnv.Store.GetQualityAgentChannelByID(ctx, channel.ID)
+	require.NoError(t, err)
+	newOpenID := fmt.Sprintf("ou_life_new_%d", fixtureSequence.Add(1))
+	observed, err := testEnv.Store.ResolveImIdentity(ctx, &store.ImResolveInput{
+		Channel: reloaded,
+		Sender:  imTestSender(newOpenID, unionID, "tenant_it"),
+	})
+	require.NoError(t, err)
+	require.Equal(t, imidentity.StatusLinked, observed.Status)
+	require.Equal(t, imidentity.ActionCreateAlias, observed.Action)
+	require.Equal(t, int32(owner.ID), observed.PrincipalID)
+
+	require.NoError(t, testEnv.Store.DeleteQualityAgentChannel(ctx, channel.ResourceID))
+	accounts, err = testEnv.Store.ListImAccountsByPrincipal(ctx, int32(owner.ID))
+	require.NoError(t, err)
+	require.Len(t, accounts, 1, "deleting a channel keeps the user-level account")
+	require.NotContains(t, imRecognizedChannelIDs(accounts[0].RecognizedChannels), channel.ID)
+}
+
+// The bridge's link audit is written through DataQualityService; it names the
+// channel, product user and account resource but never a platform identifier.
+func TestImLinkAuditNamesProductResourcesOnly(t *testing.T) {
+	ctx := context.Background()
+	service := apiv1.NewDataQualityService(testEnv.Store, nil, nil, nil, nil, nil, nil, nil, nil)
+	workspaceID := imTestWorkspaceID(t)
+	require.NoError(t, service.RecordImLinkAudit(ctx, agentim.ImLinkAuditEvent{
+		ChannelID:         77,
+		ChannelResourceID: "chan77",
+		WorkspaceID:       workspaceID,
+		PrincipalID:       101,
+		AccountResourceID: "imacct7",
+		Provider:          storepb.ImProvider_IM_PROVIDER_FEISHU,
+	}))
+	var (
+		method, user, channel, account, source, raw string
+	)
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
+		SELECT payload->>'method', payload->>'user',
+		       payload->'request'->>'channel', payload->'request'->>'account',
+		       payload->'request'->>'source', payload::text
+		FROM audit_log
+		WHERE payload->>'method' = 'qualityAgent/imLink'
+		ORDER BY id DESC LIMIT 1`).Scan(&method, &user, &channel, &account, &source, &raw))
+	require.Equal(t, "qualityAgent/imLink", method)
+	require.Equal(t, "users/101", user)
+	require.Equal(t, "workspaces/"+workspaceID+"/qualityAgentChannels/chan77", channel)
+	require.Equal(t, "users/101/imAccounts/imacct7", account)
+	require.Equal(t, "dm_code", source)
+	require.NotContains(t, raw, "ou_")
+	require.NotContains(t, raw, "on_")
+}
+
+// Rotating a channel's credentials must revoke the old app's owner p2p binding
+// and cancel its pending owner outbound; the user account survives for other
+// channels.
+func TestImIdentityCredentialChangeRevokesOwnerP2P(t *testing.T) {
+	ctx := context.Background()
+	fixture := newChannelFixture(t)
+	p2p, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
+	require.NoError(t, err)
+	require.NotNil(t, p2p)
+
+	newAppID := fmt.Sprintf("cli_im_rotate_%d", fixtureSequence.Add(1))
+	newSecret := "im-rotate-secret"
+	updated, err := testEnv.Store.UpdateQualityAgentChannel(ctx, &store.UpdateQualityAgentChannelInput{
+		ResourceID: fixture.channel.ResourceID,
+		AppID:      &newAppID,
+		AppSecret:  &newSecret,
+	})
+	require.NoError(t, err)
+	require.Equal(t, newAppID, updated.AppID)
+	p2p, err = testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
+	require.NoError(t, err)
+	require.Nil(t, p2p, "credential rotation must revoke the old app's owner p2p binding")
+	accounts, err := testEnv.Store.ListImAccountsByPrincipal(ctx, int32(fixture.owner.ID))
+	require.NoError(t, err)
+	require.NotEmpty(t, accounts, "the user-level account survives credential rotation")
 }

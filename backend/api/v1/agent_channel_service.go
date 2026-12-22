@@ -12,6 +12,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
+	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
@@ -113,13 +114,13 @@ func (s *AgentChannelService) ListQualityAgentChannels(ctx context.Context, req 
 	if err != nil {
 		return nil, err
 	}
-	identities, err := s.store.ListQualityAgentExternalIdentitiesByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
 	response := &v1pb.ListQualityAgentChannelsResponse{}
 	for _, channel := range channels {
-		response.QualityAgentChannels = append(response.QualityAgentChannels, s.channelToV1(workspaceID, channel, identities[channel.ID]))
+		response.QualityAgentChannels = append(response.QualityAgentChannels, s.channelToV1(workspaceID, channel, links[channel.ID]))
 	}
 	return connect.NewResponse(response), nil
 }
@@ -134,11 +135,11 @@ func (s *AgentChannelService) GetQualityAgentChannel(ctx context.Context, req *c
 	if err != nil {
 		return nil, err
 	}
-	identities, err := s.store.ListQualityAgentExternalIdentitiesByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(s.channelToV1(workspaceID, channel, identities[channel.ID])), nil
+	return connect.NewResponse(s.channelToV1(workspaceID, channel, links[channel.ID])), nil
 }
 
 // UpdateQualityAgentChannel applies a masked channel update. Enabling requires
@@ -225,11 +226,11 @@ func (s *AgentChannelService) UpdateQualityAgentChannel(ctx context.Context, req
 	if updated == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("the channel was not found"))
 	}
-	identities, err := s.store.ListQualityAgentExternalIdentitiesByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(s.channelToV1(workspaceID, updated, identities[updated.ID])), nil
+	return connect.NewResponse(s.channelToV1(workspaceID, updated, links[updated.ID])), nil
 }
 
 // DeleteQualityAgentChannel removes a channel and its bindings.
@@ -269,18 +270,18 @@ func (s *AgentChannelService) TestQualityAgentChannel(ctx context.Context, req *
 		return nil, connect.NewError(connect.CodeUnavailable,
 			errors.WithMessage(testErr, "the Feishu credential test failed"))
 	}
-	if err := s.store.SetQualityAgentChannelBotIdentity(ctx, resourceID, botOpenID, botName, channel.TenantKey); err != nil {
+	if err := s.store.SetQualityAgentChannelBotIdentity(ctx, resourceID, botOpenID, botName); err != nil {
 		return nil, err
 	}
 	updated, err := s.fetchChannel(ctx, resourceID)
 	if err != nil {
 		return nil, err
 	}
-	identities, err := s.store.ListQualityAgentExternalIdentitiesByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(s.channelToV1(workspaceID, updated, identities[updated.ID])), nil
+	return connect.NewResponse(s.channelToV1(workspaceID, updated, links[updated.ID])), nil
 }
 
 // BindQualityAgentChannel binds a channel to an agent. The agent's owner or an
@@ -320,11 +321,11 @@ func (s *AgentChannelService) BindQualityAgentChannel(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
-	identities, err := s.store.ListQualityAgentExternalIdentitiesByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(s.channelToV1(workspaceID, updated, identities[updated.ID])), nil
+	return connect.NewResponse(s.channelToV1(workspaceID, updated, links[updated.ID])), nil
 }
 
 // UnbindQualityAgentChannel removes the channel's agent binding and revokes its
@@ -363,16 +364,16 @@ func (s *AgentChannelService) UnbindQualityAgentChannel(ctx context.Context, req
 	if err != nil {
 		return nil, err
 	}
-	identities, err := s.store.ListQualityAgentExternalIdentitiesByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(s.channelToV1(workspaceID, updated, identities[updated.ID])), nil
+	return connect.NewResponse(s.channelToV1(workspaceID, updated, links[updated.ID])), nil
 }
 
-// CreateQualityAgentLinkCode makes a one-time direct-message link code for the
-// calling member. It is self-service: any member with the baseline agent read
-// permission may link their own Feishu identity.
+// CreateQualityAgentLinkCode is the deprecated channel-scoped compatibility
+// wrapper. It creates a provider-level code narrowed to this channel and issuer;
+// prefer ImAccountService.CreateImLinkCode.
 func (s *AgentChannelService) CreateQualityAgentLinkCode(ctx context.Context, req *connect.Request[v1pb.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1pb.QualityAgentLinkCode], error) {
 	_, resourceID, err := s.channelResourceID(ctx, req.Msg.GetName())
 	if err != nil {
@@ -386,9 +387,23 @@ func (s *AgentChannelService) CreateQualityAgentLinkCode(ctx context.Context, re
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the workspace"))
 	}
-	created, err := s.store.CreateQualityAgentLinkCode(ctx, workspaceID, channel.ID, int32(currentUserID(ctx)))
+	provider := imidentity.ProviderFromChannel(channel.Provider)
+	if !imidentity.SupportedProvider(provider) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("this channel's provider does not support link codes yet"))
+	}
+	targetChannelID := channel.ID
+	created, err := s.store.CreateImLinkCode(ctx, &store.CreateImLinkCodeInput{
+		WorkspaceID:     workspaceID,
+		PrincipalID:     int32(currentUserID(ctx)),
+		Provider:        provider,
+		TargetChannelID: &targetChannelID,
+		TargetIssuer:    channel.TenantKey,
+	})
 	if err != nil {
-		return nil, err
+		if errors.Is(err, store.ErrImLinkCodeRateLimited) {
+			return nil, connect.NewError(connect.CodeResourceExhausted, err)
+		}
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the link code"))
 	}
 	return connect.NewResponse(&v1pb.QualityAgentLinkCode{
 		Channel:     common.FormatWorkspace(workspaceID) + "/" + qualityAgentChannelPrefix + channel.ResourceID,
@@ -398,7 +413,10 @@ func (s *AgentChannelService) CreateQualityAgentLinkCode(ctx context.Context, re
 	}), nil
 }
 
-// UnlinkQualityAgentIdentity revokes the caller's own identity link.
+// UnlinkQualityAgentIdentity is the deprecated channel-scoped compatibility
+// wrapper. The revoke is account-level: it removes every channel alias of the
+// caller's account recognized on this channel. Prefer
+// ImAccountService.UnlinkImAccount.
 func (s *AgentChannelService) UnlinkQualityAgentIdentity(ctx context.Context, req *connect.Request[v1pb.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
 	_, resourceID, err := s.channelResourceID(ctx, req.Msg.GetName())
 	if err != nil {
@@ -408,8 +426,8 @@ func (s *AgentChannelService) UnlinkQualityAgentIdentity(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.store.UnlinkQualityAgentIdentity(ctx, channel.ID, int32(currentUserID(ctx))); err != nil {
-		return nil, err
+	if _, err := s.store.UnlinkImAccountForChannel(ctx, channel.ID, int32(currentUserID(ctx))); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to unlink the IM account"))
 	}
 	return connect.NewResponse(&emptypb.Empty{}), nil
 }
@@ -857,7 +875,7 @@ func qualityAgentGroupBindingStoragePolicyFromV1(value v1pb.QualityAgentConversa
 	}
 }
 
-func (*AgentChannelService) channelToV1(workspaceID string, channel *store.QualityAgentChannelMessage, identity *store.QualityAgentExternalIdentityMessage) *v1pb.QualityAgentChannel {
+func (*AgentChannelService) channelToV1(workspaceID string, channel *store.QualityAgentChannelMessage, link *store.ImChannelLink) *v1pb.QualityAgentChannel {
 	if channel == nil {
 		return nil
 	}
@@ -887,9 +905,9 @@ func (*AgentChannelService) channelToV1(workspaceID string, channel *store.Quali
 	if channel.LastEventAt != nil {
 		view.LastEventAt = timestamppb.New(*channel.LastEventAt)
 	}
-	if identity != nil {
+	if link != nil {
 		view.CallerLinked = true
-		view.CallerDisplayName = identity.DisplayName
+		view.CallerDisplayName = link.DisplayName
 	}
 	return view
 }

@@ -320,6 +320,25 @@ func newImLinkCode() (string, error) {
 	return string(raw), nil
 }
 
+// DeleteExpiredImLinkCodes prunes link codes past their retention window. A
+// live, unexpired code is never deleted. Used and superseded codes are ordinary
+// one-time credentials with no ongoing authority, so keeping them forever only
+// leaves plaintext secrets in the database.
+func (s *Store) DeleteExpiredImLinkCodes(ctx context.Context, before time.Time) (int64, error) {
+	result, err := s.GetDB().ExecContext(ctx, `
+		DELETE FROM im_link_code
+		WHERE created_at < $1
+		  AND (used_at IS NOT NULL OR superseded_at IS NOT NULL OR expires_at < NOW())`, before)
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to prune expired IM link codes")
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return 0, errors.Wrap(err, "failed to count pruned IM link codes")
+	}
+	return deleted, nil
+}
+
 // ListImAccountsByPrincipal returns a user's active IM accounts and the agent
 // channels that recognize them.
 func (s *Store) ListImAccountsByPrincipal(ctx context.Context, principalID int32) ([]*ImAccountMessage, error) {
@@ -360,11 +379,23 @@ func (s *Store) listImAccountChannels(ctx context.Context, accountID int64) ([]I
 	rows, err := s.GetDB().QueryContext(ctx, `
 		SELECT DISTINCT c.id, c.resource_id, c.display_name, c.bot_name,
 		       COALESCE(a.id, 0), COALESCE(a.resource_id, ''), COALESCE(a.display_name, '')
-		FROM im_account_alias al
-		JOIN quality_agent_channel c ON c.id = al.channel_id
+		FROM quality_agent_channel c
 		LEFT JOIN quality_agent_channel_binding b ON b.channel_id = c.id AND b.status = 1
 		LEFT JOIN quality_agent a ON a.id = b.agent_id
-		WHERE al.account_id = $1 AND al.status = 1
+		WHERE EXISTS (
+			SELECT 1 FROM im_account_alias al
+			WHERE al.channel_id = c.id AND al.account_id = $1 AND al.status = 1
+		)
+		OR EXISTS (
+			-- D1: a STABLE account is recognized on every channel of its issuer
+			-- even before the first event lazily creates an alias there.
+			SELECT 1 FROM im_account ia
+			WHERE ia.id = $1 AND ia.status = 1
+			  AND ia.subject_kind = 1
+			  AND c.tenant_key <> ''
+			  AND ia.provider = c.provider
+			  AND ia.issuer = c.tenant_key
+		)
 		ORDER BY c.id`, accountID)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to list the recognized channels")
@@ -473,6 +504,38 @@ func (s *Store) ListImChannelLinksByPrincipal(ctx context.Context, principalID i
 	}
 	if err := rows.Err(); err != nil {
 		return nil, errors.Wrap(err, "failed to iterate the channel links")
+	}
+	if err := rows.Close(); err != nil {
+		return nil, errors.Wrap(err, "failed to close the channel links cursor")
+	}
+	stableRows, err := s.GetDB().QueryContext(ctx, `
+		SELECT DISTINCT c.id, ac.principal_id,
+		       COALESCE(NULLIF(p.name, ''), ac.display_name)
+		FROM im_account ac
+		JOIN principal p ON p.id = ac.principal_id
+		JOIN quality_agent_channel c
+		  ON c.provider = ac.provider AND c.tenant_key = ac.issuer AND c.tenant_key <> ''
+		WHERE ac.principal_id = $1 AND ac.status = 1 AND ac.subject_kind = 1
+		  AND p.deleted = FALSE AND p.type = 'END_USER'`, principalID)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list the caller's stable channel links")
+	}
+	defer stableRows.Close()
+	for stableRows.Next() {
+		var (
+			channelID   int64
+			principal   int32
+			displayName string
+		)
+		if err := stableRows.Scan(&channelID, &principal, &displayName); err != nil {
+			return nil, errors.Wrap(err, "failed to scan a stable channel link")
+		}
+		if _, exists := result[channelID]; !exists {
+			result[channelID] = &ImChannelLink{PrincipalID: principal, DisplayName: displayName}
+		}
+	}
+	if err := stableRows.Err(); err != nil {
+		return nil, errors.Wrap(err, "failed to iterate the stable channel links")
 	}
 	return result, nil
 }
@@ -656,6 +719,38 @@ func (s *Store) UnlinkImAccount(ctx context.Context, input *UnlinkImAccountInput
 		return nil, errors.Wrap(err, "failed to commit the IM account unlink")
 	}
 	return s.GetImAccountByResourceID(ctx, resourceID)
+}
+
+// UnlinkImAccountForChannel unlinks the account that recognizes a principal on
+// one channel. It is the deprecated per-channel RPC's compatibility bridge: the
+// revoke itself is account-level, so every channel alias of that account is
+// removed. false means the principal had no active alias on the channel.
+func (s *Store) UnlinkImAccountForChannel(ctx context.Context, channelID int64, principalID int32) (bool, error) {
+	if channelID <= 0 || principalID <= 0 {
+		return false, common.Errorf(common.Invalid, "a channel and a principal are required")
+	}
+	var resourceID string
+	err := s.GetDB().QueryRowContext(ctx, `
+		SELECT a.resource_id
+		FROM im_account_alias al
+		JOIN im_account a ON a.id = al.account_id
+		WHERE al.channel_id = $1 AND al.status = 1
+		  AND a.status = 1 AND a.principal_id = $2
+		ORDER BY al.id DESC LIMIT 1`, channelID, principalID).Scan(&resourceID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, errors.Wrap(err, "failed to read the channel IM account")
+	}
+	account, err := s.UnlinkImAccount(ctx, &UnlinkImAccountInput{
+		PrincipalID:       principalID,
+		AccountResourceID: resourceID,
+	})
+	if err != nil {
+		return false, err
+	}
+	return account != nil, nil
 }
 
 // RevokeImAccountsForPrincipalTx revokes every active account, alias and unused

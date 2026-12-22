@@ -4258,14 +4258,18 @@ returned by any RPC. </p></td>
                   <td>caller_linked</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether the calling user has linked a Feishu identity to this channel. </p></td>
+                  <td><p>Deprecated compatibility field: whether the calling user has an active
+alias on this channel. New clients read ImAccountService.ListImAccounts;
+a user linked on another agent&#39;s channel is still recognized there under
+D1 even when this per-channel field is false. </p></td>
                 </tr>
               
                 <tr>
                   <td>caller_display_name</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The linked Feishu display name of the calling user, when known. </p></td>
+                  <td><p>Deprecated compatibility field: the calling user&#39;s current display name
+when caller_linked is true. </p></td>
                 </tr>
               
             </tbody>
@@ -4967,18 +4971,18 @@ administrator may unbind.</p></td>
                 <td>CreateQualityAgentLinkCode</td>
                 <td><a href="#metaxisdata.v1.CreateQualityAgentLinkCodeRequest">CreateQualityAgentLinkCodeRequest</a></td>
                 <td><a href="#metaxisdata.v1.QualityAgentLinkCode">QualityAgentLinkCode</a></td>
-                <td><p>Create a one-time link code for the caller. The caller sends
-&#34;link &lt;code&gt;&#34; to the channel bot in a Feishu direct message; the adapter
-then binds that Feishu identity to the caller. Offline OAuth is out of
-scope for V1.</p></td>
+                <td><p>Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+wrapper creates a provider-level code narrowed to this channel and issuer.
+The caller sends &#34;link &lt;code&gt;&#34; to the channel bot in a direct message.</p></td>
               </tr>
             
               <tr>
                 <td>UnlinkQualityAgentIdentity</td>
                 <td><a href="#metaxisdata.v1.UnlinkQualityAgentIdentityRequest">UnlinkQualityAgentIdentityRequest</a></td>
                 <td><a href="#google.protobuf.Empty">.google.protobuf.Empty</a></td>
-                <td><p>Unlink the caller&#39;s own Feishu identity from a channel. If the caller is the
-agent owner, the direct-message binding is revoked too.</p></td>
+                <td><p>Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+account-level: it removes every channel alias of the caller&#39;s account
+recognized on this channel, so other channels lose recognition too.</p></td>
               </tr>
             
               <tr>
@@ -5033,6 +5037,32 @@ bot again. The owner or an administrator may revoke.</p></td>
           </tbody>
         </table>
 
+        
+          
+          
+          <h4>Methods with deprecated option</h4>
+          <table>
+            <thead>
+              <tr>
+                <td>Method Name</td>
+                <td>Option</td>
+              </tr>
+            </thead>
+            <tbody>
+            
+              <tr>
+                <td>CreateQualityAgentLinkCode</td>
+                <td><p>true</p></td>
+              </tr>
+            
+              <tr>
+                <td>UnlinkQualityAgentIdentity</td>
+                <td><p>true</p></td>
+              </tr>
+            
+            </tbody>
+          </table>
+          
         
           
           
@@ -40817,7 +40847,7 @@ create it automatically.</p></td>
 
       
         <h3 id="metaxisdata.v1.ImAccountService">ImAccountService</h3>
-        <p>ImAccountService manages the IM accounts a product user has linked to their</p><p>account. Linking is optional: it never grants product permissions, owner</p><p>authority or a login, and product features keep working without any link.</p><p>One linked account is an IM platform account within an issuer (for Feishu, a</p><p>tenant/developer scope); channel-local identifiers are aliases. A user may</p><p>link several accounts and unlink one without touching the others.</p><p>No method carries a (metaxisdata.v1.permission) annotation except the admin</p><p>conflict read: the same call serves a user managing their own account and an</p><p>administrator acting for another user, so each handler scopes its query and</p><p>authorizes the widen itself. The widen checks use metaxisdata.users.get for</p><p>reading another user's accounts and metaxisdata.users.update for unlinking</p><p>them.</p>
+        <p>ImAccountService manages the IM accounts a product user has linked to their</p><p>account. Linking is optional: it never grants product permissions, owner</p><p>authority or a login, and product features keep working without any link.</p><p>One linked account is an IM platform account within an issuer (for Feishu, a</p><p>tenant/developer scope); channel-local identifiers are aliases. A user may</p><p>link several accounts and unlink one without touching the others.</p><p>No method carries a (metaxisdata.v1.permission) annotation except the admin</p><p>conflict read: the same call serves a user managing their own account and an</p><p>administrator acting for another user, so each handler scopes its query and</p><p>authorizes the widen itself. The widen checks use metaxisdata.users.get or</p><p>metaxisdata.users.update for reading another user's accounts and</p><p>metaxisdata.users.update for unlinking them.</p>
         <table class="enum-table">
           <thead>
             <tr><td>Method Name</td><td>Request Type</td><td>Response Type</td><td>Description</td></tr>
@@ -40829,7 +40859,8 @@ create it automatically.</p></td>
                 <td><a href="#metaxisdata.v1.ListImAccountsRequest">ListImAccountsRequest</a></td>
                 <td><a href="#metaxisdata.v1.ListImAccountsResponse">ListImAccountsResponse</a></td>
                 <td><p>List a user&#39;s active linked IM accounts. The caller may read their own
-accounts; reading another user&#39;s accounts requires metaxisdata.users.get.
+accounts; reading another user&#39;s accounts requires metaxisdata.users.get or
+metaxisdata.users.update.
 The response also names the providers the workspace can currently redeem,
 i.e. providers with an enabled channel bound to an agent.</p></td>
               </tr>

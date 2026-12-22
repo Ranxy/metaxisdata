@@ -70,7 +70,7 @@ func TestQualityAgentChannelViewIsWriteOnlyAndCarriesBinding(t *testing.T) {
 		BoundAt:         &now,
 		CreatedAt:       now,
 		UpdatedAt:       now,
-	}, &store.QualityAgentExternalIdentityMessage{
+	}, &store.ImChannelLink{
 		PrincipalID: owner,
 		DisplayName: "Owner",
 	})

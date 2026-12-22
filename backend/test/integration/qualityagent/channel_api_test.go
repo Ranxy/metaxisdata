@@ -127,7 +127,12 @@ func TestQualityAgentChannelAndOwnershipAPI(t *testing.T) {
 	}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	channelID := channelResourceID(t, testEnv.Store, channel.GetName())
-	require.NoError(t, testEnv.Store.SetQualityAgentChannelBotIdentity(ctx, channelPathID(channel.GetName()), "ou_it_api_bot", "IT API Bot", "tenant_it"))
+	require.NoError(t, testEnv.Store.SetQualityAgentChannelBotIdentity(ctx, channelPathID(channel.GetName()), "ou_it_api_bot", "IT API Bot"))
+	_, err = testEnv.Store.EnsureQualityAgentChannelIssuer(ctx, channelID, "tenant_it")
+	require.NoError(t, err)
+	channelRow, err := testEnv.Store.GetQualityAgentChannelByID(ctx, channelID)
+	require.NoError(t, err)
+	require.NotNil(t, channelRow)
 	enabled, err := channels.UpdateQualityAgentChannel(ctx, withToken(testEnv.AdminToken(), &v1pb.UpdateQualityAgentChannelRequest{
 		Channel:    &v1pb.QualityAgentChannel{Name: channel.GetName(), Status: v1pb.QualityAgentChannelStatus_QUALITY_AGENT_CHANNEL_STATUS_ENABLED},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"status"}},
@@ -173,13 +178,18 @@ func TestQualityAgentChannelAndOwnershipAPI(t *testing.T) {
 
 	// Link a Feishu identity through a one-time code; the list reflects it and the
 	// unlink removes it.
-	linkCode, err := channels.CreateQualityAgentLinkCode(ctx, withToken(oldOwnerToken,
+	linkCode, err := channels.CreateQualityAgentLinkCode(ctx, withToken(oldOwnerToken, //nolint:staticcheck // compatibility wrapper coverage
 		&v1pb.CreateQualityAgentLinkCodeRequest{Name: channel.GetName()}))
 	require.NoError(t, err)
 	require.Contains(t, linkCode.Msg.GetLinkCommand(), "link ")
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channelID,
-		linkCode.Msg.GetCode(), "ou_it_api_owner", "on_it_api_owner", "tenant_it", "")
+	linked, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+		Channel: channelRow,
+		Sender:  channelImSender("ou_it_api_owner", "on_it_api_owner"),
+		Code:    linkCode.Msg.GetCode(),
+	})
 	require.NoError(t, err)
+	require.True(t, linked.LinkedNow)
+	require.Equal(t, oldOwnerID, linked.PrincipalID)
 	linkedList, err := channels.ListQualityAgentChannels(ctx, withToken(oldOwnerToken,
 		&v1pb.ListQualityAgentChannelsRequest{Parent: common.FormatWorkspace(agent.env.workspaceID)}))
 	require.NoError(t, err)
@@ -190,7 +200,7 @@ func TestQualityAgentChannelAndOwnershipAPI(t *testing.T) {
 		}
 	}
 	require.True(t, foundLinked)
-	_, err = channels.UnlinkQualityAgentIdentity(ctx, withToken(oldOwnerToken,
+	_, err = channels.UnlinkQualityAgentIdentity(ctx, withToken(oldOwnerToken, //nolint:staticcheck // compatibility wrapper coverage
 		&v1pb.UnlinkQualityAgentIdentityRequest{Name: channel.GetName()}))
 	require.NoError(t, err)
 	unlinkedList, err := channels.ListQualityAgentChannels(ctx, withToken(oldOwnerToken,

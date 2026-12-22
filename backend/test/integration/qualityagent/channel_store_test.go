@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -60,30 +61,86 @@ func TestQualityAgentChannelStoreOwnsCredentialsLinksAndUnbind(t *testing.T) {
 	// Binding the same pair twice is idempotent.
 	require.NoError(t, testEnv.Store.BindQualityAgentChannel(ctx, channel.ID, fixture.agent.agent.ID, nil))
 
-	// A link code is single-use, single-use means a second send fails, and an
-	// expired code reports expiry instead of a generic failure.
-	code, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, fixture.agent.env.workspaceID, channel.ID, ownerID)
+	// A channel-scoped code links a fresh member once. The same sender sending a
+	// fresh code confirms without consuming it, a different sender cannot redeem
+	// a used code, and an expired code reports expiry.
+	linkedMember := newIntegrationMember(t, "channel-link", "Channel Link")
+	channelTarget := func(principalID int32) *store.CreateImLinkCodeInput {
+		return &store.CreateImLinkCodeInput{
+			WorkspaceID:     fixture.agent.env.workspaceID,
+			PrincipalID:     principalID,
+			Provider:        storepb.ImProvider_IM_PROVIDER_FEISHU,
+			TargetChannelID: &channel.ID,
+			TargetIssuer:    "tenant_it",
+		}
+	}
+	linkedCode, err := testEnv.Store.CreateImLinkCode(ctx, channelTarget(int32(linkedMember.ID)))
 	require.NoError(t, err)
-	require.Len(t, code.Code, store.QualityAgentLinkCodeLength)
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, code.Code, fixture.openID, "on_it_owner", "tenant_it", "")
+	require.Len(t, linkedCode.Code, store.ImLinkCodeLength)
+	linkedOpenID := fmt.Sprintf("ou_it_link_%d", fixtureSequence.Add(1))
+	linkedUnionID := fmt.Sprintf("on_it_link_%d", fixtureSequence.Add(1))
+	linked, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+		Channel: channel,
+		Sender:  channelImSender(linkedOpenID, linkedUnionID),
+		Code:    linkedCode.Code,
+	})
 	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, code.Code, fixture.openID, "on_it_owner", "tenant_it", "")
-	require.ErrorIs(t, err, store.ErrQualityAgentLinkCodeInvalid)
-	expired, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, fixture.agent.env.workspaceID, channel.ID, ownerID)
+	require.Equal(t, store.ImLinkConsumeLinked, linked.Outcome)
+	require.True(t, linked.LinkedNow)
+	require.Equal(t, int32(linkedMember.ID), linked.PrincipalID)
+	require.Equal(t, "tenant_it", linked.Issuer)
+	var used bool
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx,
+		`SELECT used_at IS NOT NULL FROM im_link_code WHERE code = $1`, linkedCode.Code).Scan(&used))
+	require.True(t, used)
+
+	_, err = testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+		Channel: channel,
+		Sender:  channelImSender(fmt.Sprintf("ou_it_used_%d", fixtureSequence.Add(1)), fmt.Sprintf("on_it_used_%d", fixtureSequence.Add(1))),
+		Code:    linkedCode.Code,
+	})
+	require.ErrorIs(t, err, store.ErrImLinkCodeInvalid)
+
+	again, err := testEnv.Store.CreateImLinkCode(ctx, channelTarget(int32(linkedMember.ID)))
+	require.NoError(t, err)
+	already, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+		Channel: channel,
+		Sender:  channelImSender(linkedOpenID, linkedUnionID),
+		Code:    again.Code,
+	})
+	require.NoError(t, err)
+	require.Equal(t, store.ImLinkConsumeAlreadyLinked, already.Outcome)
+	require.False(t, already.LinkedNow)
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx,
+		`SELECT used_at IS NOT NULL FROM im_link_code WHERE code = $1`, again.Code).Scan(&used))
+	require.False(t, used, "an already-linked sender must not burn the new code")
+
+	expired, err := testEnv.Store.CreateImLinkCode(ctx, channelTarget(int32(linkedMember.ID)))
 	require.NoError(t, err)
 	_, err = testEnv.Store.GetDB().ExecContext(ctx,
-		`UPDATE quality_agent_link_code SET expires_at = $2 WHERE resource_id = $1`,
-		expired.ResourceID, time.Now().UTC().Add(-time.Minute))
+		`UPDATE im_link_code SET expires_at = NOW() - interval '1 minute' WHERE code = $1`, expired.Code)
 	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, expired.Code, "ou_other", "on_other", "tenant_it", "")
-	require.ErrorIs(t, err, store.ErrQualityAgentLinkCodeExpired)
+	_, err = testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+		Channel: channel,
+		Sender:  channelImSender(fmt.Sprintf("ou_it_expired_%d", fixtureSequence.Add(1)), fmt.Sprintf("on_it_expired_%d", fixtureSequence.Add(1))),
+		Code:    expired.Code,
+	})
+	require.ErrorIs(t, err, store.ErrImLinkCodeExpired)
 
-	// An identity that belongs to another member cannot be stolen by a new code.
+	// An identity that belongs to another member cannot be stolen by a new code;
+	// the conflicting code is not consumed.
 	otherMember := newIntegrationMember(t, "channel-other", "Other Member")
-	steal, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, fixture.agent.env.workspaceID, channel.ID, int32(otherMember.ID))
+	steal, err := testEnv.Store.CreateImLinkCode(ctx, channelTarget(int32(otherMember.ID)))
 	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, steal.Code, fixture.openID, "on_it_owner", "tenant_it", "")
-	require.ErrorIs(t, err, store.ErrQualityAgentIdentityConflict)
+	_, err = testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+		Channel: channel,
+		Sender:  channelImSender(fixture.openID, fixture.ownerUnionID),
+		Code:    steal.Code,
+	})
+	require.ErrorIs(t, err, store.ErrImIdentityConflict)
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx,
+		`SELECT used_at IS NOT NULL FROM im_link_code WHERE code = $1`, steal.Code).Scan(&used))
+	require.False(t, used, "a conflicting link must not burn the code")
 
 	// An owner message queues an outbound row; unlinking the owner revokes the p2p
 	// binding and cancels that pending row.
@@ -102,12 +159,21 @@ func TestQualityAgentChannelStoreOwnsCredentialsLinksAndUnbind(t *testing.T) {
 		IdempotencyKey:        unlinkKey,
 	})
 	require.NoError(t, err)
-	unlinked, err := testEnv.Store.UnlinkQualityAgentIdentity(ctx, channel.ID, ownerID)
+	unlinked, err := testEnv.Store.UnlinkImAccountForChannel(ctx, channel.ID, ownerID)
 	require.NoError(t, err)
 	require.True(t, unlinked)
-	identity, err := testEnv.Store.GetQualityAgentExternalIdentity(ctx, channel.ID, fixture.openID)
+	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, ownerID)
 	require.NoError(t, err)
-	require.Nil(t, identity)
+	require.NotContains(t, links, channel.ID)
+	resolved, err := testEnv.Store.ResolveImIdentity(ctx, &store.ImResolveInput{
+		Channel: channel,
+		Sender:  channelImSender(fixture.openID, fixture.ownerUnionID),
+	})
+	require.NoError(t, err)
+	require.Equal(t, imidentity.StatusUnlinked, resolved.Status)
+	memberLinks, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, int32(linkedMember.ID))
+	require.NoError(t, err)
+	require.Contains(t, memberLinks, channel.ID, "unlinking the owner must not affect another user's account")
 	active, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
 	require.NoError(t, err)
 	require.Nil(t, active)

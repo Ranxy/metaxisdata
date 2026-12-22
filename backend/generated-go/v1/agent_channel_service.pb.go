@@ -414,9 +414,13 @@ type QualityAgentChannel struct {
 	UpdateTime  *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// The last credential or connection failure recorded for this channel.
 	LastError string `protobuf:"bytes,16,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
-	// Whether the calling user has linked a Feishu identity to this channel.
+	// Deprecated compatibility field: whether the calling user has an active
+	// alias on this channel. New clients read ImAccountService.ListImAccounts;
+	// a user linked on another agent's channel is still recognized there under
+	// D1 even when this per-channel field is false.
 	CallerLinked bool `protobuf:"varint,17,opt,name=caller_linked,json=callerLinked,proto3" json:"caller_linked,omitempty"`
-	// The linked Feishu display name of the calling user, when known.
+	// Deprecated compatibility field: the calling user's current display name
+	// when caller_linked is true.
 	CallerDisplayName string `protobuf:"bytes,18,opt,name=caller_display_name,json=callerDisplayName,proto3" json:"caller_display_name,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
@@ -1894,7 +1898,7 @@ const file_v1_agent_channel_service_proto_rawDesc = "" +
 	"'QualityAgentConversationBindingChatType\x12<\n" +
 	"8QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_UNSPECIFIED\x10\x00\x124\n" +
 	"0QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_P2P\x10\x01\x126\n" +
-	"2QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP\x10\x022\xff\x1c\n" +
+	"2QUALITY_AGENT_CONVERSATION_BINDING_CHAT_TYPE_GROUP\x10\x022\x85\x1d\n" +
 	"\x13AgentChannelService\x12\xda\x01\n" +
 	"\x19CreateQualityAgentChannel\x120.metaxisdata.v1.CreateQualityAgentChannelRequest\x1a#.metaxisdata.v1.QualityAgentChannel\"f\x8a\xea0%metaxisdata.dataQuality.agents.manage\x98\xea0\x01\x82\xd3\xe4\x93\x023:\x01*\"./v1/{parent=workspaces/*}/qualityAgentChannels\x12\xdb\x01\n" +
 	"\x18ListQualityAgentChannels\x12/.metaxisdata.v1.ListQualityAgentChannelsRequest\x1a0.metaxisdata.v1.ListQualityAgentChannelsResponse\"\\\x8a\xea0\"metaxisdata.dataQuality.agents.get\x82\xd3\xe4\x93\x020\x12./v1/{parent=workspaces/*}/qualityAgentChannels\x12\xca\x01\n" +
@@ -1903,9 +1907,9 @@ const file_v1_agent_channel_service_proto_rawDesc = "" +
 	"\x19DeleteQualityAgentChannel\x120.metaxisdata.v1.DeleteQualityAgentChannelRequest\x1a\x16.google.protobuf.Empty\"c\x8a\xea0%metaxisdata.dataQuality.agents.manage\x98\xea0\x01\x82\xd3\xe4\x93\x020*./v1/{name=workspaces/*/qualityAgentChannels/*}\x12\xdb\x01\n" +
 	"\x17TestQualityAgentChannel\x12..metaxisdata.v1.TestQualityAgentChannelRequest\x1a#.metaxisdata.v1.QualityAgentChannel\"k\x8a\xea0%metaxisdata.dataQuality.agents.manage\x98\xea0\x01\x82\xd3\xe4\x93\x028:\x01*\"3/v1/{name=workspaces/*/qualityAgentChannels/*}:test\x12\xd8\x01\n" +
 	"\x17BindQualityAgentChannel\x12..metaxisdata.v1.BindQualityAgentChannelRequest\x1a#.metaxisdata.v1.QualityAgentChannel\"h\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x028:\x01*\"3/v1/{name=workspaces/*/qualityAgentChannels/*}:bind\x12\xde\x01\n" +
-	"\x19UnbindQualityAgentChannel\x120.metaxisdata.v1.UnbindQualityAgentChannelRequest\x1a#.metaxisdata.v1.QualityAgentChannel\"j\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02::\x01*\"5/v1/{name=workspaces/*/qualityAgentChannels/*}:unbind\x12\xe9\x01\n" +
-	"\x1aCreateQualityAgentLinkCode\x121.metaxisdata.v1.CreateQualityAgentLinkCodeRequest\x1a$.metaxisdata.v1.QualityAgentLinkCode\"r\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02B:\x01*\"=/v1/{name=workspaces/*/qualityAgentChannels/*}:createLinkCode\x12\xdb\x01\n" +
-	"\x1aUnlinkQualityAgentIdentity\x121.metaxisdata.v1.UnlinkQualityAgentIdentityRequest\x1a\x16.google.protobuf.Empty\"r\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02B:\x01*\"=/v1/{name=workspaces/*/qualityAgentChannels/*}:unlinkIdentity\x12\xf3\x01\n" +
+	"\x19UnbindQualityAgentChannel\x120.metaxisdata.v1.UnbindQualityAgentChannelRequest\x1a#.metaxisdata.v1.QualityAgentChannel\"j\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02::\x01*\"5/v1/{name=workspaces/*/qualityAgentChannels/*}:unbind\x12\xec\x01\n" +
+	"\x1aCreateQualityAgentLinkCode\x121.metaxisdata.v1.CreateQualityAgentLinkCodeRequest\x1a$.metaxisdata.v1.QualityAgentLinkCode\"u\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02B:\x01*\"=/v1/{name=workspaces/*/qualityAgentChannels/*}:createLinkCode\x88\x02\x01\x12\xde\x01\n" +
+	"\x1aUnlinkQualityAgentIdentity\x121.metaxisdata.v1.UnlinkQualityAgentIdentityRequest\x1a\x16.google.protobuf.Empty\"u\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02B:\x01*\"=/v1/{name=workspaces/*/qualityAgentChannels/*}:unlinkIdentity\x88\x02\x01\x12\xf3\x01\n" +
 	"\x1dListQualityAgentGroupBindings\x124.metaxisdata.v1.ListQualityAgentGroupBindingsRequest\x1a5.metaxisdata.v1.ListQualityAgentGroupBindingsResponse\"e\x8a\xea0\"metaxisdata.dataQuality.agents.get\x82\xd3\xe4\x93\x029\x127/v1/{parent=workspaces/*/qualityAgents/*}/groupBindings\x12\xe2\x01\n" +
 	"\x1bGetQualityAgentGroupBinding\x122.metaxisdata.v1.GetQualityAgentGroupBindingRequest\x1a(.metaxisdata.v1.QualityAgentGroupBinding\"e\x8a\xea0\"metaxisdata.dataQuality.agents.get\x82\xd3\xe4\x93\x029\x127/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}\x12\xf9\x01\n" +
 	"\x1fApproveQualityAgentGroupBinding\x126.metaxisdata.v1.ApproveQualityAgentGroupBindingRequest\x1a(.metaxisdata.v1.QualityAgentGroupBinding\"t\x8a\xea0\"metaxisdata.dataQuality.agents.get\x98\xea0\x01\x82\xd3\xe4\x93\x02D:\x01*\"?/v1/{name=workspaces/*/qualityAgents/*/groupBindings/*}:approve\x12\xfd\x01\n" +

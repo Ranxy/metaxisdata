@@ -1157,8 +1157,8 @@ QualityAgentChannel is one external application configured for the workspace.
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | last_error | [string](#string) |  | The last credential or connection failure recorded for this channel. |
-| caller_linked | [bool](#bool) |  | Whether the calling user has linked a Feishu identity to this channel. |
-| caller_display_name | [string](#string) |  | The linked Feishu display name of the calling user, when known. |
+| caller_linked | [bool](#bool) |  | Deprecated compatibility field: whether the calling user has an active alias on this channel. New clients read ImAccountService.ListImAccounts; a user linked on another agent&#39;s channel is still recognized there under D1 even when this per-channel field is false. |
+| caller_display_name | [string](#string) |  | Deprecated compatibility field: the calling user&#39;s current display name when caller_linked is true. |
 
 
 
@@ -1457,8 +1457,8 @@ owner can then use the bot&#39;s direct-message conversation.
 | TestQualityAgentChannel | [TestQualityAgentChannelRequest](#metaxisdata-v1-TestQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Test the channel&#39;s credentials by reading the bot identity from Feishu and recording it on the channel. A failed test is recorded in last_error and returned as an error. Administrator only. |
 | BindQualityAgentChannel | [BindQualityAgentChannelRequest](#metaxisdata-v1-BindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Bind a channel to an agent. The agent&#39;s owner or an administrator may bind; V1 allows one active channel per agent and one agent per channel. |
 | UnbindQualityAgentChannel | [UnbindQualityAgentChannelRequest](#metaxisdata-v1-UnbindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Unbind the channel from its agent. Revokes the channel&#39;s conversation bindings and cancels pending outbound messages. The agent&#39;s owner or an administrator may unbind. |
-| CreateQualityAgentLinkCode | [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest) | [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode) | Create a one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to the channel bot in a Feishu direct message; the adapter then binds that Feishu identity to the caller. Offline OAuth is out of scope for V1. |
-| UnlinkQualityAgentIdentity | [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Unlink the caller&#39;s own Feishu identity from a channel. If the caller is the agent owner, the direct-message binding is revoked too. |
+| CreateQualityAgentLinkCode | [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest) | [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode) | Deprecated: use ImAccountService.CreateImLinkCode. This compatibility wrapper creates a provider-level code narrowed to this channel and issuer. The caller sends &#34;link &lt;code&gt;&#34; to the channel bot in a direct message. |
+| UnlinkQualityAgentIdentity | [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Deprecated: use ImAccountService.UnlinkImAccount. The revoke is account-level: it removes every channel alias of the caller&#39;s account recognized on this channel, so other channels lose recognition too. |
 | ListQualityAgentGroupBindings | [ListQualityAgentGroupBindingsRequest](#metaxisdata-v1-ListQualityAgentGroupBindingsRequest) | [ListQualityAgentGroupBindingsResponse](#metaxisdata-v1-ListQualityAgentGroupBindingsResponse) | List the group chats bound to one agent. The owner or an administrator may list; pending bindings never process messages. |
 | GetQualityAgentGroupBinding | [GetQualityAgentGroupBindingRequest](#metaxisdata-v1-GetQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Read one group chat binding. The owner or an administrator may read. |
 | ApproveQualityAgentGroupBinding | [ApproveQualityAgentGroupBindingRequest](#metaxisdata-v1-ApproveQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Approve a pending group binding, or resume a suspended one. The owner, or an administrator when the agent has no active owner, may approve. |
@@ -13854,13 +13854,13 @@ link several accounts and unlink one without touching the others.
 No method carries a (metaxisdata.v1.permission) annotation except the admin
 conflict read: the same call serves a user managing their own account and an
 administrator acting for another user, so each handler scopes its query and
-authorizes the widen itself. The widen checks use metaxisdata.users.get for
-reading another user&#39;s accounts and metaxisdata.users.update for unlinking
-them.
+authorizes the widen itself. The widen checks use metaxisdata.users.get or
+metaxisdata.users.update for reading another user&#39;s accounts and
+metaxisdata.users.update for unlinking them.
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
-| ListImAccounts | [ListImAccountsRequest](#metaxisdata-v1-ListImAccountsRequest) | [ListImAccountsResponse](#metaxisdata-v1-ListImAccountsResponse) | List a user&#39;s active linked IM accounts. The caller may read their own accounts; reading another user&#39;s accounts requires metaxisdata.users.get. The response also names the providers the workspace can currently redeem, i.e. providers with an enabled channel bound to an agent. |
+| ListImAccounts | [ListImAccountsRequest](#metaxisdata-v1-ListImAccountsRequest) | [ListImAccountsResponse](#metaxisdata-v1-ListImAccountsResponse) | List a user&#39;s active linked IM accounts. The caller may read their own accounts; reading another user&#39;s accounts requires metaxisdata.users.get or metaxisdata.users.update. The response also names the providers the workspace can currently redeem, i.e. providers with an enabled channel bound to an agent. |
 | CreateImLinkCode | [CreateImLinkCodeRequest](#metaxisdata-v1-CreateImLinkCodeRequest) | [ImLinkCode](#metaxisdata-v1-ImLinkCode) | Create a provider-level one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to any agent bot of that provider in a direct message. Only the user may create a code for their own account; an administrator cannot bind an account on someone else&#39;s behalf. |
 | UnlinkImAccount | [UnlinkImAccountRequest](#metaxisdata-v1-UnlinkImAccountRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Unlink one of a user&#39;s IM accounts, revoking every channel alias it owns. The caller may unlink their own account; unlinking another user&#39;s account requires metaxisdata.users.update and a reason. The account&#39;s owner DM bindings are revoked; group rooms and history stay. |
 | ListImIdentityConflicts | [ListImIdentityConflictsRequest](#metaxisdata-v1-ListImIdentityConflictsRequest) | [ListImIdentityConflictsResponse](#metaxisdata-v1-ListImIdentityConflictsResponse) | List the identity conflicts found while migrating legacy per-channel links and while resolving messages. Administrator only. A migration conflict is one legacy link for an IM account that was linked to more than one product user; the resolver keeps each row on its original channel as a fallback account and records the conflict for manual correction. |

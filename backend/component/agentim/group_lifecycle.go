@@ -6,23 +6,30 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
-// qualityAgentLinkIsOwner reports whether openID is linked on the channel to
-// the agent's current owner. An unlinked or revoked identity never matches.
-func qualityAgentLinkIsOwner(ctx context.Context, stores *store.Store, channelID int64, openID string, agent *store.QualityAgentMessage) (bool, error) {
-	if stores == nil || agent == nil || agent.OwnerPrincipalID == nil || strings.TrimSpace(openID) == "" {
+// qualityAgentLinkIsOwner reports whether the verified sender is the agent's
+// current active owner. It resolves through the shared account/alias layer, so
+// a deleted owner or an inactive binding never matches, and a cross-agent
+// account is recognized when the event carries its stable key. Alias-only chat
+// metadata (unionID empty) requires an existing channel alias.
+func qualityAgentLinkIsOwner(ctx context.Context, stores *store.Store, channel *store.QualityAgentChannelMessage, openID, unionID, issuer string, agent *store.QualityAgentMessage) (bool, error) {
+	if stores == nil || channel == nil || agent == nil || agent.OwnerPrincipalID == nil || strings.TrimSpace(openID) == "" {
 		return false, nil
 	}
-	identity, err := stores.GetQualityAgentExternalIdentity(ctx, channelID, openID)
-	if err != nil || identity == nil {
+	resolution, err := stores.ResolveImIdentity(ctx, &store.ImResolveInput{
+		Channel: channel,
+		Sender:  imSenderForOpenID(channel, openID, unionID, firstNonEmptyString(issuer, channel.TenantKey)),
+	})
+	if err != nil || resolution == nil {
 		return false, err
 	}
-	return identity.PrincipalID == *agent.OwnerPrincipalID, nil
+	return resolution.Status == imidentity.StatusLinked && resolution.PrincipalID == *agent.OwnerPrincipalID, nil
 }
 
 // notifyBinding tells the agent's owner that a binding changed state. The
@@ -157,13 +164,14 @@ func (b *Bridge) processBotAdded(ctx context.Context, channel *store.QualityAgen
 	if reason := chatRejectReason(info, chat); reason != "" {
 		return b.rejectGroupChat(ctx, channel, chat.ChatID, reason)
 	}
-	operatorOwner, err := qualityAgentLinkIsOwner(ctx, b.store, channel.ID, chat.OperatorOpenID, agent)
+	issuer := firstNonEmptyString(event.TenantKey, channel.TenantKey)
+	operatorOwner, err := qualityAgentLinkIsOwner(ctx, b.store, channel, chat.OperatorOpenID, chat.OperatorUnionID, issuer, agent)
 	if err != nil {
 		return EventOutcome{}, err
 	}
 	chatOwnerOwner := false
 	if info != nil {
-		chatOwnerOwner, err = qualityAgentLinkIsOwner(ctx, b.store, channel.ID, info.OwnerID, agent)
+		chatOwnerOwner, err = qualityAgentLinkIsOwner(ctx, b.store, channel, info.OwnerID, "", issuer, agent)
 		if err != nil {
 			return EventOutcome{}, err
 		}

@@ -194,7 +194,14 @@ FROM (
     GROUP BY e.channel_id
     HAVING count(DISTINCT btrim(e.tenant_key)) = 1
 ) agg
-WHERE c.id = agg.channel_id AND btrim(c.tenant_key) = '';
+WHERE c.id = agg.channel_id
+  AND btrim(c.tenant_key) = ''
+  -- A channel that already has alias rows has been through the new flow (or had
+  -- its credentials rotated). Replaying the migration must not re-freeze an old
+  -- legacy tenant after a credential change cleared tenant_key.
+  AND NOT EXISTS (
+      SELECT 1 FROM im_account_alias al WHERE al.channel_id = c.id
+  );
 
 -- No ON COMMIT DROP: the file may be rerun manually (psql autocommit would drop
 -- an ON COMMIT DROP table between statements). The explicit DROP makes the
@@ -219,10 +226,11 @@ WITH base AS (
            p.name AS principal_name,
            (p.deleted = FALSE AND p.type = 'END_USER') AS principal_active,
            (btrim(e.tenant_key) <> '' AND btrim(e.union_id) <> '') AS has_stable_key,
-           -- Must equal imidentity.FallbackIssuer(tenant, app): empty app yields empty.
-           (CASE WHEN btrim(e.tenant_key) <> '' THEN btrim(e.tenant_key) || '/' ELSE '' END)
-               || (CASE WHEN btrim(c.app_id) = '' THEN ''
-                        ELSE 'app:' || btrim(c.app_id) END) AS fallback_issuer
+           -- Must equal imidentity.FallbackIssuer(tenant, app): empty app yields
+           -- empty even when the legacy row carried a tenant.
+           (CASE WHEN btrim(c.app_id) = '' THEN ''
+                 WHEN btrim(e.tenant_key) <> '' THEN btrim(e.tenant_key) || '/app:' || btrim(c.app_id)
+                 ELSE 'app:' || btrim(c.app_id) END) AS fallback_issuer
     FROM quality_agent_external_identity e
     JOIN principal p ON p.id = e.principal_id
     JOIN quality_agent_channel c ON c.id = e.channel_id

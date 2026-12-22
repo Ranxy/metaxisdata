@@ -51,7 +51,8 @@ const (
 // ImAccountServiceClient is a client for the metaxisdata.v1.ImAccountService service.
 type ImAccountServiceClient interface {
 	// List a user's active linked IM accounts. The caller may read their own
-	// accounts; reading another user's accounts requires metaxisdata.users.get.
+	// accounts; reading another user's accounts requires metaxisdata.users.get or
+	// metaxisdata.users.update.
 	// The response also names the providers the workspace can currently redeem,
 	// i.e. providers with an enabled channel bound to an agent.
 	ListImAccounts(context.Context, *connect.Request[v1.ListImAccountsRequest]) (*connect.Response[v1.ListImAccountsResponse], error)
@@ -142,7 +143,8 @@ func (c *imAccountServiceClient) ListImIdentityConflicts(ctx context.Context, re
 // ImAccountServiceHandler is an implementation of the metaxisdata.v1.ImAccountService service.
 type ImAccountServiceHandler interface {
 	// List a user's active linked IM accounts. The caller may read their own
-	// accounts; reading another user's accounts requires metaxisdata.users.get.
+	// accounts; reading another user's accounts requires metaxisdata.users.get or
+	// metaxisdata.users.update.
 	// The response also names the providers the workspace can currently redeem,
 	// i.e. providers with an enabled channel bound to an agent.
 	ListImAccounts(context.Context, *connect.Request[v1.ListImAccountsRequest]) (*connect.Response[v1.ListImAccountsResponse], error)

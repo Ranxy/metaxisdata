@@ -4233,7 +4233,8 @@ paths:
                 - ImAccountService
             description: |-
                 List a user's active linked IM accounts. The caller may read their own
-                 accounts; reading another user's accounts requires metaxisdata.users.get.
+                 accounts; reading another user's accounts requires metaxisdata.users.get or
+                 metaxisdata.users.update.
                  The response also names the providers the workspace can currently redeem,
                  i.e. providers with an enabled channel bound to an agent.
             operationId: ImAccountService_ListImAccounts
@@ -5596,10 +5597,9 @@ paths:
             tags:
                 - AgentChannelService
             description: |-
-                Create a one-time link code for the caller. The caller sends
-                 "link <code>" to the channel bot in a Feishu direct message; the adapter
-                 then binds that Feishu identity to the caller. Offline OAuth is out of
-                 scope for V1.
+                Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+                 wrapper creates a provider-level code narrowed to this channel and issuer.
+                 The caller sends "link <code>" to the channel bot in a direct message.
             operationId: AgentChannelService_CreateQualityAgentLinkCode
             parameters:
                 - name: workspace
@@ -5720,8 +5720,9 @@ paths:
             tags:
                 - AgentChannelService
             description: |-
-                Unlink the caller's own Feishu identity from a channel. If the caller is the
-                 agent owner, the direct-message binding is revoked too.
+                Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+                 account-level: it removes every channel alias of the caller's account
+                 recognized on this channel, so other channels lose recognition too.
             operationId: AgentChannelService_UnlinkQualityAgentIdentity
             parameters:
                 - name: workspace
@@ -17854,10 +17855,16 @@ components:
                     description: The last credential or connection failure recorded for this channel.
                 callerLinked:
                     type: boolean
-                    description: Whether the calling user has linked a Feishu identity to this channel.
+                    description: |-
+                        Deprecated compatibility field: whether the calling user has an active
+                         alias on this channel. New clients read ImAccountService.ListImAccounts;
+                         a user linked on another agent's channel is still recognized there under
+                         D1 even when this per-channel field is false.
                 callerDisplayName:
                     type: string
-                    description: The linked Feishu display name of the calling user, when known.
+                    description: |-
+                        Deprecated compatibility field: the calling user's current display name
+                         when caller_linked is true.
             description: QualityAgentChannel is one external application configured for the workspace.
         QualityAgentCheckRef:
             type: object
@@ -24365,9 +24372,9 @@ tags:
          No method carries a (metaxisdata.v1.permission) annotation except the admin
          conflict read: the same call serves a user managing their own account and an
          administrator acting for another user, so each handler scopes its query and
-         authorizes the widen itself. The widen checks use metaxisdata.users.get for
-         reading another user's accounts and metaxisdata.users.update for unlinking
-         them.
+         authorizes the widen itself. The widen checks use metaxisdata.users.get or
+         metaxisdata.users.update for reading another user's accounts and
+         metaxisdata.users.update for unlinking them.
     - name: InstanceService
     - name: LLMService
     - name: LineageService

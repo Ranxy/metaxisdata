@@ -153,9 +153,9 @@ export const ImIdentityConflictKind = /*@__PURE__*/
  * No method carries a (metaxisdata.v1.permission) annotation except the admin
  * conflict read: the same call serves a user managing their own account and an
  * administrator acting for another user, so each handler scopes its query and
- * authorizes the widen itself. The widen checks use metaxisdata.users.get for
- * reading another user's accounts and metaxisdata.users.update for unlinking
- * them.
+ * authorizes the widen itself. The widen checks use metaxisdata.users.get or
+ * metaxisdata.users.update for reading another user's accounts and
+ * metaxisdata.users.update for unlinking them.
  *
  * @generated from service metaxisdata.v1.ImAccountService
  */

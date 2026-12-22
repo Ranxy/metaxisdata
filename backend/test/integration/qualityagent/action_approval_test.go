@@ -32,9 +32,11 @@ type approvalFixture struct {
 	conversation   *store.QualityAgentConversationMessage
 	ownerID        int32
 	ownerOpenID    string
+	ownerUnionID   string
 	p2pChatID      string
 	member         *store.UserMessage
 	memberOpenID   string
+	memberUnionID  string
 	memberToken    string
 	ruleID         int64
 	ruleResourceID string
@@ -63,16 +65,14 @@ func newApprovalFixture(t *testing.T) *approvalFixture {
 	t.Cleanup(func() {
 		_ = testEnv.Store.DeleteQualityAgentChannel(context.Background(), channel.ResourceID)
 	})
-	require.NoError(t, testEnv.Store.SetQualityAgentChannelBotIdentity(ctx, channel.ResourceID, "ou_it_approval_bot", "Approval Bot", "tenant_it"))
+	require.NoError(t, testEnv.Store.SetQualityAgentChannelBotIdentity(ctx, channel.ResourceID, "ou_it_approval_bot", "Approval Bot"))
 	require.NoError(t, testEnv.Store.BindQualityAgentChannel(ctx, channel.ID, f.agent.ID, &ownerID))
-	channel, err = testEnv.Store.GetQualityAgentChannelByResourceID(ctx, channel.ResourceID)
-	require.NoError(t, err)
+	channel = ensureChannelIssuer(t, channel)
+	require.Equal(t, f.agent.ID, channel.AgentID)
 
 	ownerOpenID := fmt.Sprintf("ou_it_approval_owner_%d", sequence)
-	ownerCode, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, f.workspaceID, channel.ID, ownerID)
-	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, ownerCode.Code, ownerOpenID, "on_it_approval_owner", "tenant_it", "Approval Owner")
-	require.NoError(t, err)
+	ownerUnionID := fmt.Sprintf("on_it_approval_owner_%d", sequence)
+	linkChannelAccount(t, channel, ownerID, ownerOpenID, ownerUnionID)
 
 	chatID := fmt.Sprintf("oc_it_approval_%d", sequence)
 	binding, _, err := testEnv.Store.CreateQualityAgentGroupBinding(ctx, &store.CreateQualityAgentGroupBindingInput{
@@ -125,10 +125,8 @@ func newApprovalFixture(t *testing.T) *approvalFixture {
 	memberToken, err := testEnv.LoginAs(ctx, memberEmail, memberPassword)
 	require.NoError(t, err)
 	memberOpenID := fmt.Sprintf("ou_it_approval_member_%d", sequence)
-	memberCode, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, f.workspaceID, channel.ID, int32(member.ID))
-	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, memberCode.Code, memberOpenID, "on_it_approval_member", "tenant_it", "Approval Member")
-	require.NoError(t, err)
+	memberUnionID := fmt.Sprintf("on_it_approval_member_%d", sequence)
+	linkChannelAccount(t, channel, int32(member.ID), memberOpenID, memberUnionID)
 
 	var (
 		ruleID         int64
@@ -160,9 +158,11 @@ func newApprovalFixture(t *testing.T) *approvalFixture {
 		conversation:     conversation,
 		ownerID:          ownerID,
 		ownerOpenID:      ownerOpenID,
+		ownerUnionID:     ownerUnionID,
 		p2pChatID:        p2pChatID,
 		member:           member,
 		memberOpenID:     memberOpenID,
+		memberUnionID:    memberUnionID,
 		memberToken:      memberToken,
 		ruleID:           ruleID,
 		ruleResourceID:   ruleResourceID,
@@ -687,6 +687,44 @@ func TestQualityAgentOwnerTransferMovesPendingActionApprovalAuthority(t *testing
 	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED, denied.Status)
 	require.NotNil(t, denied.DecidedBy)
 	require.Equal(t, newOwnerID, *denied.DecidedBy)
+}
+
+// The owner may decide a card on an agent whose channel never linked their
+// open_id: the operator carries the stable subject from another channel of the
+// same issuer, and the resolver observes an alias on the approval channel (D1).
+func TestQualityAgentActionApprovalCardCallbackAcrossAgentChannels(t *testing.T) {
+	ctx := context.Background()
+	f := newApprovalFixture(t)
+	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
+	unlinked, err := testEnv.Store.UnlinkImAccountForChannel(ctx, f.channel.ID, f.ownerID)
+	require.NoError(t, err)
+	require.True(t, unlinked)
+	channelB := newAgentChannelForOwner(t, f.ownerID, "card")
+	const otherOpenID = "ou_it_d1_card_operator"
+	linkChannelAccount(t, channelB, f.ownerID, otherOpenID, f.ownerUnionID)
+
+	value := map[string]any{
+		"kind":     "quality_agent_action_approval",
+		"approval": approval.ResourceID,
+		"decision": "deny",
+	}
+	outcome, err := f.service.HandleCardAction(ctx, f.channel, &feishu.CardAction{
+		OperatorOpenID:  otherOpenID,
+		OperatorUnionID: f.ownerUnionID,
+		OpenChatID:      f.p2pChatID,
+		OpenMessageID:   "om_it_d1_card",
+		ActionValue:     value,
+	})
+	require.NoError(t, err)
+	require.False(t, outcome.Ignored, "the cross-channel owner click was ignored: %s", outcome.Reason)
+	denied, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
+	require.NoError(t, err)
+	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED, denied.Status)
+	require.NotNil(t, denied.DecidedBy)
+	require.Equal(t, f.ownerID, *denied.DecidedBy)
+	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, f.ownerID)
+	require.NoError(t, err)
+	require.Contains(t, links, f.channel.ID, "the card operator's account is observed on the approval channel")
 }
 
 func TestQualityAgentReportSharePostsSummaryAndAudits(t *testing.T) {

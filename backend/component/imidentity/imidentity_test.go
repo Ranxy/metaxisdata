@@ -285,6 +285,59 @@ func TestSupportedProviderHasOneRegisteredProvider(t *testing.T) {
 	require.False(t, SupportedProvider(storepb.ImProvider(99)))
 }
 
+func TestDecideRejectsIssuerAndProviderMismatch(t *testing.T) {
+	t.Parallel()
+
+	channel := Channel{Provider: storepb.ImProvider_IM_PROVIDER_FEISHU, AppID: "cli_1", Issuer: "tenant"}
+	stable := &Account{
+		ID: 1, PrincipalID: 10,
+		SubjectKind: storepb.ImAccountSubjectKind_IM_ACCOUNT_SUBJECT_KIND_STABLE,
+		Issuer:      "other", AccountActive: true, PrincipalActive: true,
+	}
+	got := Decide(Facts{
+		Channel: channel,
+		Sender: Sender{
+			Key:       IdentityKey{Provider: storepb.ImProvider_IM_PROVIDER_FEISHU, Issuer: "other", Subject: "on_1"},
+			AliasKind: AliasKindOpenID, Alias: "ou_1",
+		},
+		Alias: stable,
+	})
+	require.Equal(t, StatusConflict, got.Status)
+	require.Equal(t, ReasonIssuerMismatch, got.Reason, "a caller-supplied issuer cannot override the frozen channel issuer")
+
+	stable.Issuer = "tenant"
+	got = Decide(Facts{
+		Channel: channel,
+		Sender: Sender{
+			Key:       IdentityKey{Provider: storepb.ImProvider_IM_PROVIDER_DINGTALK, Issuer: "tenant", Subject: "on_1"},
+			AliasKind: AliasKindOpenID, Alias: "ou_1",
+		},
+		Alias: stable,
+	})
+	require.Equal(t, StatusConflict, got.Status)
+	require.Equal(t, ReasonProviderMismatch, got.Reason)
+}
+
+func TestDecideKeepsDisplayNameForInactiveStableAccount(t *testing.T) {
+	t.Parallel()
+
+	channel := Channel{Provider: storepb.ImProvider_IM_PROVIDER_FEISHU, AppID: "cli_1", Issuer: "tenant"}
+	got := Decide(Facts{
+		Channel: channel,
+		Sender: Sender{
+			Key:       IdentityKey{Provider: storepb.ImProvider_IM_PROVIDER_FEISHU, Issuer: "tenant", Subject: "on_1"},
+			AliasKind: AliasKindOpenID, Alias: "ou_1",
+		},
+		Stable: &Account{
+			ID: 5, PrincipalID: 12,
+			SubjectKind: storepb.ImAccountSubjectKind_IM_ACCOUNT_SUBJECT_KIND_STABLE,
+			Issuer:      "tenant", AccountActive: true, PrincipalActive: false, PrincipalName: "Deleted Owner",
+		},
+	})
+	require.Equal(t, StatusInactive, got.Status)
+	require.Equal(t, "Deleted Owner", got.DisplayName, "historical group messages keep the last known product label")
+}
+
 func TestStatusString(t *testing.T) {
 	t.Parallel()
 

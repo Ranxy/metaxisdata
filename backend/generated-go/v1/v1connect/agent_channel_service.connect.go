@@ -111,13 +111,17 @@ type AgentChannelServiceClient interface {
 	// bindings and cancels pending outbound messages. The agent's owner or an
 	// administrator may unbind.
 	UnbindQualityAgentChannel(context.Context, *connect.Request[v1.UnbindQualityAgentChannelRequest]) (*connect.Response[v1.QualityAgentChannel], error)
-	// Create a one-time link code for the caller. The caller sends
-	// "link <code>" to the channel bot in a Feishu direct message; the adapter
-	// then binds that Feishu identity to the caller. Offline OAuth is out of
-	// scope for V1.
+	// Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+	// wrapper creates a provider-level code narrowed to this channel and issuer.
+	// The caller sends "link <code>" to the channel bot in a direct message.
+	//
+	// Deprecated: do not use.
 	CreateQualityAgentLinkCode(context.Context, *connect.Request[v1.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1.QualityAgentLinkCode], error)
-	// Unlink the caller's own Feishu identity from a channel. If the caller is the
-	// agent owner, the direct-message binding is revoked too.
+	// Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+	// account-level: it removes every channel alias of the caller's account
+	// recognized on this channel, so other channels lose recognition too.
+	//
+	// Deprecated: do not use.
 	UnlinkQualityAgentIdentity(context.Context, *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error)
 	// List the group chats bound to one agent. The owner or an administrator may
 	// list; pending bindings never process messages.
@@ -311,11 +315,15 @@ func (c *agentChannelServiceClient) UnbindQualityAgentChannel(ctx context.Contex
 }
 
 // CreateQualityAgentLinkCode calls metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode.
+//
+// Deprecated: do not use.
 func (c *agentChannelServiceClient) CreateQualityAgentLinkCode(ctx context.Context, req *connect.Request[v1.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1.QualityAgentLinkCode], error) {
 	return c.createQualityAgentLinkCode.CallUnary(ctx, req)
 }
 
 // UnlinkQualityAgentIdentity calls metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity.
+//
+// Deprecated: do not use.
 func (c *agentChannelServiceClient) UnlinkQualityAgentIdentity(ctx context.Context, req *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
 	return c.unlinkQualityAgentIdentity.CallUnary(ctx, req)
 }
@@ -383,13 +391,17 @@ type AgentChannelServiceHandler interface {
 	// bindings and cancels pending outbound messages. The agent's owner or an
 	// administrator may unbind.
 	UnbindQualityAgentChannel(context.Context, *connect.Request[v1.UnbindQualityAgentChannelRequest]) (*connect.Response[v1.QualityAgentChannel], error)
-	// Create a one-time link code for the caller. The caller sends
-	// "link <code>" to the channel bot in a Feishu direct message; the adapter
-	// then binds that Feishu identity to the caller. Offline OAuth is out of
-	// scope for V1.
+	// Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+	// wrapper creates a provider-level code narrowed to this channel and issuer.
+	// The caller sends "link <code>" to the channel bot in a direct message.
+	//
+	// Deprecated: do not use.
 	CreateQualityAgentLinkCode(context.Context, *connect.Request[v1.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1.QualityAgentLinkCode], error)
-	// Unlink the caller's own Feishu identity from a channel. If the caller is the
-	// agent owner, the direct-message binding is revoked too.
+	// Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+	// account-level: it removes every channel alias of the caller's account
+	// recognized on this channel, so other channels lose recognition too.
+	//
+	// Deprecated: do not use.
 	UnlinkQualityAgentIdentity(context.Context, *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error)
 	// List the group chats bound to one agent. The owner or an administrator may
 	// list; pending bindings never process messages.

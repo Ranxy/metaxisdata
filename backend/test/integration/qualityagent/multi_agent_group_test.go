@@ -24,7 +24,7 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	agentB := newGroupFixture(t)
 	sequence := fixtureSequence.Add(1)
 	botBOpenID := fmt.Sprintf("ou_it_group_bot_b_%d", sequence)
-	require.NoError(t, testEnv.Store.SetQualityAgentChannelBotIdentity(ctx, agentB.channel.ResourceID, botBOpenID, "IT Group Bot B", "tenant_it"))
+	require.NoError(t, testEnv.Store.SetQualityAgentChannelBotIdentity(ctx, agentB.channel.ResourceID, botBOpenID, "IT Group Bot B"))
 	channelB, err := testEnv.Store.GetQualityAgentChannelByResourceID(ctx, agentB.channel.ResourceID)
 	require.NoError(t, err)
 	agentB.channel = channelB
@@ -59,12 +59,10 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	member := newIntegrationMember(t, "multi-agent-member", "Multi Agent Member")
 	memberID := int32(member.ID)
 	openID := fmt.Sprintf("ou_it_multi_member_%d", sequence)
-	for _, channel := range []*store.QualityAgentChannelMessage{agentA.channel, agentB.channel} {
-		code, codeErr := testEnv.Store.CreateQualityAgentLinkCode(ctx, agentA.agent.env.workspaceID, channel.ID, memberID)
-		require.NoError(t, codeErr)
-		_, consumeErr := testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, code.Code, openID, "on_it_multi", "tenant_it", "Multi Agent Member")
-		require.NoError(t, consumeErr)
-	}
+	unionID := fmt.Sprintf("on_it_multi_member_%d", sequence)
+	// Link the member once on agent A's channel; agent B's channel of the same
+	// issuer must recognize the stable account without a second link (D1).
+	linkChannelAccount(t, agentA.channel, memberID, openID, unionID)
 
 	bridge := agentim.NewBridge(testEnv.Store, nil)
 	mentionA := feishu.Mention{Key: "@_user_1", OpenID: agentA.channel.BotOpenID, Name: "Agent A", MentionedType: "bot"}
@@ -72,30 +70,32 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	aEvent := &feishu.Event{
 		Kind: feishu.EventMessage,
 		Message: &feishu.MessageEvent{
-			MessageID:    fmt.Sprintf("om_it_multi_%d_mention_a", sequence),
-			ChatID:       agentA.chatID,
-			ChatType:     "group",
-			MessageType:  "text",
-			Text:         "@Agent A hi",
-			SenderOpenID: openID,
-			SenderType:   "user",
-			Mentions:     []feishu.Mention{mentionA},
-			MentionedBot: true,
+			MessageID:     fmt.Sprintf("om_it_multi_%d_mention_a", sequence),
+			ChatID:        agentA.chatID,
+			ChatType:      "group",
+			MessageType:   "text",
+			Text:          "@Agent A hi",
+			SenderOpenID:  openID,
+			SenderUnionID: unionID,
+			SenderType:    "user",
+			Mentions:      []feishu.Mention{mentionA},
+			MentionedBot:  true,
 		},
 	}
 	// Feishu gives each bot the same mention list, but only A's bot matches it.
 	bEvent := &feishu.Event{
 		Kind: feishu.EventMessage,
 		Message: &feishu.MessageEvent{
-			MessageID:    fmt.Sprintf("om_it_multi_%d_mention_a", sequence),
-			ChatID:       agentA.chatID,
-			ChatType:     "group",
-			MessageType:  "text",
-			Text:         "@Agent A hi",
-			SenderOpenID: openID,
-			SenderType:   "user",
-			Mentions:     []feishu.Mention{mentionA},
-			MentionedBot: false,
+			MessageID:     fmt.Sprintf("om_it_multi_%d_mention_a", sequence),
+			ChatID:        agentA.chatID,
+			ChatType:      "group",
+			MessageType:   "text",
+			Text:          "@Agent A hi",
+			SenderOpenID:  openID,
+			SenderUnionID: unionID,
+			SenderType:    "user",
+			Mentions:      []feishu.Mention{mentionA},
+			MentionedBot:  false,
 		},
 	}
 	outcome, err := bridge.Process(ctx, agentA.channel, aEvent, nil)
@@ -104,6 +104,10 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	outcome, err = bridge.Process(ctx, agentB.channel, bEvent, nil)
 	require.NoError(t, err)
 	_ = outcome
+	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, memberID)
+	require.NoError(t, err)
+	require.Contains(t, links, agentA.channel.ID)
+	require.Contains(t, links, agentB.channel.ID, "a STABLE account linked on A is recognized on B")
 	unreadA, err := testEnv.Store.ListQualityAgentUnreadGroupRooms(ctx, agentA.agent.agent.ID, false, 10)
 	require.NoError(t, err)
 	require.Len(t, unreadA, 1, "A's room has one relevant mention")
@@ -115,14 +119,15 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	allEvent := &feishu.Event{
 		Kind: feishu.EventMessage,
 		Message: &feishu.MessageEvent{
-			MessageID:    fmt.Sprintf("om_it_multi_%d_all", sequence),
-			ChatID:       agentA.chatID,
-			ChatType:     "group",
-			MessageType:  "text",
-			Text:         "@all hi",
-			SenderOpenID: openID,
-			SenderType:   "user",
-			Mentions:     []feishu.Mention{mentionAll},
+			MessageID:     fmt.Sprintf("om_it_multi_%d_all", sequence),
+			ChatID:        agentA.chatID,
+			ChatType:      "group",
+			MessageType:   "text",
+			Text:          "@all hi",
+			SenderOpenID:  openID,
+			SenderUnionID: unionID,
+			SenderType:    "user",
+			Mentions:      []feishu.Mention{mentionAll},
 		},
 	}
 	outcome, err = bridge.Process(ctx, agentB.channel, allEvent, nil)
@@ -152,4 +157,38 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, outcome.Ignored)
 	require.Contains(t, outcome.Reason, "bot")
+}
+
+// An owner linked on Agent A's channel is recognized as the owner on Agent B's
+// channel of the same issuer (D1): adding B's bot to a group auto-approves the
+// binding even though B's channel never had an owner alias before.
+func TestQualityAgentCrossAgentOwnerAutoApprove(t *testing.T) {
+	ctx := context.Background()
+	ownerFixture := newGroupFixture(t)
+	ownerID := int32(ownerFixture.owner.ID)
+	channelB := newAgentChannelForOwner(t, ownerID, "autoapprove")
+	chatID := fmt.Sprintf("oc_it_d1_auto_%d", fixtureSequence.Add(1))
+	api := newFakeGroupChatAPI(feishu.ChatInfo{
+		ChatID:     chatID,
+		Name:       "D1 auto approve",
+		ChatMode:   "group",
+		OwnerID:    "ou_it_unrelated_chat_owner",
+		ChatStatus: "normal",
+	})
+	bridge := agentim.NewBridge(testEnv.Store, nil)
+	event := groupLifecycleEvent(fmt.Sprintf("evt_d1_auto_%d", fixtureSequence.Add(1)),
+		"im.chat.member.bot.added_v1", chatID, ownerFixture.ownerOpenID,
+		&feishu.ChatLifecycle{OperatorUnionID: ownerFixture.ownerUnionID})
+	outcome, err := bridge.Process(ctx, channelB, event, api)
+	require.NoError(t, err)
+	require.False(t, outcome.Ignored, "bot added was ignored: %s", outcome.Reason)
+	binding, err := testEnv.Store.GetQualityAgentGroupBindingByChat(ctx, channelB.ID, chatID)
+	require.NoError(t, err)
+	require.NotNil(t, binding)
+	require.Equal(t, storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE, binding.Status)
+	require.NotNil(t, binding.ApprovedBy)
+	require.Equal(t, ownerID, *binding.ApprovedBy)
+	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, ownerID)
+	require.NoError(t, err)
+	require.Contains(t, links, channelB.ID, "the operator's account is observed on B")
 }

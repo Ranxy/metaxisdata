@@ -22,6 +22,7 @@ type groupFixture struct {
 	owner        *store.UserMessage
 	channel      *store.QualityAgentChannelMessage
 	ownerOpenID  string
+	ownerUnionID string
 	binding      *store.QualityAgentGroupBindingMessage
 	conversation *store.QualityAgentConversationMessage
 	chatID       string
@@ -55,16 +56,14 @@ func newGroupFixture(t *testing.T) *groupFixture {
 	t.Cleanup(func() {
 		_ = testEnv.Store.DeleteQualityAgentChannel(context.Background(), channel.ResourceID)
 	})
-	require.NoError(t, testEnv.Store.SetQualityAgentChannelBotIdentity(ctx, channel.ResourceID, "ou_it_group_bot", "IT Group Bot", "tenant_it"))
+	require.NoError(t, testEnv.Store.SetQualityAgentChannelBotIdentity(ctx, channel.ResourceID, "ou_it_group_bot", "IT Group Bot"))
 	require.NoError(t, testEnv.Store.BindQualityAgentChannel(ctx, channel.ID, agent.agent.ID, &ownerID))
-	channel, err = testEnv.Store.GetQualityAgentChannelByResourceID(ctx, channel.ResourceID)
-	require.NoError(t, err)
+	channel = ensureChannelIssuer(t, channel)
+	require.Equal(t, agent.agent.ID, channel.AgentID)
 
 	ownerOpenID := fmt.Sprintf("ou_it_group_owner_%d", sequence)
-	linkCode, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, agent.env.workspaceID, channel.ID, ownerID)
-	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, linkCode.Code, ownerOpenID, "on_it_group_owner", "tenant_it", "Group Owner")
-	require.NoError(t, err)
+	ownerUnionID := fmt.Sprintf("on_it_group_owner_%d", sequence)
+	linkChannelAccount(t, channel, ownerID, ownerOpenID, ownerUnionID)
 
 	chatID := fmt.Sprintf("oc_it_group_%d", sequence)
 	binding, created, err := testEnv.Store.CreateQualityAgentGroupBinding(ctx, &store.CreateQualityAgentGroupBindingInput{
@@ -90,6 +89,7 @@ func newGroupFixture(t *testing.T) *groupFixture {
 		owner:        owner,
 		channel:      channel,
 		ownerOpenID:  ownerOpenID,
+		ownerUnionID: ownerUnionID,
 		binding:      binding,
 		conversation: conversation,
 		chatID:       chatID,
