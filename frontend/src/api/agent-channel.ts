@@ -4,7 +4,6 @@ import {
   ApproveQualityAgentGroupBindingRequestSchema,
   BindQualityAgentChannelRequestSchema,
   CreateQualityAgentChannelRequestSchema,
-  CreateQualityAgentLinkCodeRequestSchema,
   DeleteQualityAgentChannelRequestSchema,
   GetQualityAgentChannelRequestSchema,
   GetQualityAgentGroupBindingRequestSchema,
@@ -20,12 +19,10 @@ import {
   QualityAgentConversationWakePolicy,
   type QualityAgentGroupBinding,
   QualityAgentGroupBindingSchema,
-  type QualityAgentLinkCode,
   RevokeQualityAgentGroupBindingRequestSchema,
   SuspendQualityAgentGroupBindingRequestSchema,
   TestQualityAgentChannelRequestSchema,
   UnbindQualityAgentChannelRequestSchema,
-  UnlinkQualityAgentIdentityRequestSchema,
   UpdateQualityAgentChannelRequestSchema,
   UpdateQualityAgentGroupBindingRequestSchema,
 } from "@/types/proto-es/v1/agent_channel_service_pb";
@@ -121,22 +118,6 @@ export async function unbindQualityAgentChannel(
 ): Promise<QualityAgentChannel> {
   return await agentChannelClient.unbindQualityAgentChannel(
     create(UnbindQualityAgentChannelRequestSchema, { name })
-  );
-}
-
-/** Create a one-time link code for the calling member. */
-export async function createQualityAgentLinkCode(
-  name: string
-): Promise<QualityAgentLinkCode> {
-  return await agentChannelClient.createQualityAgentLinkCode(
-    create(CreateQualityAgentLinkCodeRequestSchema, { name })
-  );
-}
-
-/** Unlink the caller's own Feishu identity from a channel. */
-export async function unlinkQualityAgentIdentity(name: string): Promise<void> {
-  await agentChannelClient.unlinkQualityAgentIdentity(
-    create(UnlinkQualityAgentIdentityRequestSchema, { name })
   );
 }
 

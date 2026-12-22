@@ -321,6 +321,13 @@
       </Card>
     </Collapsible>
 
+    <!-- IM identity conflicts are an administrative review queue beside the
+         recycle bin; the card is read-only and loads only when expanded. -->
+    <ImIdentityConflictsCard
+      v-if="canManageImAccounts"
+      :users="allUsers"
+    />
+
     <!-- Create User Modal -->
     <Dialog v-model:open="showCreateModal">
       <DialogContent class="max-w-lg">
@@ -382,7 +389,7 @@
 
     <!-- Edit User Modal -->
     <Dialog v-model:open="showEditModal">
-      <DialogContent class="max-w-lg">
+      <DialogContent class="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{{ t("userManagement.editUser") }}</DialogTitle>
         </DialogHeader>
@@ -432,6 +439,16 @@
             </div>
           </div>
         </form>
+        <div
+          v-if="canManageImAccounts && userToEdit"
+          class="border-t pt-4"
+        >
+          <LinkedImAccountsSection
+            :key="userToEdit.name"
+            mode="admin"
+            :user="userToEdit.name"
+          />
+        </div>
         <DialogFooter>
           <Button
             variant="outline"
@@ -484,6 +501,8 @@ import {
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
+import ImIdentityConflictsCard from "@/components/im-account/ImIdentityConflictsCard.vue";
+import LinkedImAccountsSection from "@/components/im-account/LinkedImAccountsSection.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -526,6 +545,13 @@ const canCreateUser = computed(() =>
 // An email address is an administrative field: the server refuses to move one
 // — anyone's, including your own — without users.update.
 const canUpdateEmail = computed(() =>
+  authStore.hasPermission("metaxisdata.users.update")
+);
+// The admin IM-account surface is an administrator errand: the server allows
+// reading another user's accounts with users.get or users.update and unlinking
+// with users.update, so gating the whole section on users.update keeps the two
+// actions in one place.
+const canManageImAccounts = computed(() =>
   authStore.hasPermission("metaxisdata.users.update")
 );
 const { formatError, handleError, showSuccess } = useErrorHandler();
