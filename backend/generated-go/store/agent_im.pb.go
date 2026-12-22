@@ -181,6 +181,378 @@ func (QualityAgentChannelProvider) EnumDescriptor() ([]byte, []int) {
 	return file_store_agent_im_proto_rawDescGZIP(), []int{2}
 }
 
+// ImProvider is the instant-messaging platform that owns a user's linked IM
+// account. It is independent of QualityAgentChannelProvider so a future provider
+// can add user accounts before it gains a channel runtime.
+type ImProvider int32
+
+const (
+	ImProvider_IM_PROVIDER_UNSPECIFIED ImProvider = 0
+	ImProvider_IM_PROVIDER_FEISHU      ImProvider = 1
+	ImProvider_IM_PROVIDER_DINGTALK    ImProvider = 2
+	ImProvider_IM_PROVIDER_WECOM       ImProvider = 3
+	ImProvider_IM_PROVIDER_SLACK       ImProvider = 4
+	ImProvider_IM_PROVIDER_MSTEAMS     ImProvider = 5
+)
+
+// Enum value maps for ImProvider.
+var (
+	ImProvider_name = map[int32]string{
+		0: "IM_PROVIDER_UNSPECIFIED",
+		1: "IM_PROVIDER_FEISHU",
+		2: "IM_PROVIDER_DINGTALK",
+		3: "IM_PROVIDER_WECOM",
+		4: "IM_PROVIDER_SLACK",
+		5: "IM_PROVIDER_MSTEAMS",
+	}
+	ImProvider_value = map[string]int32{
+		"IM_PROVIDER_UNSPECIFIED": 0,
+		"IM_PROVIDER_FEISHU":      1,
+		"IM_PROVIDER_DINGTALK":    2,
+		"IM_PROVIDER_WECOM":       3,
+		"IM_PROVIDER_SLACK":       4,
+		"IM_PROVIDER_MSTEAMS":     5,
+	}
+)
+
+func (x ImProvider) Enum() *ImProvider {
+	p := new(ImProvider)
+	*p = x
+	return p
+}
+
+func (x ImProvider) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImProvider) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[3].Descriptor()
+}
+
+func (ImProvider) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[3]
+}
+
+func (x ImProvider) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImProvider.Descriptor instead.
+func (ImProvider) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{3}
+}
+
+// ImAccountSubjectKind says how stable an IM account's subject key is. A
+// STABLE key can resolve across applications of one issuer; OPEN_ID_FALLBACK is
+// scoped to one application and only resolves through a channel alias.
+type ImAccountSubjectKind int32
+
+const (
+	ImAccountSubjectKind_IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED      ImAccountSubjectKind = 0
+	ImAccountSubjectKind_IM_ACCOUNT_SUBJECT_KIND_STABLE           ImAccountSubjectKind = 1
+	ImAccountSubjectKind_IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK ImAccountSubjectKind = 2
+)
+
+// Enum value maps for ImAccountSubjectKind.
+var (
+	ImAccountSubjectKind_name = map[int32]string{
+		0: "IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED",
+		1: "IM_ACCOUNT_SUBJECT_KIND_STABLE",
+		2: "IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK",
+	}
+	ImAccountSubjectKind_value = map[string]int32{
+		"IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED":      0,
+		"IM_ACCOUNT_SUBJECT_KIND_STABLE":           1,
+		"IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK": 2,
+	}
+)
+
+func (x ImAccountSubjectKind) Enum() *ImAccountSubjectKind {
+	p := new(ImAccountSubjectKind)
+	*p = x
+	return p
+}
+
+func (x ImAccountSubjectKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImAccountSubjectKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[4].Descriptor()
+}
+
+func (ImAccountSubjectKind) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[4]
+}
+
+func (x ImAccountSubjectKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImAccountSubjectKind.Descriptor instead.
+func (ImAccountSubjectKind) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{4}
+}
+
+// ImAccountLinkMethod is how a user proved control of an IM account.
+type ImAccountLinkMethod int32
+
+const (
+	ImAccountLinkMethod_IM_ACCOUNT_LINK_METHOD_UNSPECIFIED ImAccountLinkMethod = 0
+	ImAccountLinkMethod_IM_ACCOUNT_LINK_METHOD_DM_CODE     ImAccountLinkMethod = 1
+	ImAccountLinkMethod_IM_ACCOUNT_LINK_METHOD_MIGRATED    ImAccountLinkMethod = 2
+	ImAccountLinkMethod_IM_ACCOUNT_LINK_METHOD_OAUTH       ImAccountLinkMethod = 3
+)
+
+// Enum value maps for ImAccountLinkMethod.
+var (
+	ImAccountLinkMethod_name = map[int32]string{
+		0: "IM_ACCOUNT_LINK_METHOD_UNSPECIFIED",
+		1: "IM_ACCOUNT_LINK_METHOD_DM_CODE",
+		2: "IM_ACCOUNT_LINK_METHOD_MIGRATED",
+		3: "IM_ACCOUNT_LINK_METHOD_OAUTH",
+	}
+	ImAccountLinkMethod_value = map[string]int32{
+		"IM_ACCOUNT_LINK_METHOD_UNSPECIFIED": 0,
+		"IM_ACCOUNT_LINK_METHOD_DM_CODE":     1,
+		"IM_ACCOUNT_LINK_METHOD_MIGRATED":    2,
+		"IM_ACCOUNT_LINK_METHOD_OAUTH":       3,
+	}
+)
+
+func (x ImAccountLinkMethod) Enum() *ImAccountLinkMethod {
+	p := new(ImAccountLinkMethod)
+	*p = x
+	return p
+}
+
+func (x ImAccountLinkMethod) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImAccountLinkMethod) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[5].Descriptor()
+}
+
+func (ImAccountLinkMethod) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[5]
+}
+
+func (x ImAccountLinkMethod) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImAccountLinkMethod.Descriptor instead.
+func (ImAccountLinkMethod) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{5}
+}
+
+// ImAccountStatus is whether a linked IM account still maps to a product user.
+type ImAccountStatus int32
+
+const (
+	ImAccountStatus_IM_ACCOUNT_STATUS_UNSPECIFIED ImAccountStatus = 0
+	ImAccountStatus_IM_ACCOUNT_STATUS_ACTIVE      ImAccountStatus = 1
+	ImAccountStatus_IM_ACCOUNT_STATUS_REVOKED     ImAccountStatus = 2
+)
+
+// Enum value maps for ImAccountStatus.
+var (
+	ImAccountStatus_name = map[int32]string{
+		0: "IM_ACCOUNT_STATUS_UNSPECIFIED",
+		1: "IM_ACCOUNT_STATUS_ACTIVE",
+		2: "IM_ACCOUNT_STATUS_REVOKED",
+	}
+	ImAccountStatus_value = map[string]int32{
+		"IM_ACCOUNT_STATUS_UNSPECIFIED": 0,
+		"IM_ACCOUNT_STATUS_ACTIVE":      1,
+		"IM_ACCOUNT_STATUS_REVOKED":     2,
+	}
+)
+
+func (x ImAccountStatus) Enum() *ImAccountStatus {
+	p := new(ImAccountStatus)
+	*p = x
+	return p
+}
+
+func (x ImAccountStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImAccountStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[6].Descriptor()
+}
+
+func (ImAccountStatus) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[6]
+}
+
+func (x ImAccountStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImAccountStatus.Descriptor instead.
+func (ImAccountStatus) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{6}
+}
+
+// ImAccountAliasOrigin says how a channel-local alias was learned.
+type ImAccountAliasOrigin int32
+
+const (
+	ImAccountAliasOrigin_IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED ImAccountAliasOrigin = 0
+	ImAccountAliasOrigin_IM_ACCOUNT_ALIAS_ORIGIN_LINK        ImAccountAliasOrigin = 1
+	ImAccountAliasOrigin_IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED    ImAccountAliasOrigin = 2
+	ImAccountAliasOrigin_IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED    ImAccountAliasOrigin = 3
+)
+
+// Enum value maps for ImAccountAliasOrigin.
+var (
+	ImAccountAliasOrigin_name = map[int32]string{
+		0: "IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED",
+		1: "IM_ACCOUNT_ALIAS_ORIGIN_LINK",
+		2: "IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED",
+		3: "IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED",
+	}
+	ImAccountAliasOrigin_value = map[string]int32{
+		"IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED": 0,
+		"IM_ACCOUNT_ALIAS_ORIGIN_LINK":        1,
+		"IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED":    2,
+		"IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED":    3,
+	}
+)
+
+func (x ImAccountAliasOrigin) Enum() *ImAccountAliasOrigin {
+	p := new(ImAccountAliasOrigin)
+	*p = x
+	return p
+}
+
+func (x ImAccountAliasOrigin) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImAccountAliasOrigin) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[7].Descriptor()
+}
+
+func (ImAccountAliasOrigin) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[7]
+}
+
+func (x ImAccountAliasOrigin) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImAccountAliasOrigin.Descriptor instead.
+func (ImAccountAliasOrigin) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{7}
+}
+
+// ImAccountAliasStatus is whether a channel-local alias may resolve.
+type ImAccountAliasStatus int32
+
+const (
+	ImAccountAliasStatus_IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED ImAccountAliasStatus = 0
+	ImAccountAliasStatus_IM_ACCOUNT_ALIAS_STATUS_ACTIVE      ImAccountAliasStatus = 1
+	ImAccountAliasStatus_IM_ACCOUNT_ALIAS_STATUS_REVOKED     ImAccountAliasStatus = 2
+)
+
+// Enum value maps for ImAccountAliasStatus.
+var (
+	ImAccountAliasStatus_name = map[int32]string{
+		0: "IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED",
+		1: "IM_ACCOUNT_ALIAS_STATUS_ACTIVE",
+		2: "IM_ACCOUNT_ALIAS_STATUS_REVOKED",
+	}
+	ImAccountAliasStatus_value = map[string]int32{
+		"IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED": 0,
+		"IM_ACCOUNT_ALIAS_STATUS_ACTIVE":      1,
+		"IM_ACCOUNT_ALIAS_STATUS_REVOKED":     2,
+	}
+)
+
+func (x ImAccountAliasStatus) Enum() *ImAccountAliasStatus {
+	p := new(ImAccountAliasStatus)
+	*p = x
+	return p
+}
+
+func (x ImAccountAliasStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImAccountAliasStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[8].Descriptor()
+}
+
+func (ImAccountAliasStatus) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[8]
+}
+
+func (x ImAccountAliasStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImAccountAliasStatus.Descriptor instead.
+func (ImAccountAliasStatus) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{8}
+}
+
+// ImIdentityConflictKind names what produced a stored identity conflict.
+type ImIdentityConflictKind int32
+
+const (
+	ImIdentityConflictKind_IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED               ImIdentityConflictKind = 0
+	ImIdentityConflictKind_IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL ImIdentityConflictKind = 1
+	ImIdentityConflictKind_IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH     ImIdentityConflictKind = 2
+	ImIdentityConflictKind_IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT  ImIdentityConflictKind = 3
+)
+
+// Enum value maps for ImIdentityConflictKind.
+var (
+	ImIdentityConflictKind_name = map[int32]string{
+		0: "IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED",
+		1: "IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL",
+		2: "IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH",
+		3: "IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT",
+	}
+	ImIdentityConflictKind_value = map[string]int32{
+		"IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED":               0,
+		"IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL": 1,
+		"IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH":     2,
+		"IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT":  3,
+	}
+)
+
+func (x ImIdentityConflictKind) Enum() *ImIdentityConflictKind {
+	p := new(ImIdentityConflictKind)
+	*p = x
+	return p
+}
+
+func (x ImIdentityConflictKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImIdentityConflictKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_store_agent_im_proto_enumTypes[9].Descriptor()
+}
+
+func (ImIdentityConflictKind) Type() protoreflect.EnumType {
+	return &file_store_agent_im_proto_enumTypes[9]
+}
+
+func (x ImIdentityConflictKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImIdentityConflictKind.Descriptor instead.
+func (ImIdentityConflictKind) EnumDescriptor() ([]byte, []int) {
+	return file_store_agent_im_proto_rawDescGZIP(), []int{9}
+}
+
 // QualityAgentChannelStatus is whether the server opens the channel's long
 // connection and processes its events. Credentials exist regardless of status.
 type QualityAgentChannelStatus int32
@@ -216,11 +588,11 @@ func (x QualityAgentChannelStatus) String() string {
 }
 
 func (QualityAgentChannelStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[3].Descriptor()
+	return file_store_agent_im_proto_enumTypes[10].Descriptor()
 }
 
 func (QualityAgentChannelStatus) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[3]
+	return &file_store_agent_im_proto_enumTypes[10]
 }
 
 func (x QualityAgentChannelStatus) Number() protoreflect.EnumNumber {
@@ -229,7 +601,7 @@ func (x QualityAgentChannelStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentChannelStatus.Descriptor instead.
 func (QualityAgentChannelStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{3}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{10}
 }
 
 // QualityAgentChannelBindingStatus is the state of the one-to-one binding
@@ -268,11 +640,11 @@ func (x QualityAgentChannelBindingStatus) String() string {
 }
 
 func (QualityAgentChannelBindingStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[4].Descriptor()
+	return file_store_agent_im_proto_enumTypes[11].Descriptor()
 }
 
 func (QualityAgentChannelBindingStatus) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[4]
+	return &file_store_agent_im_proto_enumTypes[11]
 }
 
 func (x QualityAgentChannelBindingStatus) Number() protoreflect.EnumNumber {
@@ -281,7 +653,7 @@ func (x QualityAgentChannelBindingStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentChannelBindingStatus.Descriptor instead.
 func (QualityAgentChannelBindingStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{4}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{11}
 }
 
 // QualityAgentConversationBindingStatus is the lifecycle of an external chat
@@ -325,11 +697,11 @@ func (x QualityAgentConversationBindingStatus) String() string {
 }
 
 func (QualityAgentConversationBindingStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[5].Descriptor()
+	return file_store_agent_im_proto_enumTypes[12].Descriptor()
 }
 
 func (QualityAgentConversationBindingStatus) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[5]
+	return &file_store_agent_im_proto_enumTypes[12]
 }
 
 func (x QualityAgentConversationBindingStatus) Number() protoreflect.EnumNumber {
@@ -338,7 +710,7 @@ func (x QualityAgentConversationBindingStatus) Number() protoreflect.EnumNumber 
 
 // Deprecated: Use QualityAgentConversationBindingStatus.Descriptor instead.
 func (QualityAgentConversationBindingStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{5}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{12}
 }
 
 // QualityAgentConversationBindingChatType is the external chat kind.
@@ -375,11 +747,11 @@ func (x QualityAgentConversationBindingChatType) String() string {
 }
 
 func (QualityAgentConversationBindingChatType) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[6].Descriptor()
+	return file_store_agent_im_proto_enumTypes[13].Descriptor()
 }
 
 func (QualityAgentConversationBindingChatType) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[6]
+	return &file_store_agent_im_proto_enumTypes[13]
 }
 
 func (x QualityAgentConversationBindingChatType) Number() protoreflect.EnumNumber {
@@ -388,7 +760,7 @@ func (x QualityAgentConversationBindingChatType) Number() protoreflect.EnumNumbe
 
 // Deprecated: Use QualityAgentConversationBindingChatType.Descriptor instead.
 func (QualityAgentConversationBindingChatType) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{6}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{13}
 }
 
 // QualityAgentConversationBindingPolicy is what participants of an external
@@ -426,11 +798,11 @@ func (x QualityAgentConversationBindingPolicy) String() string {
 }
 
 func (QualityAgentConversationBindingPolicy) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[7].Descriptor()
+	return file_store_agent_im_proto_enumTypes[14].Descriptor()
 }
 
 func (QualityAgentConversationBindingPolicy) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[7]
+	return &file_store_agent_im_proto_enumTypes[14]
 }
 
 func (x QualityAgentConversationBindingPolicy) Number() protoreflect.EnumNumber {
@@ -439,7 +811,7 @@ func (x QualityAgentConversationBindingPolicy) Number() protoreflect.EnumNumber 
 
 // Deprecated: Use QualityAgentConversationBindingPolicy.Descriptor instead.
 func (QualityAgentConversationBindingPolicy) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{7}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{14}
 }
 
 // QualityAgentConversationWakePolicy says which eligible group messages wake
@@ -480,11 +852,11 @@ func (x QualityAgentConversationWakePolicy) String() string {
 }
 
 func (QualityAgentConversationWakePolicy) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[8].Descriptor()
+	return file_store_agent_im_proto_enumTypes[15].Descriptor()
 }
 
 func (QualityAgentConversationWakePolicy) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[8]
+	return &file_store_agent_im_proto_enumTypes[15]
 }
 
 func (x QualityAgentConversationWakePolicy) Number() protoreflect.EnumNumber {
@@ -493,7 +865,7 @@ func (x QualityAgentConversationWakePolicy) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentConversationWakePolicy.Descriptor instead.
 func (QualityAgentConversationWakePolicy) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{8}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{15}
 }
 
 // QualityAgentConversationStoragePolicy says whether every group message is
@@ -531,11 +903,11 @@ func (x QualityAgentConversationStoragePolicy) String() string {
 }
 
 func (QualityAgentConversationStoragePolicy) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[9].Descriptor()
+	return file_store_agent_im_proto_enumTypes[16].Descriptor()
 }
 
 func (QualityAgentConversationStoragePolicy) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[9]
+	return &file_store_agent_im_proto_enumTypes[16]
 }
 
 func (x QualityAgentConversationStoragePolicy) Number() protoreflect.EnumNumber {
@@ -544,7 +916,7 @@ func (x QualityAgentConversationStoragePolicy) Number() protoreflect.EnumNumber 
 
 // Deprecated: Use QualityAgentConversationStoragePolicy.Descriptor instead.
 func (QualityAgentConversationStoragePolicy) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{9}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{16}
 }
 
 // QualityAgentExternalIdentityStatus is whether an external identity still maps
@@ -582,11 +954,11 @@ func (x QualityAgentExternalIdentityStatus) String() string {
 }
 
 func (QualityAgentExternalIdentityStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[10].Descriptor()
+	return file_store_agent_im_proto_enumTypes[17].Descriptor()
 }
 
 func (QualityAgentExternalIdentityStatus) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[10]
+	return &file_store_agent_im_proto_enumTypes[17]
 }
 
 func (x QualityAgentExternalIdentityStatus) Number() protoreflect.EnumNumber {
@@ -595,7 +967,7 @@ func (x QualityAgentExternalIdentityStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentExternalIdentityStatus.Descriptor instead.
 func (QualityAgentExternalIdentityStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{10}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{17}
 }
 
 // QualityAgentChannelEventStatus is the inbound event inbox state.
@@ -641,11 +1013,11 @@ func (x QualityAgentChannelEventStatus) String() string {
 }
 
 func (QualityAgentChannelEventStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[11].Descriptor()
+	return file_store_agent_im_proto_enumTypes[18].Descriptor()
 }
 
 func (QualityAgentChannelEventStatus) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[11]
+	return &file_store_agent_im_proto_enumTypes[18]
 }
 
 func (x QualityAgentChannelEventStatus) Number() protoreflect.EnumNumber {
@@ -654,7 +1026,7 @@ func (x QualityAgentChannelEventStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentChannelEventStatus.Descriptor instead.
 func (QualityAgentChannelEventStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{11}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{18}
 }
 
 // QualityAgentOutboundKind is the outbound message body format.
@@ -705,11 +1077,11 @@ func (x QualityAgentOutboundKind) String() string {
 }
 
 func (QualityAgentOutboundKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[12].Descriptor()
+	return file_store_agent_im_proto_enumTypes[19].Descriptor()
 }
 
 func (QualityAgentOutboundKind) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[12]
+	return &file_store_agent_im_proto_enumTypes[19]
 }
 
 func (x QualityAgentOutboundKind) Number() protoreflect.EnumNumber {
@@ -718,7 +1090,7 @@ func (x QualityAgentOutboundKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentOutboundKind.Descriptor instead.
 func (QualityAgentOutboundKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{12}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{19}
 }
 
 // QualityAgentOutboundState is the outbox row lifecycle.
@@ -764,11 +1136,11 @@ func (x QualityAgentOutboundState) String() string {
 }
 
 func (QualityAgentOutboundState) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[13].Descriptor()
+	return file_store_agent_im_proto_enumTypes[20].Descriptor()
 }
 
 func (QualityAgentOutboundState) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[13]
+	return &file_store_agent_im_proto_enumTypes[20]
 }
 
 func (x QualityAgentOutboundState) Number() protoreflect.EnumNumber {
@@ -777,7 +1149,7 @@ func (x QualityAgentOutboundState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentOutboundState.Descriptor instead.
 func (QualityAgentOutboundState) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{13}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{20}
 }
 
 // QualityAgentActionKind is the frozen-plan action a group member asked the
@@ -822,11 +1194,11 @@ func (x QualityAgentActionKind) String() string {
 }
 
 func (QualityAgentActionKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[14].Descriptor()
+	return file_store_agent_im_proto_enumTypes[21].Descriptor()
 }
 
 func (QualityAgentActionKind) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[14]
+	return &file_store_agent_im_proto_enumTypes[21]
 }
 
 func (x QualityAgentActionKind) Number() protoreflect.EnumNumber {
@@ -835,7 +1207,7 @@ func (x QualityAgentActionKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentActionKind.Descriptor instead.
 func (QualityAgentActionKind) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{14}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{21}
 }
 
 // QualityAgentActionApprovalStatus is the action approval lifecycle. PENDING
@@ -896,11 +1268,11 @@ func (x QualityAgentActionApprovalStatus) String() string {
 }
 
 func (QualityAgentActionApprovalStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_store_agent_im_proto_enumTypes[15].Descriptor()
+	return file_store_agent_im_proto_enumTypes[22].Descriptor()
 }
 
 func (QualityAgentActionApprovalStatus) Type() protoreflect.EnumType {
-	return &file_store_agent_im_proto_enumTypes[15]
+	return &file_store_agent_im_proto_enumTypes[22]
 }
 
 func (x QualityAgentActionApprovalStatus) Number() protoreflect.EnumNumber {
@@ -909,7 +1281,7 @@ func (x QualityAgentActionApprovalStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use QualityAgentActionApprovalStatus.Descriptor instead.
 func (QualityAgentActionApprovalStatus) EnumDescriptor() ([]byte, []int) {
-	return file_store_agent_im_proto_rawDescGZIP(), []int{15}
+	return file_store_agent_im_proto_rawDescGZIP(), []int{22}
 }
 
 // QualityAgentRoomMention is one @mention parsed from an inbound message. It keeps
@@ -1589,7 +1961,42 @@ const file_store_agent_im_proto_rawDesc = "" +
 	"'QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL\x10\x05*x\n" +
 	"\x1bQualityAgentChannelProvider\x12.\n" +
 	"*QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED\x10\x00\x12)\n" +
-	"%QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU\x10\x01*\x9e\x01\n" +
+	"%QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU\x10\x01*\xa2\x01\n" +
+	"\n" +
+	"ImProvider\x12\x1b\n" +
+	"\x17IM_PROVIDER_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12IM_PROVIDER_FEISHU\x10\x01\x12\x18\n" +
+	"\x14IM_PROVIDER_DINGTALK\x10\x02\x12\x15\n" +
+	"\x11IM_PROVIDER_WECOM\x10\x03\x12\x15\n" +
+	"\x11IM_PROVIDER_SLACK\x10\x04\x12\x17\n" +
+	"\x13IM_PROVIDER_MSTEAMS\x10\x05*\x91\x01\n" +
+	"\x14ImAccountSubjectKind\x12'\n" +
+	"#IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eIM_ACCOUNT_SUBJECT_KIND_STABLE\x10\x01\x12,\n" +
+	"(IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK\x10\x02*\xa8\x01\n" +
+	"\x13ImAccountLinkMethod\x12&\n" +
+	"\"IM_ACCOUNT_LINK_METHOD_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eIM_ACCOUNT_LINK_METHOD_DM_CODE\x10\x01\x12#\n" +
+	"\x1fIM_ACCOUNT_LINK_METHOD_MIGRATED\x10\x02\x12 \n" +
+	"\x1cIM_ACCOUNT_LINK_METHOD_OAUTH\x10\x03*q\n" +
+	"\x0fImAccountStatus\x12!\n" +
+	"\x1dIM_ACCOUNT_STATUS_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18IM_ACCOUNT_STATUS_ACTIVE\x10\x01\x12\x1d\n" +
+	"\x19IM_ACCOUNT_STATUS_REVOKED\x10\x02*\xad\x01\n" +
+	"\x14ImAccountAliasOrigin\x12'\n" +
+	"#IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED\x10\x00\x12 \n" +
+	"\x1cIM_ACCOUNT_ALIAS_ORIGIN_LINK\x10\x01\x12$\n" +
+	" IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED\x10\x02\x12$\n" +
+	" IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED\x10\x03*\x88\x01\n" +
+	"\x14ImAccountAliasStatus\x12'\n" +
+	"#IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eIM_ACCOUNT_ALIAS_STATUS_ACTIVE\x10\x01\x12#\n" +
+	"\x1fIM_ACCOUNT_ALIAS_STATUS_REVOKED\x10\x02*\xe9\x01\n" +
+	"\x16ImIdentityConflictKind\x12)\n" +
+	"%IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED\x10\x00\x127\n" +
+	"3IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL\x10\x01\x123\n" +
+	"/IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH\x10\x02\x126\n" +
+	"2IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT\x10\x03*\x9e\x01\n" +
 	"\x19QualityAgentChannelStatus\x12,\n" +
 	"(QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED\x10\x00\x12)\n" +
 	"%QUALITY_AGENT_CHANNEL_STATUS_DISABLED\x10\x01\x12(\n" +
@@ -1676,34 +2083,41 @@ func file_store_agent_im_proto_rawDescGZIP() []byte {
 	return file_store_agent_im_proto_rawDescData
 }
 
-var file_store_agent_im_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
+var file_store_agent_im_proto_enumTypes = make([]protoimpl.EnumInfo, 23)
 var file_store_agent_im_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_store_agent_im_proto_goTypes = []any{
 	(QualityAgentConversationKind)(0),            // 0: metaxisdata.store.QualityAgentConversationKind
 	(QualityAgentRoomSenderKind)(0),              // 1: metaxisdata.store.QualityAgentRoomSenderKind
 	(QualityAgentChannelProvider)(0),             // 2: metaxisdata.store.QualityAgentChannelProvider
-	(QualityAgentChannelStatus)(0),               // 3: metaxisdata.store.QualityAgentChannelStatus
-	(QualityAgentChannelBindingStatus)(0),        // 4: metaxisdata.store.QualityAgentChannelBindingStatus
-	(QualityAgentConversationBindingStatus)(0),   // 5: metaxisdata.store.QualityAgentConversationBindingStatus
-	(QualityAgentConversationBindingChatType)(0), // 6: metaxisdata.store.QualityAgentConversationBindingChatType
-	(QualityAgentConversationBindingPolicy)(0),   // 7: metaxisdata.store.QualityAgentConversationBindingPolicy
-	(QualityAgentConversationWakePolicy)(0),      // 8: metaxisdata.store.QualityAgentConversationWakePolicy
-	(QualityAgentConversationStoragePolicy)(0),   // 9: metaxisdata.store.QualityAgentConversationStoragePolicy
-	(QualityAgentExternalIdentityStatus)(0),      // 10: metaxisdata.store.QualityAgentExternalIdentityStatus
-	(QualityAgentChannelEventStatus)(0),          // 11: metaxisdata.store.QualityAgentChannelEventStatus
-	(QualityAgentOutboundKind)(0),                // 12: metaxisdata.store.QualityAgentOutboundKind
-	(QualityAgentOutboundState)(0),               // 13: metaxisdata.store.QualityAgentOutboundState
-	(QualityAgentActionKind)(0),                  // 14: metaxisdata.store.QualityAgentActionKind
-	(QualityAgentActionApprovalStatus)(0),        // 15: metaxisdata.store.QualityAgentActionApprovalStatus
-	(*QualityAgentRoomMention)(nil),              // 16: metaxisdata.store.QualityAgentRoomMention
-	(*QualityAgentRoomMentionList)(nil),          // 17: metaxisdata.store.QualityAgentRoomMentionList
-	(*QualityAgentPlannedDraft)(nil),             // 18: metaxisdata.store.QualityAgentPlannedDraft
-	(*QualityAgentActionPlan)(nil),               // 19: metaxisdata.store.QualityAgentActionPlan
-	(*QualityAgentActionExecutionResult)(nil),    // 20: metaxisdata.store.QualityAgentActionExecutionResult
+	(ImProvider)(0),                              // 3: metaxisdata.store.ImProvider
+	(ImAccountSubjectKind)(0),                    // 4: metaxisdata.store.ImAccountSubjectKind
+	(ImAccountLinkMethod)(0),                     // 5: metaxisdata.store.ImAccountLinkMethod
+	(ImAccountStatus)(0),                         // 6: metaxisdata.store.ImAccountStatus
+	(ImAccountAliasOrigin)(0),                    // 7: metaxisdata.store.ImAccountAliasOrigin
+	(ImAccountAliasStatus)(0),                    // 8: metaxisdata.store.ImAccountAliasStatus
+	(ImIdentityConflictKind)(0),                  // 9: metaxisdata.store.ImIdentityConflictKind
+	(QualityAgentChannelStatus)(0),               // 10: metaxisdata.store.QualityAgentChannelStatus
+	(QualityAgentChannelBindingStatus)(0),        // 11: metaxisdata.store.QualityAgentChannelBindingStatus
+	(QualityAgentConversationBindingStatus)(0),   // 12: metaxisdata.store.QualityAgentConversationBindingStatus
+	(QualityAgentConversationBindingChatType)(0), // 13: metaxisdata.store.QualityAgentConversationBindingChatType
+	(QualityAgentConversationBindingPolicy)(0),   // 14: metaxisdata.store.QualityAgentConversationBindingPolicy
+	(QualityAgentConversationWakePolicy)(0),      // 15: metaxisdata.store.QualityAgentConversationWakePolicy
+	(QualityAgentConversationStoragePolicy)(0),   // 16: metaxisdata.store.QualityAgentConversationStoragePolicy
+	(QualityAgentExternalIdentityStatus)(0),      // 17: metaxisdata.store.QualityAgentExternalIdentityStatus
+	(QualityAgentChannelEventStatus)(0),          // 18: metaxisdata.store.QualityAgentChannelEventStatus
+	(QualityAgentOutboundKind)(0),                // 19: metaxisdata.store.QualityAgentOutboundKind
+	(QualityAgentOutboundState)(0),               // 20: metaxisdata.store.QualityAgentOutboundState
+	(QualityAgentActionKind)(0),                  // 21: metaxisdata.store.QualityAgentActionKind
+	(QualityAgentActionApprovalStatus)(0),        // 22: metaxisdata.store.QualityAgentActionApprovalStatus
+	(*QualityAgentRoomMention)(nil),              // 23: metaxisdata.store.QualityAgentRoomMention
+	(*QualityAgentRoomMentionList)(nil),          // 24: metaxisdata.store.QualityAgentRoomMentionList
+	(*QualityAgentPlannedDraft)(nil),             // 25: metaxisdata.store.QualityAgentPlannedDraft
+	(*QualityAgentActionPlan)(nil),               // 26: metaxisdata.store.QualityAgentActionPlan
+	(*QualityAgentActionExecutionResult)(nil),    // 27: metaxisdata.store.QualityAgentActionExecutionResult
 }
 var file_store_agent_im_proto_depIdxs = []int32{
-	16, // 0: metaxisdata.store.QualityAgentRoomMentionList.mentions:type_name -> metaxisdata.store.QualityAgentRoomMention
-	18, // 1: metaxisdata.store.QualityAgentActionPlan.drafts:type_name -> metaxisdata.store.QualityAgentPlannedDraft
+	23, // 0: metaxisdata.store.QualityAgentRoomMentionList.mentions:type_name -> metaxisdata.store.QualityAgentRoomMention
+	25, // 1: metaxisdata.store.QualityAgentActionPlan.drafts:type_name -> metaxisdata.store.QualityAgentPlannedDraft
 	2,  // [2:2] is the sub-list for method output_type
 	2,  // [2:2] is the sub-list for method input_type
 	2,  // [2:2] is the sub-list for extension type_name
@@ -1721,7 +2135,7 @@ func file_store_agent_im_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_agent_im_proto_rawDesc), len(file_store_agent_im_proto_rawDesc)),
-			NumEnums:      16,
+			NumEnums:      23,
 			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,

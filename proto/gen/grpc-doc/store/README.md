@@ -10,6 +10,13 @@
     - [QualityAgentRoomMention](#metaxisdata-store-QualityAgentRoomMention)
     - [QualityAgentRoomMentionList](#metaxisdata-store-QualityAgentRoomMentionList)
   
+    - [ImAccountAliasOrigin](#metaxisdata-store-ImAccountAliasOrigin)
+    - [ImAccountAliasStatus](#metaxisdata-store-ImAccountAliasStatus)
+    - [ImAccountLinkMethod](#metaxisdata-store-ImAccountLinkMethod)
+    - [ImAccountStatus](#metaxisdata-store-ImAccountStatus)
+    - [ImAccountSubjectKind](#metaxisdata-store-ImAccountSubjectKind)
+    - [ImIdentityConflictKind](#metaxisdata-store-ImIdentityConflictKind)
+    - [ImProvider](#metaxisdata-store-ImProvider)
     - [QualityAgentActionApprovalStatus](#metaxisdata-store-QualityAgentActionApprovalStatus)
     - [QualityAgentActionKind](#metaxisdata-store-QualityAgentActionKind)
     - [QualityAgentChannelBindingStatus](#metaxisdata-store-QualityAgentChannelBindingStatus)
@@ -452,6 +459,107 @@ quality_agent_room_message.mentions.
 
 
  
+
+
+<a name="metaxisdata-store-ImAccountAliasOrigin"></a>
+
+### ImAccountAliasOrigin
+ImAccountAliasOrigin says how a channel-local alias was learned.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED | 0 |  |
+| IM_ACCOUNT_ALIAS_ORIGIN_LINK | 1 |  |
+| IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED | 2 |  |
+| IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED | 3 |  |
+
+
+
+<a name="metaxisdata-store-ImAccountAliasStatus"></a>
+
+### ImAccountAliasStatus
+ImAccountAliasStatus is whether a channel-local alias may resolve.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED | 0 |  |
+| IM_ACCOUNT_ALIAS_STATUS_ACTIVE | 1 |  |
+| IM_ACCOUNT_ALIAS_STATUS_REVOKED | 2 |  |
+
+
+
+<a name="metaxisdata-store-ImAccountLinkMethod"></a>
+
+### ImAccountLinkMethod
+ImAccountLinkMethod is how a user proved control of an IM account.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_ACCOUNT_LINK_METHOD_UNSPECIFIED | 0 |  |
+| IM_ACCOUNT_LINK_METHOD_DM_CODE | 1 |  |
+| IM_ACCOUNT_LINK_METHOD_MIGRATED | 2 |  |
+| IM_ACCOUNT_LINK_METHOD_OAUTH | 3 |  |
+
+
+
+<a name="metaxisdata-store-ImAccountStatus"></a>
+
+### ImAccountStatus
+ImAccountStatus is whether a linked IM account still maps to a product user.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_ACCOUNT_STATUS_UNSPECIFIED | 0 |  |
+| IM_ACCOUNT_STATUS_ACTIVE | 1 |  |
+| IM_ACCOUNT_STATUS_REVOKED | 2 |  |
+
+
+
+<a name="metaxisdata-store-ImAccountSubjectKind"></a>
+
+### ImAccountSubjectKind
+ImAccountSubjectKind says how stable an IM account&#39;s subject key is. A
+STABLE key can resolve across applications of one issuer; OPEN_ID_FALLBACK is
+scoped to one application and only resolves through a channel alias.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED | 0 |  |
+| IM_ACCOUNT_SUBJECT_KIND_STABLE | 1 |  |
+| IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK | 2 |  |
+
+
+
+<a name="metaxisdata-store-ImIdentityConflictKind"></a>
+
+### ImIdentityConflictKind
+ImIdentityConflictKind names what produced a stored identity conflict.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED | 0 |  |
+| IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL | 1 |  |
+| IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH | 2 |  |
+| IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT | 3 |  |
+
+
+
+<a name="metaxisdata-store-ImProvider"></a>
+
+### ImProvider
+ImProvider is the instant-messaging platform that owns a user&#39;s linked IM
+account. It is independent of QualityAgentChannelProvider so a future provider
+can add user accounts before it gains a channel runtime.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_PROVIDER_UNSPECIFIED | 0 |  |
+| IM_PROVIDER_FEISHU | 1 |  |
+| IM_PROVIDER_DINGTALK | 2 |  |
+| IM_PROVIDER_WECOM | 3 |  |
+| IM_PROVIDER_SLACK | 4 |  |
+| IM_PROVIDER_MSTEAMS | 5 |  |
+
 
 
 <a name="metaxisdata-store-QualityAgentActionApprovalStatus"></a>

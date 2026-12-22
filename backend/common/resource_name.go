@@ -34,6 +34,9 @@ const (
 	APIKeyPrefix               = "openlineage/apiKeys/"
 	ApplicationNamePrefix      = "applications/"
 	ConnectedAppNamePrefix     = "connectedApps/"
+	// ImAccountPrefix is the collection segment of a linked IM account's
+	// resource name: users/{user}/imAccounts/{account}.
+	ImAccountPrefix            = "imAccounts/"
 	NotificationPrefix         = "notifications/"
 	NotificationChannelPrefix  = "notificationChannels/"
 	NotificationDeliveryPrefix = "notificationDeliveries/"
@@ -313,6 +316,29 @@ func FormatNotification(workspaceID string, id int64) string {
 
 func FormatUserUID(uid int) string {
 	return fmt.Sprintf("%s%d", UserNamePrefix, uid)
+}
+
+// FormatImAccount returns the resource name of one user-linked IM account:
+// users/{user}/imAccounts/{account}.
+func FormatImAccount(userID int, accountID string) string {
+	return fmt.Sprintf("%s%d/%s%s", UserNamePrefix, userID, ImAccountPrefix, accountID)
+}
+
+// ParseImAccountName splits a linked IM account resource name into its user id
+// and account resource id. The account id must be a URL-path-safe resource id.
+func ParseImAccountName(name string) (int, string, error) {
+	tokens, err := GetNameParentTokens(name, UserNamePrefix, ImAccountPrefix)
+	if err != nil {
+		return 0, "", err
+	}
+	userID, err := strconv.Atoi(tokens[0])
+	if err != nil {
+		return 0, "", errors.Errorf("invalid user id %q", tokens[0])
+	}
+	if !IsValidResourceID(tokens[1]) {
+		return 0, "", errors.Errorf("invalid IM account id %q", tokens[1])
+	}
+	return userID, tokens[1], nil
 }
 
 func FormatGroupEmail(email string) string {

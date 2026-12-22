@@ -200,6 +200,34 @@
               
               
                 <li>
+                  <a href="#metaxisdata.store.ImAccountAliasOrigin"><span class="badge">E</span>ImAccountAliasOrigin</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ImAccountAliasStatus"><span class="badge">E</span>ImAccountAliasStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ImAccountLinkMethod"><span class="badge">E</span>ImAccountLinkMethod</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ImAccountStatus"><span class="badge">E</span>ImAccountStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ImAccountSubjectKind"><span class="badge">E</span>ImAccountSubjectKind</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ImIdentityConflictKind"><span class="badge">E</span>ImIdentityConflictKind</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ImProvider"><span class="badge">E</span>ImProvider</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.store.QualityAgentActionApprovalStatus"><span class="badge">E</span>QualityAgentActionApprovalStatus</a>
                 </li>
               
@@ -1868,6 +1896,245 @@
         
       
 
+      
+        <h3 id="metaxisdata.store.ImAccountAliasOrigin">ImAccountAliasOrigin</h3>
+        <p>ImAccountAliasOrigin says how a channel-local alias was learned.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_ALIAS_ORIGIN_LINK</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ImAccountAliasStatus">ImAccountAliasStatus</h3>
+        <p>ImAccountAliasStatus is whether a channel-local alias may resolve.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_ALIAS_STATUS_ACTIVE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_ALIAS_STATUS_REVOKED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ImAccountLinkMethod">ImAccountLinkMethod</h3>
+        <p>ImAccountLinkMethod is how a user proved control of an IM account.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_ACCOUNT_LINK_METHOD_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_LINK_METHOD_DM_CODE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_LINK_METHOD_MIGRATED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_LINK_METHOD_OAUTH</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ImAccountStatus">ImAccountStatus</h3>
+        <p>ImAccountStatus is whether a linked IM account still maps to a product user.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_ACCOUNT_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_STATUS_ACTIVE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_STATUS_REVOKED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ImAccountSubjectKind">ImAccountSubjectKind</h3>
+        <p>ImAccountSubjectKind says how stable an IM account's subject key is. A</p><p>STABLE key can resolve across applications of one issuer; OPEN_ID_FALLBACK is</p><p>scoped to one application and only resolves through a channel alias.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_SUBJECT_KIND_STABLE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ImIdentityConflictKind">ImIdentityConflictKind</h3>
+        <p>ImIdentityConflictKind names what produced a stored identity conflict.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ImProvider">ImProvider</h3>
+        <p>ImProvider is the instant-messaging platform that owns a user's linked IM</p><p>account. It is independent of QualityAgentChannelProvider so a future provider</p><p>can add user accounts before it gains a channel runtime.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_PROVIDER_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_FEISHU</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_DINGTALK</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_WECOM</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_SLACK</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_MSTEAMS</td>
+                <td>5</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
       
         <h3 id="metaxisdata.store.QualityAgentActionApprovalStatus">QualityAgentActionApprovalStatus</h3>
         <p>QualityAgentActionApprovalStatus is the action approval lifecycle. PENDING</p><p>can become APPROVED, DENIED, EXPIRED or CANCELLED; APPROVED becomes EXECUTING,</p><p>and EXECUTING ends EXECUTED, FAILED or STALE. EXECUTED/FAILED/STALE/DENIED/</p><p>EXPIRED/CANCELLED are terminal.</p>

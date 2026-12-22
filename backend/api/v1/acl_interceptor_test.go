@@ -234,6 +234,15 @@ var unannotatedMethods = map[string]bool{
 	// becoming the default.
 	"metaxisdata.v1.ConnectedAppService.ListConnectedApps":  true,
 	"metaxisdata.v1.ConnectedAppService.RevokeConnectedApp": true,
+	// Linked IM accounts have the same cross-audience shape: a user manages their
+	// own accounts and an administrator reads/unlinks another user's. The handlers
+	// scope to the caller and widen only after users.get / users.update resolves,
+	// so no single permission annotation can express the rule. The admin conflict
+	// list is the one method in the service that is admin-only and carries the
+	// users.update annotation instead.
+	"metaxisdata.v1.ImAccountService.ListImAccounts":   true,
+	"metaxisdata.v1.ImAccountService.CreateImLinkCode": true,
+	"metaxisdata.v1.ImAccountService.UnlinkImAccount":  true,
 	// A citation number can point at four entity kinds with different read rules,
 	// so no single catalog permission expresses it: the handler resolves the
 	// number, then applies the kind's own gate (the read baseline for an issue, a

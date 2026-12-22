@@ -3020,6 +3020,77 @@
         
           
           <li>
+            <a href="#v1%2fim_account_service.proto">v1/im_account_service.proto</a>
+            <ul>
+              
+                <li>
+                  <a href="#metaxisdata.v1.CreateImLinkCodeRequest"><span class="badge">M</span>CreateImLinkCodeRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImAccount"><span class="badge">M</span>ImAccount</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImAccountChannel"><span class="badge">M</span>ImAccountChannel</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImIdentityConflict"><span class="badge">M</span>ImIdentityConflict</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImLinkCode"><span class="badge">M</span>ImLinkCode</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListImAccountsRequest"><span class="badge">M</span>ListImAccountsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListImAccountsResponse"><span class="badge">M</span>ListImAccountsResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListImIdentityConflictsRequest"><span class="badge">M</span>ListImIdentityConflictsRequest</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ListImIdentityConflictsResponse"><span class="badge">M</span>ListImIdentityConflictsResponse</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.UnlinkImAccountRequest"><span class="badge">M</span>UnlinkImAccountRequest</a>
+                </li>
+              
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImAccountLinkMethod"><span class="badge">E</span>ImAccountLinkMethod</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImAccountStatus"><span class="badge">E</span>ImAccountStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImIdentityConflictKind"><span class="badge">E</span>ImIdentityConflictKind</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImProvider"><span class="badge">E</span>ImProvider</a>
+                </li>
+              
+              
+              
+                <li>
+                  <a href="#metaxisdata.v1.ImAccountService"><span class="badge">S</span>ImAccountService</a>
+                </li>
+              
+            </ul>
+          </li>
+        
+          
+          <li>
             <a href="#v1%2flineage_service.proto">v1/lineage_service.proto</a>
             <ul>
               
@@ -40143,6 +40214,712 @@ behind the same permission: this edits a provider&#39;s configuration, and
                 <td>POST</td>
                 <td>/v1/identityProviderBindings:delete</td>
                 <td>*</td>
+              </tr>
+              
+            
+            </tbody>
+          </table>
+          
+        
+    
+      
+      <div class="file-heading">
+        <h2 id="v1/im_account_service.proto">v1/im_account_service.proto</h2><a href="#title">Top</a>
+      </div>
+      <p></p>
+
+      
+        <h3 id="metaxisdata.v1.CreateImLinkCodeRequest">CreateImLinkCodeRequest</h3>
+        <p>CreateImLinkCodeRequest asks for a one-time provider-level link code.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}. Must be the caller. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>provider</td>
+                  <td><a href="#metaxisdata.v1.ImProvider">ImProvider</a></td>
+                  <td></td>
+                  <td><p>The provider whose agent bots may redeem the code. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ImAccount">ImAccount</h3>
+        <p>ImAccount is one product-user IM account. It exposes no issuer, subject, open</p><p>id or other platform identifier; those stay server-side.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}/imAccounts/{account} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>provider</td>
+                  <td><a href="#metaxisdata.v1.ImProvider">ImProvider</a></td>
+                  <td></td>
+                  <td><p>The provider that issued the account. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The product display name snapshot for the account. It is display text only;
+recognition never matches on a name. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>link_method</td>
+                  <td><a href="#metaxisdata.v1.ImAccountLinkMethod">ImAccountLinkMethod</a></td>
+                  <td></td>
+                  <td><p>How the user proved control of the account. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>status</td>
+                  <td><a href="#metaxisdata.v1.ImAccountStatus">ImAccountStatus</a></td>
+                  <td></td>
+                  <td><p>Whether the account is active. Only active accounts are listed. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>linked_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the account was linked. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>recognized_channels</td>
+                  <td><a href="#metaxisdata.v1.ImAccountChannel">ImAccountChannel</a></td>
+                  <td>repeated</td>
+                  <td><p>The agent channels that currently recognize this account. Labels are for
+display; they carry no platform identifiers. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ImAccountChannel">ImAccountChannel</h3>
+        <p>ImAccountChannel is one agent channel whose bot recognizes an IM account. The</p><p>label fields are display text and may be empty when a channel has no bound</p><p>agent or bot name.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>channel</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>channel_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>bot_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgents/{agent}; empty when unbound. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>agent_display_name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ImIdentityConflict">ImIdentityConflict</h3>
+        <p>ImIdentityConflict is one identity conflict for an administrator to inspect.</p><p>Migration rows carry the legacy row's resource id and the conflicting account</p><p>identifiers; runtime rows carry the channel and no raw user identifiers.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>kind</td>
+                  <td><a href="#metaxisdata.v1.ImIdentityConflictKind">ImIdentityConflictKind</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>channel</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}/qualityAgentChannels/{channel} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>principal</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}; set when the conflict names one product user. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>legacy_identity</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The resource id of the legacy quality_agent_external_identity row for a
+migration conflict; empty for a runtime conflict. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>tenant_key</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The legacy tenant key for a migration conflict; empty for a runtime
+conflict. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>union_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The legacy union id for a migration conflict; empty for a runtime conflict. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>reason</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A short machine-readable reason. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>create_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the conflict was first recorded. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ImLinkCode">ImLinkCode</h3>
+        <p>ImLinkCode is a one-time code shown to the signed-in user. The code and its</p><p>command are credentials until they expire; the permanent audit ledger redacts</p><p>both.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>code</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The short code the user sends after the &#34;link&#34; verb. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>link_command</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The complete direct-message command, e.g. &#34;link ABCD234567&#34;. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>expires_at</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the code stops working. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>provider</td>
+                  <td><a href="#metaxisdata.v1.ImProvider">ImProvider</a></td>
+                  <td></td>
+                  <td><p>The provider the code belongs to. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListImAccountsRequest">ListImAccountsRequest</h3>
+        <p>ListImAccountsRequest lists a user's active IM accounts.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListImAccountsResponse">ListImAccountsResponse</h3>
+        <p>ListImAccountsResponse is the account list and the redeemable providers.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>im_accounts</td>
+                  <td><a href="#metaxisdata.v1.ImAccount">ImAccount</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>available_providers</td>
+                  <td><a href="#metaxisdata.v1.ImProvider">ImProvider</a></td>
+                  <td>repeated</td>
+                  <td><p>Providers with at least one enabled channel bound to an agent, i.e. the
+providers a link code can currently be redeemed on. Empty when the
+workspace has no usable agent channel. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListImIdentityConflictsRequest">ListImIdentityConflictsRequest</h3>
+        <p>ListImIdentityConflictsRequest lists identity conflicts.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>parent</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: workspaces/{workspace}. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_size</td>
+                  <td><a href="#int32">int32</a></td>
+                  <td></td>
+                  <td><p>The maximum number of conflicts to return. If unspecified, at most 50 are
+returned. The maximum value is 500; values above 500 are coerced to 500. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A page token, received from a previous ListImIdentityConflicts call. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.ListImIdentityConflictsResponse">ListImIdentityConflictsResponse</h3>
+        <p>ListImIdentityConflictsResponse is one page of conflicts.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>conflicts</td>
+                  <td><a href="#metaxisdata.v1.ImIdentityConflict">ImIdentityConflict</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>next_page_token</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>A token, which can be sent as page_token to retrieve the next page. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.UnlinkImAccountRequest">UnlinkImAccountRequest</h3>
+        <p>UnlinkImAccountRequest unlinks one IM account.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: users/{user}/imAccounts/{account} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>reason</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Why an administrator unlinked another user&#39;s account. Required when the
+caller is not the account&#39;s user; optional for self-service. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+
+      
+        <h3 id="metaxisdata.v1.ImAccountLinkMethod">ImAccountLinkMethod</h3>
+        <p>ImAccountLinkMethod is how the user proved control of the IM account.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_ACCOUNT_LINK_METHOD_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_LINK_METHOD_DM_CODE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_LINK_METHOD_MIGRATED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_LINK_METHOD_OAUTH</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.ImAccountStatus">ImAccountStatus</h3>
+        <p>ImAccountStatus is whether the linked account is active.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_ACCOUNT_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_STATUS_ACTIVE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_ACCOUNT_STATUS_REVOKED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.ImIdentityConflictKind">ImIdentityConflictKind</h3>
+        <p>ImIdentityConflictKind names what produced a conflict.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL</td>
+                <td>1</td>
+                <td><p>Two legacy per-channel links on the same IM account belonged to different
+product users. The migration kept both as fallback accounts and left this
+row for an administrator to resolve.</p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH</td>
+                <td>2</td>
+                <td><p>A channel alias and the stable account key resolved to different accounts.
+The resolver failed closed and kept this row for inspection.</p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT</td>
+                <td>3</td>
+                <td><p>A stable account would have received a second alias in a channel where the
+same principal already has another active alias. The resolver did not
+create it automatically.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.v1.ImProvider">ImProvider</h3>
+        <p>ImProvider is the instant-messaging platform a linked account belongs to.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>IM_PROVIDER_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_FEISHU</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_DINGTALK</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_WECOM</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_SLACK</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>IM_PROVIDER_MSTEAMS</td>
+                <td>5</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+
+      
+
+      
+        <h3 id="metaxisdata.v1.ImAccountService">ImAccountService</h3>
+        <p>ImAccountService manages the IM accounts a product user has linked to their</p><p>account. Linking is optional: it never grants product permissions, owner</p><p>authority or a login, and product features keep working without any link.</p><p>One linked account is an IM platform account within an issuer (for Feishu, a</p><p>tenant/developer scope); channel-local identifiers are aliases. A user may</p><p>link several accounts and unlink one without touching the others.</p><p>No method carries a (metaxisdata.v1.permission) annotation except the admin</p><p>conflict read: the same call serves a user managing their own account and an</p><p>administrator acting for another user, so each handler scopes its query and</p><p>authorizes the widen itself. The widen checks use metaxisdata.users.get for</p><p>reading another user's accounts and metaxisdata.users.update for unlinking</p><p>them.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Method Name</td><td>Request Type</td><td>Response Type</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>ListImAccounts</td>
+                <td><a href="#metaxisdata.v1.ListImAccountsRequest">ListImAccountsRequest</a></td>
+                <td><a href="#metaxisdata.v1.ListImAccountsResponse">ListImAccountsResponse</a></td>
+                <td><p>List a user&#39;s active linked IM accounts. The caller may read their own
+accounts; reading another user&#39;s accounts requires metaxisdata.users.get.
+The response also names the providers the workspace can currently redeem,
+i.e. providers with an enabled channel bound to an agent.</p></td>
+              </tr>
+            
+              <tr>
+                <td>CreateImLinkCode</td>
+                <td><a href="#metaxisdata.v1.CreateImLinkCodeRequest">CreateImLinkCodeRequest</a></td>
+                <td><a href="#metaxisdata.v1.ImLinkCode">ImLinkCode</a></td>
+                <td><p>Create a provider-level one-time link code for the caller. The caller sends
+&#34;link &lt;code&gt;&#34; to any agent bot of that provider in a direct message. Only
+the user may create a code for their own account; an administrator cannot
+bind an account on someone else&#39;s behalf.</p></td>
+              </tr>
+            
+              <tr>
+                <td>UnlinkImAccount</td>
+                <td><a href="#metaxisdata.v1.UnlinkImAccountRequest">UnlinkImAccountRequest</a></td>
+                <td><a href="#google.protobuf.Empty">.google.protobuf.Empty</a></td>
+                <td><p>Unlink one of a user&#39;s IM accounts, revoking every channel alias it owns.
+The caller may unlink their own account; unlinking another user&#39;s account
+requires metaxisdata.users.update and a reason. The account&#39;s owner DM
+bindings are revoked; group rooms and history stay.</p></td>
+              </tr>
+            
+              <tr>
+                <td>ListImIdentityConflicts</td>
+                <td><a href="#metaxisdata.v1.ListImIdentityConflictsRequest">ListImIdentityConflictsRequest</a></td>
+                <td><a href="#metaxisdata.v1.ListImIdentityConflictsResponse">ListImIdentityConflictsResponse</a></td>
+                <td><p>List the identity conflicts found while migrating legacy per-channel links
+and while resolving messages. Administrator only. A migration conflict is
+one legacy link for an IM account that was linked to more than one product
+user; the resolver keeps each row on its original channel as a fallback
+account and records the conflict for manual correction.</p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+
+        
+          
+          
+          <h4>Methods with HTTP bindings</h4>
+          <table>
+            <thead>
+              <tr>
+                <td>Method Name</td>
+                <td>Method</td>
+                <td>Pattern</td>
+                <td>Body</td>
+              </tr>
+            </thead>
+            <tbody>
+            
+              
+              
+              <tr>
+                <td>ListImAccounts</td>
+                <td>GET</td>
+                <td>/v1/{parent=users/*}/imAccounts</td>
+                <td></td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>CreateImLinkCode</td>
+                <td>POST</td>
+                <td>/v1/{parent=users/*}/imAccounts:createLinkCode</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>UnlinkImAccount</td>
+                <td>POST</td>
+                <td>/v1/{name=users/*/imAccounts/*}:unlink</td>
+                <td>*</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>ListImIdentityConflicts</td>
+                <td>GET</td>
+                <td>/v1/{parent=workspaces/*}/imIdentityConflicts</td>
+                <td></td>
               </tr>
               
             

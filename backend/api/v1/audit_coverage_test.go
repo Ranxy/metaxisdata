@@ -15,7 +15,7 @@ import (
 // changes durable state belongs in the permanent ledger — especially when the
 // change redirects data or rotates a credential — so the annotation is checked
 // rather than remembered.
-var mutatingMethodPrefixes = []string{"Create", "Update", "Delete", "Set", "Revoke", "Batch"}
+var mutatingMethodPrefixes = []string{"Create", "Update", "Delete", "Unlink", "Set", "Revoke", "Batch"}
 
 // unauditedMutatingMethods is the complete allowlist of writes that deliberately
 // stay out of the ledger. Each entry states why, so adding one is a decision
