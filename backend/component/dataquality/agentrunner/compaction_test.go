@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -40,7 +41,7 @@ func TestMaybeCompactSummarizesTheOldRegion(t *testing.T) {
 	session := testSession()
 	messages := fillerMessages(12)
 
-	tokens, compacted, err := engine.maybeCompact(context.Background(), session, 3, nil, llm.ResolvedConfig{ModelName: "test-model"}, messages, 2_000, false)
+	tokens, compacted, err := engine.maybeCompact(context.Background(), session, 3, nil, llm.ResolvedConfig{ModelName: "test-model"}, messages, 2_000, false, nil)
 	require.NoError(t, err)
 	require.True(t, compacted)
 	require.Positive(t, tokens)
@@ -66,7 +67,7 @@ func TestMaybeCompactSkipsUnderTheTrigger(t *testing.T) {
 	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{{content: "unused"}}), resolveToModel, nil)
 	session := testSession()
 
-	_, compacted, err := engine.maybeCompact(context.Background(), session, 1, nil, llm.ResolvedConfig{ModelName: "test-model"}, fillerMessages(2), 10_000, false)
+	_, compacted, err := engine.maybeCompact(context.Background(), session, 1, nil, llm.ResolvedConfig{ModelName: "test-model"}, fillerMessages(2), 10_000, false, nil)
 	require.NoError(t, err)
 	require.False(t, compacted)
 	require.Empty(t, session.Summary)
@@ -84,13 +85,36 @@ func TestMaybeCompactRejectsANonShrinkingSummary(t *testing.T) {
 	}), resolveToModel, nil)
 	session := testSession()
 	_, compacted, err := engine.maybeCompact(context.Background(), session, 1, nil,
-		llm.ResolvedConfig{ModelName: "test-model"}, fillerMessages(6), 100, false)
+		llm.ResolvedConfig{ModelName: "test-model"}, fillerMessages(6), 100, false, nil)
 	require.NoError(t, err)
 	require.False(t, compacted)
 	require.Empty(t, session.Summary)
+	var spend int64
 	for _, message := range stores.messages {
 		require.NotEqual(t, storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_COMPACTION, message.Role)
+		spend += int64(message.Tokens)
 	}
+	require.Equal(t, int64(110), spend, "the discarded summary's spend is still recorded")
+}
+
+// A compaction call is a model call: the workspace token guard must refuse it before
+// the provider is called when the limit is already spent.
+func TestMaybeCompactRunsTheTokenGuardBeforeItsModelCall(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{
+		{content: "## Next Step\n- (none)"},
+	}), resolveToModel, nil)
+	session := testSession()
+	guard := func(context.Context) error { return dataquality.ErrWorkspaceTokenBudgetExhausted }
+
+	_, compacted, err := engine.maybeCompact(context.Background(), session, 1, nil,
+		llm.ResolvedConfig{ModelName: "test-model"}, fillerMessages(12), 2_000, true, guard)
+	require.ErrorIs(t, err, dataquality.ErrWorkspaceTokenBudgetExhausted)
+	require.False(t, compacted)
+	require.Empty(t, session.Summary)
+	require.Empty(t, stores.messages, "a refused compaction call spends nothing and stores nothing")
 }
 
 // A forced compaction after a provider overflow ignores the trigger and compacts anyway.
@@ -103,7 +127,7 @@ func TestMaybeCompactForcedIgnoresTheTrigger(t *testing.T) {
 	}), resolveToModel, nil)
 	session := testSession()
 	_, compacted, err := engine.maybeCompact(context.Background(), session, 1, nil,
-		llm.ResolvedConfig{ModelName: "test-model"}, fillerMessages(12), 1_000_000, true)
+		llm.ResolvedConfig{ModelName: "test-model"}, fillerMessages(12), 1_000_000, true, nil)
 	require.NoError(t, err)
 	require.True(t, compacted)
 	require.NotEmpty(t, session.Summary)
@@ -122,7 +146,7 @@ func TestMaybeCompactDerivesTheTriggerFromTheModel(t *testing.T) {
 	messages := fillerMessages(12)
 
 	config := llm.ResolvedConfig{ModelName: "test-model", ContextWindow: 12000, MaxOutputTokens: 4096}
-	_, compacted, err := engine.maybeCompact(context.Background(), session, 1, nil, config, messages, 0, false)
+	_, compacted, err := engine.maybeCompact(context.Background(), session, 1, nil, config, messages, 0, false, nil)
 	require.NoError(t, err)
 	require.True(t, compacted)
 }
@@ -179,7 +203,7 @@ func TestMaybeCompactExplainsWhyItSkipped(t *testing.T) {
 			stores := newFakeStore()
 			engine := NewModelEngine(stores, scriptedChat(nil), resolveToModel, nil)
 			_, compacted, err := engine.maybeCompact(context.Background(), testSession(), 1, nil,
-				test.config, fillerMessages(12), test.trigger, false)
+				test.config, fillerMessages(12), test.trigger, false, nil)
 			require.NoError(t, err)
 			require.False(t, compacted)
 			require.Contains(t, engineContents(stores), test.want)

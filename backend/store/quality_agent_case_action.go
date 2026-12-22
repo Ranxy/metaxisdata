@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lib/pq"
 	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -24,12 +23,13 @@ const (
 	QualityAgentCaseActionControl QualityAgentCaseActionKind = 2
 	// QualityAgentCaseActionRun is an immediate execution request.
 	QualityAgentCaseActionRun QualityAgentCaseActionKind = 3
-	// QualityAgentCaseActionPropose is a proposal: it writes no check, so it spends no repair budget.
+	// QualityAgentCaseActionPropose is a proposal: it writes no check; it is listed because
+	// "what did the agent decide" is part of the record.
 	QualityAgentCaseActionPropose QualityAgentCaseActionKind = 4
 )
 
-// QualityAgentCaseActionOutcome is what the write did. Only applied writes are ledgered, so the
-// column exists to keep a refused write from ever being read as a spent budget.
+// QualityAgentCaseActionOutcome is what the write did; only applied writes are ledgered, so the
+// only recorded value is APPLIED.
 type QualityAgentCaseActionOutcome int16
 
 const (
@@ -59,9 +59,9 @@ type QualityAgentCaseActionMessage struct {
 	CreatedAt   time.Time
 }
 
-// RecordQualityAgentCaseAction appends one ledger row. It is the write the budget reads, so it is
-// deliberately an insert with no conflict handling: two writes of the same verb on the same case are
-// two rows, and the budget counts both.
+// RecordQualityAgentCaseAction appends one ledger row. It records an applied write, so it is
+// deliberately an insert with no conflict handling: two writes of the same verb on the same case
+// are two rows in the audit supplement.
 func (s *Store) RecordQualityAgentCaseAction(ctx context.Context, message *QualityAgentCaseActionMessage) (*QualityAgentCaseActionMessage, error) {
 	if message == nil || message.AgentID <= 0 || message.Action == 0 {
 		return nil, common.Errorf(common.Invalid, "a ledger row needs an agent and an action")
@@ -95,20 +95,6 @@ func (s *Store) RecordQualityAgentCaseAction(ctx context.Context, message *Quali
 	stored.Outcome = outcome
 	stored.CreatedAt = createdAt
 	return &stored, nil
-}
-
-// FindQualityAgentCaseActionMessage selects ledger rows for one budget question: how many writes of
-// one kind has this agent spent, in one window, optionally for one check.
-type FindQualityAgentCaseActionMessage struct {
-	AgentID int64
-	// Actions narrows the count to the kinds one budget is spent by. An empty list counts every
-	// kind, which is what a report wants; a budget always names its kinds.
-	Actions []QualityAgentCaseActionKind
-	// RuleID narrows the count to one check. Nil counts the agent's writes across its scope, which
-	// is the budget the repair allowance is expressed in.
-	RuleID *int64
-	// Since is the inclusive start of the window; a zero value counts everything recorded.
-	Since time.Time
 }
 
 // qualityAgentCaseActionColumns lists the ledger columns every read returns, in the order the
@@ -207,31 +193,4 @@ func scanQualityAgentCaseAction(scanner rowScanner) (*QualityAgentCaseActionMess
 	message.Action = QualityAgentCaseActionKind(action)
 	message.Outcome = QualityAgentCaseActionOutcome(outcome)
 	return &message, nil
-}
-
-// CountQualityAgentCaseActions counts the applied writes a budget question asks about.
-func (s *Store) CountQualityAgentCaseActions(ctx context.Context, find *FindQualityAgentCaseActionMessage) (int32, error) {
-	if find == nil || find.AgentID <= 0 || len(find.Actions) == 0 {
-		return 0, common.Errorf(common.Invalid, "a ledger count needs an agent and at least one action")
-	}
-	actions := make([]int16, 0, len(find.Actions))
-	for _, action := range find.Actions {
-		actions = append(actions, int16(action))
-	}
-	args := []any{find.AgentID, pq.Array(actions)}
-	where := "agent_id = $1 AND action = ANY($2)"
-	if find.RuleID != nil {
-		args = append(args, *find.RuleID)
-		where += " AND rule_id = $" + strconv.Itoa(len(args))
-	}
-	if !find.Since.IsZero() {
-		args = append(args, find.Since.UTC())
-		where += " AND created_at >= $" + strconv.Itoa(len(args))
-	}
-	var count int32
-	if err := s.GetDB().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM quality_agent_case_action WHERE `+where, args...).Scan(&count); err != nil {
-		return 0, errors.Wrap(err, "failed to count a quality agent case action")
-	}
-	return count, nil
 }

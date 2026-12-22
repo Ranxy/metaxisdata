@@ -1750,14 +1750,14 @@ CREATE TABLE IF NOT EXISTS quality_agent_enrollment (
     priority INT4 NOT NULL DEFAULT 0,
     -- Human-readable signals behind the score, for example "rules,failing".
     priority_reason TEXT NOT NULL DEFAULT '',
-    -- Why the row is not progressing: a budget, a person or a missing dependency.
+    -- Why the row is not progressing.
     blocked_reason TEXT NOT NULL DEFAULT '',
     session_id INT8 REFERENCES quality_agent_session(id) ON DELETE SET NULL,
     triage_count INT4 NOT NULL DEFAULT 0,
     last_triaged_at TIMESTAMPTZ,
     -- When a dormant row is due for another look; NULL while pending or active.
     next_review_at TIMESTAMPTZ,
-    -- When this target last entered triage; the hourly triage rate's counter.
+    -- When this target last entered triage.
     triage_started_at TIMESTAMPTZ,
     discovered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -2229,17 +2229,16 @@ COMMENT ON COLUMN quality_agent_report.open_case_count IS 'Work items still in p
 -- rewrites the payload and must not erase the doubt that was raised about it.
 ALTER TABLE quality_suggestion ADD COLUMN IF NOT EXISTS concern TEXT NOT NULL DEFAULT '';
 COMMENT ON COLUMN quality_suggestion.concern IS 'The agent''s own objection to its draft; a draft carrying one is never adopted automatically';
--- One row per write an agent made to a check. The ledger answers two questions the case table
--- cannot: how many writes this agent has spent (the budget), and what it did to which check months
--- later (the audit supplement). It is append-only: a row records a write that happened, never a
--- write that was refused.
+-- One row per write an agent made to a check. The ledger is the audit supplement: what the agent did
+-- to which check months later. It is append-only: a row records a write that happened, never a write
+-- that was refused.
 CREATE TABLE IF NOT EXISTS quality_agent_case_action (
     id BIGSERIAL PRIMARY KEY,
     -- The work item the write belonged to. A write without one (an owner-requested run) keeps NULL.
     case_id INT8 REFERENCES quality_agent_case(id) ON DELETE CASCADE,
     agent_id INT4 NOT NULL REFERENCES quality_agent(id) ON DELETE CASCADE,
-    -- The check's target and instance are copied rather than joined: the budget reads by rule and by
-    -- instance, and the ledger stays readable after a rule is archived.
+    -- The check's target and instance are copied rather than joined, so the ledger stays readable
+    -- after a rule is archived.
     target_guid TEXT COLLATE "C" NOT NULL DEFAULT '',
     -- The target's registry type, copied with the GUID so the row renders without a join.
     target_type INT2 NOT NULL DEFAULT 0,
@@ -2263,8 +2262,6 @@ CREATE TABLE IF NOT EXISTS quality_agent_case_action (
 );
 CREATE INDEX IF NOT EXISTS idx_quality_agent_case_action_agent_time
     ON quality_agent_case_action(agent_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_quality_agent_case_action_budget
-    ON quality_agent_case_action(agent_id, action, rule_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quality_agent_case_action_case
     ON quality_agent_case_action(case_id, created_at);
 COMMENT ON TABLE quality_agent_case_action IS 'Append-only ledger of the writes an agent made to checks: the audit supplement';
@@ -2276,19 +2273,20 @@ COMMENT ON COLUMN quality_agent_case_action.outcome IS '1 APPLIED; a refused wri
 -- out was a person finding it in a list. Sessions parked on a decision code are released here: they
 -- wake, re-diagnose from evidence, and either act or hand one case to the owner.
 --
--- Infrastructure blocks are untouched. A budget window or a transient internal error really does stop
--- everything in the session, and those blocks are retryable by design.
+-- Infrastructure blocks are untouched. A spent workspace token limit or a transient internal error
+-- really does stop everything in the session, and those blocks are retryable by design.
 UPDATE quality_agent_session
 SET state = 1, blocked_code = '', blocked_reason = '', next_wake_at = NOW(), updated_at = NOW()
 WHERE state = 3
     AND blocked_code <> ''
     AND blocked_code NOT IN ('token-budget', 'wake-budget', 'internal-error', 'concurrency-limit');
--- A person resuming a blocked session is a decision the budget must not silently overrule: the
--- runner used to grant the resume and then re-block the session seconds later, so the button looked
--- broken. The marker records that a person asked for a wake, and the next budget check spends it
--- instead of refusing the wake. It is cleared as soon as it is used, so it buys exactly one wake.
+-- A person resuming a blocked session is a decision the subagent wake guard must not silently
+-- overrule: the runner used to re-block the session seconds later, so the button looked broken. The
+-- marker records that a person asked for a wake, and the next wake spends it instead of refusing it
+-- at the wake guard. It is cleared as soon as it is used, so it buys exactly one wake; the workspace
+-- token limit is never bypassed.
 ALTER TABLE quality_agent_session ADD COLUMN IF NOT EXISTS manual_resume_at TIMESTAMPTZ;
-COMMENT ON COLUMN quality_agent_session.manual_resume_at IS 'Set when a person resumed the session; the next wake bypasses the hourly budget once and clears it';
+COMMENT ON COLUMN quality_agent_session.manual_resume_at IS 'Set when a person resumed the session; the next wake bypasses the subagent wake guard once and clears it; the workspace token limit is never bypassed';
 
 -- One durable file an agent uploaded out of its sandbox workspace. The row is the
 -- metadata and lifecycle record; the bytes live behind the filestore interface
@@ -3009,7 +3007,7 @@ CREATE INDEX IF NOT EXISTS idx_quality_agent_outbound_message_terminal
 -- Action approvals: a group member's publish request is frozen into a plan and
 -- waits for the agent owner's decision. The independent executor applies the
 -- frozen plan once, re-validating it and recording STALE/FAILED without
--- bypassing run/repair budgets. The table also links the request message and
+-- applying a changed plan. The table also links the request message and
 -- the owner-visible decision, and its revision is the CAS token for decisions.
 CREATE TABLE IF NOT EXISTS quality_agent_action_approval (
     id BIGSERIAL PRIMARY KEY,

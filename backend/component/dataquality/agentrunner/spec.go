@@ -398,7 +398,7 @@ func targetToolSpecs() []toolSpec {
 		},
 		{
 			name: "block_session",
-			description: "Park this session on an infrastructure failure only: a runtime block (spent workspace token limit, subagent wake guard), a transient internal error, a concurrency " +
+			description: "Park this session on an infrastructure failure only: a spent workspace token limit, a transient internal error, or a concurrency " +
 				"limit. The same code must persist for three consecutive wakes before the session parks. A decision about a check goes to " +
 				"escalate_case instead, because a parked session stops every target it covers.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{

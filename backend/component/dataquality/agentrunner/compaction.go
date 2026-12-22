@@ -101,6 +101,7 @@ func (e *Engine) maybeCompact(
 	messages []*store.QualityAgentTranscriptMessage,
 	trigger int,
 	forced bool,
+	beforeModelCall func(context.Context) error,
 ) (int64, bool, error) {
 	if e.chat == nil || len(messages) == 0 {
 		return 0, false, nil
@@ -169,9 +170,20 @@ func (e *Engine) maybeCompact(
 	}
 
 	var (
-		summary string
-		tokens  int64
+		summary  string
+		tokens   int64
+		recorded bool
 	)
+	// A compaction call is model spend even when its summary is rejected or the call
+	// fails. Only an accepted summary writes a COMPACTION row with tokens; every
+	// other outcome records the spend on an engine note so the workspace token
+	// ledger stays complete.
+	defer func() {
+		if tokens > 0 && !recorded {
+			e.recordModelSpend(ctx, session, wake, 0, tokens,
+				"a compaction call spent tokens without storing a summary")
+		}
+	}()
 	for event := range e.chat(ctx, agent.Config{
 		Provider:             config,
 		Feature:              compactionFeature,
@@ -181,6 +193,7 @@ func (e *Engine) maybeCompact(
 		MaxConversationBytes: agent.DefaultMaxConversationBytes,
 		IncludeUsage:         true,
 		Metrics:              e.metrics,
+		BeforeModelCall:      beforeModelCall,
 	}) {
 		switch event.Type {
 		case agent.EventAssistant:
@@ -218,6 +231,7 @@ func (e *Engine) maybeCompact(
 	if appendErr != nil {
 		return tokens, false, appendErr
 	}
+	recorded = true
 	stored, err := e.store.UpdateQualityAgentSessionCompaction(ctx, session.ResourceID, summary, throughSeq)
 	if err != nil {
 		return tokens, false, err

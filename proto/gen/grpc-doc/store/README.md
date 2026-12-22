@@ -1483,7 +1483,7 @@ person sees. The session row remains the execution state.
 | mode | [QualityAgentSessionMode](#metaxisdata-store-QualityAgentSessionMode) |  |  |
 | priority | [int32](#int32) |  | 0..1000; larger is admitted first. |
 | priority_reason | [string](#string) |  | Human-readable signals behind the score, for example &#34;rules,failing&#34;. |
-| blocked_reason | [string](#string) |  | Why the row is not progressing (a budget, a person or a missing dependency). |
+| blocked_reason | [string](#string) |  | Why the row is not progressing. |
 | session_id | [int64](#int64) |  |  |
 | triage_count | [int32](#int32) |  |  |
 | last_triaged_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
@@ -2632,7 +2632,7 @@ when the row is admitted.
 | Name | Number | Description |
 | ---- | ------ | ----------- |
 | QUALITY_AGENT_ENROLLMENT_STATE_UNSPECIFIED | 0 |  |
-| QUALITY_AGENT_ENROLLMENT_STATE_PENDING | 1 | Discovered and waiting for admission (a budget, a person or a dependency). |
+| QUALITY_AGENT_ENROLLMENT_STATE_PENDING | 1 | Discovered and waiting for admission. |
 | QUALITY_AGENT_ENROLLMENT_STATE_ACTIVE | 2 | Admitted: a session exists and is triaging or monitoring the target. |
 | QUALITY_AGENT_ENROLLMENT_STATE_DORMANT | 3 | Triaged with nothing left to do; waits for its next review or an approval. |
 | QUALITY_AGENT_ENROLLMENT_STATE_OUT_OF_SCOPE | 5 | The target&#39;s database left the runner&#39;s scope. Reversible. |
@@ -5590,7 +5590,7 @@ metaxisdata.v1.DataQualitySetting.
 | quality_agent_event_retention_days | [int32](#int32) |  | How many days terminal inbound event rows are kept after processing. Zero means the server default (30); accepted range 0-3650. |
 | quality_agent_outbound_retention_days | [int32](#int32) |  | How many days terminal outbound message rows are kept after their last send attempt. Zero means the server default (30); accepted range 0-3650. |
 | im_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. A stored legacy feishu_guest_read_only=true is read as true. |
-| agent_monthly_token_limit | [int64](#int64) |  | The workspace&#39;s monthly token limit for every quality agent; zero means the server default. Mirrors metaxisdata.v1.DataQualitySetting. |
+| agent_monthly_token_limit | [int64](#int64) |  | The workspace&#39;s monthly token limit for every quality agent; zero reads as the server default and the API rejects negative values. Mirrors metaxisdata.v1.DataQualitySetting. |
 
 
 

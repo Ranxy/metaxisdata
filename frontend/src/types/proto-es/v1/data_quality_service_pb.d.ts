@@ -8397,15 +8397,14 @@ export declare type QualityAgentUsageLive = Message<"metaxisdata.v1.QualityAgent
   runningSessions: number;
 
   /**
-   * Blocked sessions that are not currently leased: a session retrying inside its
-   * budget window is not parked.
+   * Blocked sessions that are not currently leased.
    *
    * @generated from field: int32 blocked_sessions = 2;
    */
   blockedSessions: number;
 
   /**
-   * The workspace's monthly quality-agent token budget and its month-to-date spend.
+   * The workspace's monthly quality-agent token limit and its month-to-date spend.
    *
    * @generated from field: metaxisdata.v1.QualityAgentWorkspaceTokenBudget workspace_token_budget = 4;
    */
@@ -9684,7 +9683,7 @@ export declare const ListQualityAgentCasesResponseSchema: GenMessage<ListQuality
 /**
  * QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
  * which definition revision to which, and which execution it planned. Only applied writes are
- * recorded — a refused write is a metric, not a spent budget.
+ * recorded — a refused write is a metric, not a ledger row.
  *
  * @generated from message metaxisdata.v1.QualityAgentCaseAction
  */
@@ -14451,8 +14450,8 @@ export enum QualityAgentCaseState {
 export declare const QualityAgentCaseStateSchema: GenEnum<QualityAgentCaseState>;
 
 /**
- * QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check, so it
- * spends no repair budget; it is listed because "what did the agent decide" is part of the record.
+ * QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check; it is
+ * listed because "what did the agent decide" is part of the record.
  *
  * @generated from enum metaxisdata.v1.QualityAgentCaseActionKind
  */
@@ -15589,8 +15588,8 @@ export declare const DataQualityService: GenService<{
   },
   /**
    * Read one agent's model-token consumption: today's totals and per-session
-   * breakdown, the daily history, the live runtime snapshot, and the hourly budgets
-   * that bound it. The owner and administrators may read; it is a product read, so
+   * breakdown, the daily history, the live runtime snapshot, and the workspace
+   * monthly token limit that bounds it. The owner and administrators may read; it is a product read, so
    * it is not audited. The counts are provider-reported and are a lower bound, not
    * a bill.
    *
@@ -15648,7 +15647,7 @@ export declare const DataQualityService: GenService<{
     output: typeof ListQualityAgentCasesResponseSchema;
   },
   /**
-   * List the writes one agent made to checks, newest first: the ledger behind the write budget
+   * List the writes one agent made to checks, newest first: the applied-write ledger
    * and the answer to "what has it changed". A case narrows it to one work item's history.
    *
    * @generated from rpc metaxisdata.v1.DataQualityService.ListQualityAgentCaseActions

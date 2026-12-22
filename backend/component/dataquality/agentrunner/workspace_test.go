@@ -518,18 +518,23 @@ func TestUploadPerWakeCap(t *testing.T) {
 	writeWorkspaceTestFile(t, engine, session, "a.md", "a")
 	writeWorkspaceTestFile(t, engine, session, "b.md", "b")
 
-	control := &wakeControl{wake: 2, uploads: agentFileMaxUploadsPerWake}
+	// The nineteenth upload is still admitted; the one that would reach the cap is
+	// refused and writes no file row.
+	control := &wakeControl{wake: 2, uploads: agentFileMaxUploadsPerWake - 1}
+	uploadWorkspaceTestFile(t, engine, session, control, "a.md")
+	require.Equal(t, agentFileMaxUploadsPerWake, control.uploads)
 
-	_, err := engine.uploadWorkspaceFile(context.Background(), session, `{"path":"a.md"}`, control)
+	_, err := engine.uploadWorkspaceFile(context.Background(), session, `{"path":"b.md"}`, control)
 	var toolErr *tool.Error
 	require.ErrorAs(t, err, &toolErr)
 	require.Equal(t, tool.CodeInvalidArgument, toolErr.Code)
 	require.Contains(t, err.Error(), fmt.Sprintf("this wake already uploaded its maximum number of files (%d)", agentFileMaxUploadsPerWake))
-	require.Empty(t, stores.files)
+	require.Equal(t, int64(1), countFileRows(stores), "a refused upload writes no file row")
 }
 
-// A retried upload is resolved before the per-wake counter: the retry returns the
-// row it already wrote and charges no second upload.
+// A retried upload is resolved before the per-wake counter: even when the counter is
+// already at its ceiling, the retry returns the row it already wrote and charges no
+// second upload.
 func TestUploadRetryIsNotCountedTwice(t *testing.T) {
 	t.Parallel()
 
@@ -542,14 +547,14 @@ func TestUploadRetryIsNotCountedTwice(t *testing.T) {
 	require.Equal(t, 1, control.uploads)
 	require.Equal(t, int64(1), countFileRows(stores))
 
-	// The retry runs in a fresh control for the same wake, exactly like a wake the
-	// engine restarted after a crash.
-	retryControl := fileTestControl()
+	// The retry runs in a fresh control whose counter is already at the per-wake cap,
+	// like a wake the engine restarted after a crash.
+	retryControl := &wakeControl{wake: 2, uploads: agentFileMaxUploadsPerWake}
 	retried := uploadWorkspaceTestFile(t, engine, session, retryControl, "results.csv")
 
 	require.Equal(t, first.File, retried.File)
 	require.Equal(t, int64(1), countFileRows(stores), "the retry wrote no second row")
-	require.Equal(t, 0, retryControl.uploads, "returning an existing file charges no upload")
+	require.Equal(t, agentFileMaxUploadsPerWake, retryControl.uploads, "returning an existing file charges no upload")
 }
 
 func countFileRows(stores *fakeStore) int64 {

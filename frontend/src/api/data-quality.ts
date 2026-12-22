@@ -1601,7 +1601,7 @@ export async function getQualityAgentActivity(
  * One agent's provider-reported token spend: the lead/subagent split, the last
  * `days` daily buckets cut in the workspace check time zone (default 30, max 90;
  * the last bucket is today and still partial), the live running/parked snapshot
- * with the workspace's monthly token budget, and today's most expensive sessions. A provider
+ * with the workspace's monthly token limit, and today's most expensive sessions. A provider
  * that reported no usage contributes zero, so the totals are a lower bound rather
  * than a bill. The owner and administrators may read it, like the rest of the
  * agent's surfaces.
@@ -1820,7 +1820,7 @@ export async function listQualityAgentDrafts(
 
 /**
  * The writes one agent made to checks, newest first. A case narrows it to that work item's history.
- * It is the record behind the write budget: what it changed, from which revision to which, and why.
+ * It is the applied-write ledger: what it changed, from which revision to which, and why.
  */
 export async function listQualityAgentCaseActions(
   agentName: string,

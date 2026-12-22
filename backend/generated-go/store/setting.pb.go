@@ -634,8 +634,9 @@ type DataQualitySetting struct {
 	// when the group binding also allows guests. Off by default. A stored legacy
 	// feishu_guest_read_only=true is read as true.
 	ImGuestReadOnly bool `protobuf:"varint,48,opt,name=im_guest_read_only,json=imGuestReadOnly,proto3" json:"im_guest_read_only,omitempty"`
-	// The workspace's monthly token limit for every quality agent; zero means the
-	// server default. Mirrors metaxisdata.v1.DataQualitySetting.
+	// The workspace's monthly token limit for every quality agent; zero reads as the
+	// server default and the API rejects negative values. Mirrors
+	// metaxisdata.v1.DataQualitySetting.
 	AgentMonthlyTokenLimit int64 `protobuf:"varint,49,opt,name=agent_monthly_token_limit,json=agentMonthlyTokenLimit,proto3" json:"agent_monthly_token_limit,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache

@@ -5927,7 +5927,7 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | quality_agent_event_retention_days | [int32](#int32) |  | How many days terminal inbound event rows are kept after processing. Zero means the server default (30); accepted range 0-3650. |
 | quality_agent_outbound_retention_days | [int32](#int32) |  | How many days terminal outbound message rows are kept after their last send attempt. Zero means the server default (30); accepted range 0-3650. |
 | im_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. A stored legacy feishu_guest_read_only=true is read as true. |
-| agent_monthly_token_limit | [int64](#int64) |  | The workspace&#39;s monthly token limit for every quality agent. Zero means the server default (1,000,000,000). It covers every model call of every agent in the workspace and resets at the start of each calendar month in time_zone. Once spent, no further model call starts until an administrator raises the limit or the month rolls over. |
+| agent_monthly_token_limit | [int64](#int64) |  | The workspace&#39;s monthly token limit for every quality agent. Zero means the server default (1,000,000,000). It covers every model call of every agent in the workspace and resets at the start of each calendar month in time_zone. Once spent, no further model call starts until an administrator raises the limit or the month rolls over. Negative values are rejected. |
 
 
 
@@ -8848,7 +8848,7 @@ produce a verdict becomes a case.
 ### QualityAgentCaseAction
 QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
 which definition revision to which, and which execution it planned. Only applied writes are
-recorded — a refused write is a metric, not a spent budget.
+recorded — a refused write is a metric, not a ledger row.
 
 
 | Field | Type | Label | Description |
@@ -9238,8 +9238,8 @@ QualityAgentUsageLive is the runtime snapshot beside the day&#39;s accounting.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | running_sessions | [int32](#int32) |  | Sessions with a live lease right now, the lead included. |
-| blocked_sessions | [int32](#int32) |  | Blocked sessions that are not currently leased: a session retrying inside its budget window is not parked. |
-| workspace_token_budget | [QualityAgentWorkspaceTokenBudget](#metaxisdata-v1-QualityAgentWorkspaceTokenBudget) |  | The workspace&#39;s monthly quality-agent token budget and its month-to-date spend. |
+| blocked_sessions | [int32](#int32) |  | Blocked sessions that are not currently leased. |
+| workspace_token_budget | [QualityAgentWorkspaceTokenBudget](#metaxisdata-v1-QualityAgentWorkspaceTokenBudget) |  | The workspace&#39;s monthly quality-agent token limit and its month-to-date spend. |
 
 
 
@@ -11556,8 +11556,8 @@ QualityAgentAskStatus is the ask&#39;s lifecycle.
 <a name="metaxisdata-v1-QualityAgentCaseActionKind"></a>
 
 ### QualityAgentCaseActionKind
-QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check, so it
-spends no repair budget; it is listed because &#34;what did the agent decide&#34; is part of the record.
+QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check; it is
+listed because &#34;what did the agent decide&#34; is part of the record.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |
@@ -12570,12 +12570,12 @@ The report includes real sample values from failed checks (capped), so it is a w
 | CreateQualityAgent | [CreateQualityAgentRequest](#metaxisdata-v1-CreateQualityAgentRequest) | [CreateQualityAgentResponse](#metaxisdata-v1-CreateQualityAgentResponse) | Create an internal quality agent with its runtime configuration. The agent&#39;s service-account principal exists only as the IAM/audit actor for the in-process runner; there is no external bearer-token surface. Administrator only. |
 | GetQualityAgent | [GetQualityAgentRequest](#metaxisdata-v1-GetQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Read one agent with its runtime configuration. |
 | GetQualityAgentActivity | [GetQualityAgentActivityRequest](#metaxisdata-v1-GetQualityAgentActivityRequest) | [QualityAgentActivity](#metaxisdata-v1-QualityAgentActivity) | Read what an agent&#39;s lead conversation is doing right now: whether a wake is in flight, which phase it is in, why it is idle, and how many targets are working in the background. The owner and administrators may read; it is not audited. |
-| GetQualityAgentUsage | [GetQualityAgentUsageRequest](#metaxisdata-v1-GetQualityAgentUsageRequest) | [QualityAgentUsage](#metaxisdata-v1-QualityAgentUsage) | Read one agent&#39;s model-token consumption: today&#39;s totals and per-session breakdown, the daily history, the live runtime snapshot, and the hourly budgets that bound it. The owner and administrators may read; it is a product read, so it is not audited. The counts are provider-reported and are a lower bound, not a bill. |
+| GetQualityAgentUsage | [GetQualityAgentUsageRequest](#metaxisdata-v1-GetQualityAgentUsageRequest) | [QualityAgentUsage](#metaxisdata-v1-QualityAgentUsage) | Read one agent&#39;s model-token consumption: today&#39;s totals and per-session breakdown, the daily history, the live runtime snapshot, and the workspace monthly token limit that bounds it. The owner and administrators may read; it is a product read, so it is not audited. The counts are provider-reported and are a lower bound, not a bill. |
 | SendQualityAgentMessage | [SendQualityAgentMessageRequest](#metaxisdata-v1-SendQualityAgentMessageRequest) | [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage) | Append the owner&#39;s message to the agent&#39;s conversation and wake it. Only the agent&#39;s owner may send; administrators may read but not talk. |
 | ListQualityAgentConversationMessages | [ListQualityAgentConversationMessagesRequest](#metaxisdata-v1-ListQualityAgentConversationMessagesRequest) | [ListQualityAgentConversationMessagesResponse](#metaxisdata-v1-ListQualityAgentConversationMessagesResponse) | Read the agent&#39;s front-office conversation. The owner and administrators may read; only the owner may send. It pages like a work-session transcript: the newest page first, after_seq to poll for new replies, before_seq to walk older history while a live reply appends rows. |
 | ListQualityAgentReports | [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest) | [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse) | List one agent&#39;s patrol reports, newest period first. |
 | ListQualityAgentCases | [ListQualityAgentCasesRequest](#metaxisdata-v1-ListQualityAgentCasesRequest) | [ListQualityAgentCasesResponse](#metaxisdata-v1-ListQualityAgentCasesResponse) | List one agent&#39;s work items, the ones still open first. A case is the agent&#39;s durable record of a check it could not settle by itself; the owner and administrators may read it to see what the agent is working on and what it has given up on. |
-| ListQualityAgentCaseActions | [ListQualityAgentCaseActionsRequest](#metaxisdata-v1-ListQualityAgentCaseActionsRequest) | [ListQualityAgentCaseActionsResponse](#metaxisdata-v1-ListQualityAgentCaseActionsResponse) | List the writes one agent made to checks, newest first: the ledger behind the write budget and the answer to &#34;what has it changed&#34;. A case narrows it to one work item&#39;s history. |
+| ListQualityAgentCaseActions | [ListQualityAgentCaseActionsRequest](#metaxisdata-v1-ListQualityAgentCaseActionsRequest) | [ListQualityAgentCaseActionsResponse](#metaxisdata-v1-ListQualityAgentCaseActionsResponse) | List the writes one agent made to checks, newest first: the applied-write ledger and the answer to &#34;what has it changed&#34;. A case narrows it to one work item&#39;s history. |
 | ListQualityAgentDrafts | [ListQualityAgentDraftsRequest](#metaxisdata-v1-ListQualityAgentDraftsRequest) | [ListQualityAgentDraftsResponse](#metaxisdata-v1-ListQualityAgentDraftsResponse) | List one agent&#39;s check drafts, newest first: what its target subagents proposed, pending and already decided. It is the review queue&#39;s rows filtered by proposing agent, not a second queue, so a draft listed here is the same proposal a reviewer decides there. The owner and administrators may read. The read deliberately does not require the suggest permission the review queue asks for: approving a draft does not require it either, and an owner who could approve without being able to see what they were approving was the reason this read exists. |
 | ListQualityAgentRequests | [ListQualityAgentRequestsRequest](#metaxisdata-v1-ListQualityAgentRequestsRequest) | [ListQualityAgentRequestsResponse](#metaxisdata-v1-ListQualityAgentRequestsResponse) | List one agent&#39;s decision requests. The owner and administrators may read; the requests are written by the agent&#39;s own tools. |
 | GetQualityAgentDecisionRequest | [GetQualityAgentDecisionRequestRequest](#metaxisdata-v1-GetQualityAgentDecisionRequestRequest) | [QualityAgentRequest](#metaxisdata-v1-QualityAgentRequest) | Read one decision request. |

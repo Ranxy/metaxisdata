@@ -17941,7 +17941,7 @@ feishu_guest_read_only=true is read as true. </p></td>
 server default (1,000,000,000). It covers every model call of every agent in
 the workspace and resets at the start of each calendar month in time_zone.
 Once spent, no further model call starts until an administrator raises the
-limit or the month rolls over. </p></td>
+limit or the month rolls over. Negative values are rejected. </p></td>
                 </tr>
               
             </tbody>
@@ -25412,7 +25412,7 @@ opened on. </p></td>
         
       
         <h3 id="metaxisdata.v1.QualityAgentCaseAction">QualityAgentCaseAction</h3>
-        <p>QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from</p><p>which definition revision to which, and which execution it planned. Only applied writes are</p><p>recorded — a refused write is a metric, not a spent budget.</p>
+        <p>QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from</p><p>which definition revision to which, and which execution it planned. Only applied writes are</p><p>recorded — a refused write is a metric, not a ledger row.</p>
 
         
           <table class="field-table">
@@ -26787,15 +26787,14 @@ is not the whole roster (the Team page is). </p></td>
                   <td>blocked_sessions</td>
                   <td><a href="#int32">int32</a></td>
                   <td></td>
-                  <td><p>Blocked sessions that are not currently leased: a session retrying inside its
-budget window is not parked. </p></td>
+                  <td><p>Blocked sessions that are not currently leased. </p></td>
                 </tr>
               
                 <tr>
                   <td>workspace_token_budget</td>
                   <td><a href="#metaxisdata.v1.QualityAgentWorkspaceTokenBudget">QualityAgentWorkspaceTokenBudget</a></td>
                   <td></td>
-                  <td><p>The workspace&#39;s monthly quality-agent token budget and its month-to-date spend. </p></td>
+                  <td><p>The workspace&#39;s monthly quality-agent token limit and its month-to-date spend. </p></td>
                 </tr>
               
             </tbody>
@@ -33600,7 +33599,7 @@ resolved zone is what the target stores and what reads return. </p></td>
         </table>
       
         <h3 id="metaxisdata.v1.QualityAgentCaseActionKind">QualityAgentCaseActionKind</h3>
-        <p>QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check, so it</p><p>spends no repair budget; it is listed because "what did the agent decide" is part of the record.</p>
+        <p>QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check; it is</p><p>listed because "what did the agent decide" is part of the record.</p>
         <table class="enum-table">
           <thead>
             <tr><td>Name</td><td>Number</td><td>Description</td></tr>
@@ -36681,8 +36680,8 @@ the background. The owner and administrators may read; it is not audited.</p></t
                 <td><a href="#metaxisdata.v1.GetQualityAgentUsageRequest">GetQualityAgentUsageRequest</a></td>
                 <td><a href="#metaxisdata.v1.QualityAgentUsage">QualityAgentUsage</a></td>
                 <td><p>Read one agent&#39;s model-token consumption: today&#39;s totals and per-session
-breakdown, the daily history, the live runtime snapshot, and the hourly budgets
-that bound it. The owner and administrators may read; it is a product read, so
+breakdown, the daily history, the live runtime snapshot, and the workspace
+monthly token limit that bounds it. The owner and administrators may read; it is a product read, so
 it is not audited. The counts are provider-reported and are a lower bound, not
 a bill.</p></td>
               </tr>
@@ -36725,7 +36724,7 @@ it to see what the agent is working on and what it has given up on.</p></td>
                 <td>ListQualityAgentCaseActions</td>
                 <td><a href="#metaxisdata.v1.ListQualityAgentCaseActionsRequest">ListQualityAgentCaseActionsRequest</a></td>
                 <td><a href="#metaxisdata.v1.ListQualityAgentCaseActionsResponse">ListQualityAgentCaseActionsResponse</a></td>
-                <td><p>List the writes one agent made to checks, newest first: the ledger behind the write budget
+                <td><p>List the writes one agent made to checks, newest first: the applied-write ledger
 and the answer to &#34;what has it changed&#34;. A case narrows it to one work item&#39;s history.</p></td>
               </tr>
             

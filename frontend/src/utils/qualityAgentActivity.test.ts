@@ -98,12 +98,22 @@ describe("qualityAgentStatus", () => {
       QualityAgentState.ACTIVE,
       activityFixture({
         blockedCode: "token-budget",
-        blockedReason: "the hourly token budget is spent",
+        blockedReason: "the workspace reached its monthly agent token limit",
       })
     );
     expect(blocked.kind).toBe("blocked");
     expect(blocked.labelKey).toBe("qualityAgent.activityBlocked");
     expect(blocked.variant).toBe("warning");
+
+    const guarded = status(
+      QualityAgentState.ACTIVE,
+      activityFixture({
+        blockedCode: "wake-guard",
+        blockedReason: "wake guard limit reached",
+      })
+    );
+    expect(guarded.kind).toBe("blocked");
+    expect(guarded.labelKey).toBe("qualityAgent.activityBlocked");
   });
 
   it("lets a live phase outrank a stale block or a flipped switch", () => {

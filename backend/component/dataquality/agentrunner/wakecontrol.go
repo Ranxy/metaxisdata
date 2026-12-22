@@ -1,8 +1,11 @@
 package agentrunner
 
 import (
+	"context"
+	"errors"
 	"time"
 
+	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -74,6 +77,29 @@ type wakeControl struct {
 	// transcript row so the wake's turns and a tool's nested calls share one ledger.
 	// A drafting call never joins a parallel-safe batch, so this map needs no lock.
 	toolUsage map[string]*llm.Usage
+	// beforeModelCall is the wake's workspace monthly token-limit guard. A tool that
+	// spends model tokens inside itself (the drafting call) runs it before starting;
+	// a refusal stops the wake with token-budget instead of another model call.
+	beforeModelCall func(context.Context) error
+	// tokenBudgetExhausted records that the guard refused a model call during this
+	// wake, so the wake reports token-budget even when the loop ended before another
+	// model turn could observe the refusal.
+	tokenBudgetExhausted bool
+}
+
+// checkModelCall runs the workspace token-limit guard before a tool-internal model
+// call and remembers a refusal for the wake outcome.
+func (c *wakeControl) checkModelCall(ctx context.Context) error {
+	if c == nil || c.beforeModelCall == nil {
+		return nil
+	}
+	if err := c.beforeModelCall(ctx); err != nil {
+		if errors.Is(err, dataquality.ErrWorkspaceTokenBudgetExhausted) {
+			c.tokenBudgetExhausted = true
+		}
+		return err
+	}
+	return nil
 }
 
 // recordToolUsage keeps one tool's internal model spend for the transcript row the

@@ -211,8 +211,9 @@ message DataQualitySetting {
   // feishu_guest_read_only=true is read as true.
   bool im_guest_read_only = 48;
 
-  // The workspace's monthly token limit for every quality agent; zero means the
-  // server default. Mirrors metaxisdata.v1.DataQualitySetting.
+  // The workspace's monthly token limit for every quality agent; zero reads as the
+  // server default and the API rejects negative values. Mirrors
+  // metaxisdata.v1.DataQualitySetting.
   int64 agent_monthly_token_limit = 49;
 }
 

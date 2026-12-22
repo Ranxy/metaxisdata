@@ -1184,10 +1184,11 @@ func TestQualityAgentUsageCountsRunningAndParkedSessions(t *testing.T) {
 // This is the regression the fixed ledger exists for: before the fix, drafting
 // escaped the budget read.
 func TestQualityAgentUsageDraftingSpendCountsTowardTheTokenBudget(t *testing.T) {
-	t.Parallel()
-
 	f := newDraftAgent(t)
 	now := time.Now().UTC()
+	since := now.Add(-time.Hour)
+	before, err := f.env.store.SumQualityAgentWorkspaceTokensSince(f.ctx, f.env.workspaceID, since)
+	require.NoError(t, err)
 	turn := appendUsageMessage(t, f, f.session,
 		storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ASSISTANT,
 		storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL, 100)
@@ -1198,9 +1199,9 @@ func TestQualityAgentUsageDraftingSpendCountsTowardTheTokenBudget(t *testing.T) 
 		setUsageMessageTime(t, f, message.ID, now)
 	}
 
-	spent, err := f.env.store.SumQualityAgentWorkspaceTokensSince(f.ctx, f.env.workspaceID, now.Add(-time.Hour))
+	after, err := f.env.store.SumQualityAgentWorkspaceTokensSince(f.ctx, f.env.workspaceID, since)
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, spent, int64(150), "the drafting tool row is part of the workspace spend")
+	require.Equal(t, int64(150), after-before, "the drafting tool row is part of the workspace spend")
 }
 
 // A relayed agent message makes the lead due after the coalescing delay while a

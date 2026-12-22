@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
-	"github.com/Ranxy/metaxisdata/backend/common/log"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -159,33 +157,31 @@ func (s *DataQualityService) ListQualityAgentSessions(ctx context.Context, req *
 // ResumeQualityAgentSession resumes a stuck BLOCKED session.
 func (s *DataQualityService) ResumeQualityAgentSession(ctx context.Context, req *connect.Request[v1pb.ResumeQualityAgentSessionRequest]) (*connect.Response[v1pb.QualityAgentSession], error) {
 	now := time.Now().UTC()
-	session, err := s.transitionQualityAgentSession(ctx, req.Msg.GetName(), req.Msg.GetExpectedRevision(),
-		storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED, &now)
+	workspaceID, resourceID, err := s.qualityAgentSessionResourceID(ctx, req.Msg.GetName())
 	if err != nil {
+		return nil, err
+	}
+	if _, err := s.fetchQualityAgentSession(ctx, resourceID); err != nil {
 		return nil, err
 	}
 	// A resume is a person's decision, and the subagent wake guard must not silently
 	// overrule it: the marker buys exactly one wake past the guard, then it is
-	// consumed. The workspace token limit is never bypassed.
-	if _, resourceID, nameErr := s.qualityAgentSessionResourceID(ctx, req.Msg.GetName()); nameErr == nil {
-		if markErr := s.store.MarkQualityAgentSessionManualResume(ctx, resourceID, now); markErr != nil {
-			slog.Warn("failed to record the manual resume", log.WithError(markErr))
-		}
+	// consumed. The workspace token limit is never bypassed. State and marker are
+	// written together so a runner claim cannot see the resumed session without it.
+	message, applied, err := s.store.ResumeQualityAgentSessionState(ctx, resourceID, req.Msg.GetExpectedRevision(), now)
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		return nil, connect.NewError(connect.CodeAborted,
+			errors.New("the session changed since it was read; reload and try again"))
 	}
 	// The queued row may still carry the admission hint that it was skipped because a
 	// person paused the session; resuming clears it.
-	workspaceID, err := s.workspaceID(ctx, "workspaces/-")
-	if err == nil && session != nil {
-		_, resourceID, nameErr := s.qualityAgentSessionResourceID(ctx, req.Msg.GetName())
-		if nameErr == nil {
-			if stored, readErr := s.store.GetQualityAgentSession(ctx, resourceID); readErr == nil && stored != nil {
-				if enrollment, findErr := s.store.GetQualityAgentEnrollmentByTarget(ctx, workspaceID, stored.AgentID, stored.TargetGUID); findErr == nil && enrollment != nil {
-					_ = s.store.SetQualityAgentEnrollmentBlockedReason(ctx, enrollment.ResourceID, "")
-				}
-			}
-		}
+	if enrollment, findErr := s.store.GetQualityAgentEnrollmentByTarget(ctx, workspaceID, message.AgentID, message.TargetGUID); findErr == nil && enrollment != nil {
+		_ = s.store.SetQualityAgentEnrollmentBlockedReason(ctx, enrollment.ResourceID, "")
 	}
-	return session, nil
+	return connect.NewResponse(convertQualityAgentSessionToV1(workspaceID, message, now)), nil
 }
 
 func (s *DataQualityService) ListQualityAgentSessionMessages(ctx context.Context, req *connect.Request[v1pb.ListQualityAgentSessionMessagesRequest]) (*connect.Response[v1pb.ListQualityAgentSessionMessagesResponse], error) {
@@ -261,26 +257,6 @@ func (s *DataQualityService) ListQualityAgentSessionMessages(ctx context.Context
 		response.QualityAgentSessionMessages = append(response.QualityAgentSessionMessages, converted)
 	}
 	return connect.NewResponse(response), nil
-}
-
-// transitionQualityAgentSession applies one human state change with a revision CAS.
-func (s *DataQualityService) transitionQualityAgentSession(ctx context.Context, name string, expectedRevision int32, state storepb.QualityAgentSessionState, nextWake *time.Time) (*connect.Response[v1pb.QualityAgentSession], error) {
-	workspaceID, resourceID, err := s.qualityAgentSessionResourceID(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := s.fetchQualityAgentSession(ctx, resourceID); err != nil {
-		return nil, err
-	}
-	message, applied, err := s.store.UpdateQualityAgentSessionState(ctx, resourceID, expectedRevision, state, "", "", nextWake)
-	if err != nil {
-		return nil, err
-	}
-	if !applied {
-		return nil, connect.NewError(connect.CodeAborted,
-			errors.New("the session changed since it was read; reload and try again"))
-	}
-	return connect.NewResponse(convertQualityAgentSessionToV1(workspaceID, message, time.Now().UTC())), nil
 }
 
 // qualityAgentSessionResourceID resolves a session name to its workspace and resource id.

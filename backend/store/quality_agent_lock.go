@@ -11,7 +11,7 @@ import (
 var ErrQualityAgentBusy = errors.New("the quality agent is busy")
 
 // WithQualityAgentAdvisoryLock serializes an agent's admission-like critical
-// section (auto-adoption, one conversation's hourly cap) across processes sharing
+// section (auto-adoption, one conversation's send path) across processes sharing
 // the database. It is a session-level advisory lock on a dedicated connection; the
 // callback may use the pool normally.
 func (s *Store) WithQualityAgentAdvisoryLock(ctx context.Context, key string, fn func() error) error {

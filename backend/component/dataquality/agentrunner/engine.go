@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -414,6 +415,11 @@ type Options struct {
 	// to re-check the workspace monthly token limit before a new turn starts; nil
 	// permits the call.
 	BeforeModelCall func(ctx context.Context) error
+	// BeforeToolCall runs before a tool batch that may spend model tokens inside a
+	// tool (the drafting call). The runner uses it to re-check the workspace monthly
+	// token limit with the current turn's usage added when that usage is not in the
+	// transcript ledger yet; nil permits the call.
+	BeforeToolCall func(ctx context.Context, extraTokens int64) error
 }
 
 // Outcome is what the runner persists after one wake.
@@ -822,15 +828,16 @@ func (e *Engine) modelWake(
 	// before the window opens; that wake must not end the deferral.
 	deferredDue, hadDeferred := deferredOwnerUpdateDue(pending)
 	var (
-		messages []*store.QualityAgentTranscriptMessage
-		err      error
+		messages      []*store.QualityAgentTranscriptMessage
+		err           error
+		guardedBefore func(context.Context) error
 	)
 	buildContext := func() ([]agent.Message, error) {
 		messages, err = e.loadTranscript(ctx, session)
 		if err != nil {
 			return nil, err
 		}
-		_, compacted, compactErr := e.maybeCompact(ctx, session, wake, system, config, messages, options.CompactionTriggerTokens, false)
+		_, compacted, compactErr := e.maybeCompact(ctx, session, wake, system, config, messages, options.CompactionTriggerTokens, false, guardedBefore)
 		if compactErr != nil {
 			slog.Warn("failed to compact the session context",
 				slog.String("session", session.ResourceID), slog.Any("error", compactErr))
@@ -851,6 +858,8 @@ func (e *Engine) modelWake(
 		toolNames      []string
 		truncatedTools = map[string]bool{}
 		turnUsage      = map[int32]*llm.Usage{}
+		recordedTurns  = map[int32]bool{}
+		assistantMu    sync.Mutex
 	)
 	// The control tools write this state; the wake applies it once, after the loop.
 	askedByOwner := ownerAsked(pending)
@@ -859,6 +868,83 @@ func (e *Engine) modelWake(
 		ownerAsked:    askedByOwner,
 		ownerSpeakers: speakers,
 		fileDelivery:  options.SandboxEnabled,
+	}
+	// The one token-limit guard of this wake: the loop runs it before every model
+	// turn, and tools that call a model inside themselves (drafting) run it before
+	// starting. It wraps the runner's check so the wake can report a refusal even
+	// when the loop ends before another model turn observes it.
+	guardedBefore = func(ctx context.Context) error {
+		if options.BeforeModelCall == nil {
+			return nil
+		}
+		if err := options.BeforeModelCall(ctx); err != nil {
+			if errors.Is(err, dataquality.ErrWorkspaceTokenBudgetExhausted) {
+				control.tokenBudgetExhausted = true
+			}
+			return err
+		}
+		control.tokenBudgetExhausted = false
+		return nil
+	}
+	control.beforeModelCall = guardedBefore
+	checkToolBudget := options.BeforeToolCall
+	if checkToolBudget == nil && options.BeforeModelCall != nil {
+		checkToolBudget = func(ctx context.Context, _ int64) error { return options.BeforeModelCall(ctx) }
+	}
+	// A drafting call is a model call inside a tool, and the assistant row of the
+	// turn that requested it may still be in flight. The lock serializes the budget
+	// read with the assistant-row write so the guard sees that turn's usage exactly
+	// once: either the row is already counted in the ledger or it is added here.
+	beforeToolCall := func(ctx context.Context, toolTurn int, usage *llm.Usage, calls []llm.ToolCall) error {
+		if checkToolBudget == nil || !toolCallsSpendModelTokens(calls) {
+			return nil
+		}
+		assistantMu.Lock()
+		defer assistantMu.Unlock()
+		extra := int64(0)
+		if !recordedTurns[int32(toolTurn)] && usage != nil {
+			extra = int64(usage.TotalTokens)
+			if extra == 0 {
+				extra = int64(usage.PromptTokens) + int64(usage.CompletionTokens)
+			}
+		}
+		if err := checkToolBudget(ctx, extra); err != nil {
+			if errors.Is(err, dataquality.ErrWorkspaceTokenBudgetExhausted) {
+				control.tokenBudgetExhausted = true
+			}
+			return err
+		}
+		control.tokenBudgetExhausted = false
+		return nil
+	}
+	// A failed or empty turn can report usage without producing an assistant row;
+	// record that spend on a runner note so the workspace token ledger sees it.
+	flushUnrecordedUsage := func() {
+		assistantMu.Lock()
+		defer assistantMu.Unlock()
+		var total int64
+		var unrecorded []int32
+		for turnNumber, usage := range turnUsage {
+			if usage == nil || recordedTurns[turnNumber] {
+				continue
+			}
+			spent := int64(usage.TotalTokens)
+			if spent == 0 {
+				spent = int64(usage.PromptTokens) + int64(usage.CompletionTokens)
+			}
+			if spent <= 0 {
+				continue
+			}
+			total += spent
+			unrecorded = append(unrecorded, turnNumber)
+		}
+		if total <= 0 {
+			return
+		}
+		e.recordModelSpend(ctx, session, wake, 0, total, "the model call spent tokens without a recorded reply")
+		for _, turnNumber := range unrecorded {
+			recordedTurns[turnNumber] = true
+		}
 	}
 	set, err := e.toolSet(session, sessionAgent, control, options)
 	if err != nil {
@@ -884,7 +970,8 @@ func (e *Engine) modelWake(
 			MaxConversationBytes: agent.DefaultMaxConversationBytes,
 			IncludeUsage:         true,
 			Metrics:              e.metrics,
-			BeforeModelCall:      options.BeforeModelCall,
+			BeforeModelCall:      guardedBefore,
+			BeforeToolCall:       beforeToolCall,
 			ParallelSafe:         set.IsParallelSafe,
 			MaxParallelToolCalls: e.maxParallelReads,
 		}
@@ -937,6 +1024,7 @@ func (e *Engine) modelWake(
 					// proactive paths count their own writes.
 					e.metrics.ObserveAgentOwnerMessage("answer")
 				}
+				assistantMu.Lock()
 				e.recordMessage(ctx, session, &store.QualityAgentTranscriptMessage{
 					Wake:           wake,
 					Turn:           int32(event.Turn),
@@ -949,6 +1037,8 @@ func (e *Engine) modelWake(
 					Audience:       audience,
 					IdempotencyKey: assistantIdempotencyKey(wake, int32(event.Turn), event.Assistant),
 				})
+				recordedTurns[int32(event.Turn)] = true
+				assistantMu.Unlock()
 			case agent.EventToolEnd:
 				if event.ToolCall == nil {
 					continue
@@ -965,7 +1055,7 @@ func (e *Engine) modelWake(
 					Truncated:  truncatedTools[event.ToolCall.ID],
 					// A tool may spend model tokens inside itself (triage drafts with
 					// the agent's own model). Its usage belongs on this row, so the
-					// transcript stays the one token ledger the budget and the usage
+					// transcript stays the one token ledger the workspace limit and the usage
 					// report read; a failed call still spent what it reported.
 					Tokens:         usageTokens(control.usageForTool(event.ToolCall.ID)),
 					IdempotencyKey: fmt.Sprintf("wake:%d:tool:%s", wake, event.ToolCall.ID),
@@ -1023,7 +1113,10 @@ func (e *Engine) modelWake(
 		// possible, rebuild, and retry once inside this wake instead of wasting a whole
 		// retry cycle.
 		_, compacted, compactErr := e.maybeCompact(ctx, session, wake, system, config, messages,
-			options.CompactionTriggerTokens, true)
+			options.CompactionTriggerTokens, true, guardedBefore)
+		if compactErr != nil && errors.Is(compactErr, dataquality.ErrWorkspaceTokenBudgetExhausted) {
+			failure = &agent.Event{Type: agent.EventError, Error: compactErr}
+		}
 		if compactErr == nil && !compacted {
 			// Nothing was worth summarizing, so a retry would resend the same oversized
 			// request; say why the wake is failing instead of spending another call on it.
@@ -1037,6 +1130,10 @@ func (e *Engine) modelWake(
 			recordEstimate()
 			failure = runLoop(conversation)
 		}
+	}
+	flushUnrecordedUsage()
+	if control.tokenBudgetExhausted {
+		failure = &agent.Event{Type: agent.EventError, Error: dataquality.ErrWorkspaceTokenBudgetExhausted}
 	}
 	if failure != nil && errors.Is(failure.Error, dataquality.ErrWorkspaceTokenBudgetExhausted) {
 		summary := "the workspace reached its monthly agent token limit"
@@ -1598,6 +1695,36 @@ func (e *Engine) recordEngineKeyed(ctx context.Context, session *store.QualityAg
 		Content:        truncateRunes(content, 2000),
 		IdempotencyKey: key,
 	})
+}
+
+// recordModelSpend writes a runner note carrying model tokens that no assistant or
+// tool row owns (a discarded compaction, a failed or empty turn), so the workspace
+// token ledger stays complete. Engine notes never enter the model context.
+func (e *Engine) recordModelSpend(ctx context.Context, session *store.QualityAgentSessionMessage, wake, turn int32, tokens int64, note string) {
+	if session == nil || tokens <= 0 {
+		return
+	}
+	e.recordMessage(ctx, session, &store.QualityAgentTranscriptMessage{
+		Wake:    wake,
+		Turn:    turn,
+		Role:    storepb.QualityAgentMessageRole_QUALITY_AGENT_MESSAGE_ROLE_ENGINE,
+		Origin:  storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_RUNNER,
+		Content: truncateRunes(note, 2000),
+		Tokens:  clampInt32(tokens),
+	})
+}
+
+// toolCallsSpendModelTokens reports whether a tool batch contains a tool that
+// calls a model inside itself (the drafting pipeline). Only those batches need the
+// workspace token guard before they start; a reply or a file write may still finish
+// after the limit is crossed, because it spends no model tokens.
+func toolCallsSpendModelTokens(calls []llm.ToolCall) bool {
+	for _, call := range calls {
+		if call.Function.Name == "draft_checks" {
+			return true
+		}
+	}
+	return false
 }
 
 // recordActivity stores the wake's current phase. It is observability: a failure is

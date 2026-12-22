@@ -73,7 +73,7 @@
             <Checkbox
               id="qa-runner-enabled"
               :checked="!switches.runnerEnabled"
-              :disabled="!canManage || savingSwitch"
+              :disabled="!canManage || savingSwitch || savingTokenLimit"
               @update:checked="saveSwitch('runner', $event !== true)"
             />
             <div>
@@ -86,12 +86,11 @@
               <FormField
                 id="qa-monthly-token-limit"
                 v-model="tokenLimitInput"
-                type="number"
+                type="text"
                 class="max-w-xs tabular-nums"
-                min="0"
-                step="1"
+                autocomplete="off"
                 inputmode="numeric"
-                :disabled="!canManage || savingTokenLimit"
+                :disabled="!canManage || savingTokenLimit || savingSwitch"
                 :label="t('qualityAgents.monthlyTokenLimit')"
                 :hint="t('qualityAgents.monthlyTokenLimitHint')"
                 :error="tokenLimitError"
@@ -1149,6 +1148,7 @@ const canSaveTokenLimit = computed(
     !settingError.value &&
     settingLoaded.value &&
     !savingTokenLimit.value &&
+    !savingSwitch.value &&
     tokenLimitDirty.value
 );
 
@@ -1597,9 +1597,22 @@ async function saveSwitch(kind: "runner", value: boolean) {
     !dataQualityLoaded.value ||
     settingLoading.value ||
     settingError.value ||
-    !settingLoaded.value
+    !settingLoaded.value ||
+    savingTokenLimit.value
   ) {
     return;
+  }
+  // The whole data_quality message goes out under one mask, so a dirty limit
+  // belongs in this save too: leaving it out would drop the edit and still
+  // report "saved". An unusable limit stops the switch rather than lose either.
+  const limitDirty = tokenLimitDirty.value;
+  const text = tokenLimitInput.value;
+  if (limitDirty) {
+    const error = tokenLimitErrorFor(text);
+    if (error) {
+      tokenLimitError.value = error;
+      return;
+    }
   }
   savingSwitch.value = true;
   try {
@@ -1607,15 +1620,17 @@ async function saveSwitch(kind: "runner", value: boolean) {
     if (kind === "runner") {
       next.agentRunnerEnabled = value;
     }
+    if (limitDirty) {
+      next.agentMonthlyTokenLimit = text === "" ? 0n : BigInt(text);
+    }
     const updated = await updateDataQualitySetting(next);
     dataQuality.value = updated.dataQuality ?? next;
     switches.value = {
       runnerEnabled: dataQuality.value.agentRunnerEnabled,
     };
-    if (!tokenLimitDirty.value) {
-      tokenLimitInput.value = String(dataQuality.value.agentMonthlyTokenLimit);
-      tokenLimitSaved.value = tokenLimitInput.value;
-    }
+    tokenLimitInput.value = String(dataQuality.value.agentMonthlyTokenLimit);
+    tokenLimitSaved.value = tokenLimitInput.value;
+    tokenLimitError.value = "";
     notify.success(t("qualityAgents.saved"));
   } catch (err) {
     notify.error(formatError(err));
@@ -1626,19 +1641,24 @@ async function saveSwitch(kind: "runner", value: boolean) {
 
 /** The inline message for a token-limit input, or empty when it is usable. */
 function tokenLimitErrorFor(value: string): string {
-  const text = value.trim();
-  if (text === "") {
+  // Validate the raw text: the form keeps what the user typed, so "1,000",
+  // " 100 ", "1e9" or a fraction must be refused instead of silently coerced.
+  if (value === "") {
     return "";
   }
-  if (!/^\d+$/.test(text)) {
+  if (!/^\d+$/.test(value)) {
     return t("qualityAgents.monthlyTokenLimitInvalid");
   }
-  return BigInt(text) <= MAX_TOKEN_LIMIT
+  return BigInt(value) <= MAX_TOKEN_LIMIT
     ? ""
     : t("qualityAgents.monthlyTokenLimitTooLarge");
 }
 
 async function saveTokenLimit() {
+  // The button is disabled while clean, but Enter can still call this.
+  if (!tokenLimitDirty.value) {
+    return;
+  }
   // A failed or unfinished setting read leaves `dataQuality` at its defaults;
   // writing those would clear the workspace's other data quality settings.
   if (
@@ -1647,11 +1667,12 @@ async function saveTokenLimit() {
     settingLoading.value ||
     settingError.value ||
     !settingLoaded.value ||
-    savingTokenLimit.value
+    savingTokenLimit.value ||
+    savingSwitch.value
   ) {
     return;
   }
-  const text = tokenLimitInput.value.trim();
+  const text = tokenLimitInput.value;
   const error = tokenLimitErrorFor(text);
   if (error) {
     tokenLimitError.value = error;

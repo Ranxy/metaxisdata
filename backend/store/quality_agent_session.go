@@ -433,15 +433,15 @@ func retryableSessionBlockedCodes() []string {
 }
 
 // QualityAgentSessionBlockedCodeInfrastructure reports whether a block is about the runtime rather
-// than about a decision: a budget window, a transient internal error, a concurrency limit. The agent
+// than about a decision: a spent workspace token limit, a transient internal error, a concurrency limit. The agent
 // may not park a session for anything else — a decision belongs to a case, which the attention list
 // tracks, while a parked session silenced every target it covered and no event could wake it.
 func QualityAgentSessionBlockedCodeInfrastructure(code string) bool {
 	return QualityAgentSessionBlockedCodeRetryable(code)
 }
 
-// QualityAgentSessionBlockedCodeRetryable reports whether a block is transient (a
-// budget window, a transient internal error). The check runner uses it to keep
+// QualityAgentSessionBlockedCodeRetryable reports whether a block is transient (the
+// spent workspace token limit, a transient internal error, a legacy hourly block). The check runner uses it to keep
 // appending failure events while the session is parked on such a block.
 func QualityAgentSessionBlockedCodeRetryable(code string) bool {
 	for _, candidate := range retryableSessionBlockedCodes() {
@@ -560,15 +560,31 @@ func (s *Store) ClearQualityAgentSessionRetryableBlock(ctx context.Context, reso
 	return message, true, nil
 }
 
-// MarkQualityAgentSessionManualResume records that a person resumed a blocked session. The next
-// budget check spends the marker to allow one wake; it is not a permanent exemption.
-func (s *Store) MarkQualityAgentSessionManualResume(ctx context.Context, resourceID string, at time.Time) error {
-	if _, err := s.GetDB().ExecContext(ctx, `
-		UPDATE quality_agent_session SET manual_resume_at = $2, updated_at = NOW()
-		WHERE resource_id = $1 AND archived_at IS NULL`, resourceID, at.UTC()); err != nil {
-		return errors.Wrap(err, "failed to record a manual resume")
+// ResumeQualityAgentSessionState marks a session ENABLED and due now, clearing its
+// block, lease and restart count, and records the one-wake manual-resume marker in
+// the same statement. The runner reads both fields from one row, so a claim cannot
+// observe a resumed session before its marker exists.
+func (s *Store) ResumeQualityAgentSessionState(ctx context.Context, resourceID string, expectedRevision int32, at time.Time) (*QualityAgentSessionMessage, bool, error) {
+	message, err := scanQualityAgentSession(s.GetDB().QueryRowContext(ctx, `
+		UPDATE quality_agent_session
+		SET state = $2, blocked_code = '', blocked_reason = '',
+			next_wake_at = $3, manual_resume_at = $3,
+			restart_count = 0, activity_state = $4, activity_detail = '', activity_turn = 0,
+			lease_until = NULL, revision = revision + 1, updated_at = NOW()
+		WHERE resource_id = $1 AND revision = $5 AND archived_at IS NULL
+		RETURNING `+qualityAgentSessionColumns,
+		resourceID,
+		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
+		at.UTC(),
+		int16(storepb.QualityAgentActivityState_QUALITY_AGENT_ACTIVITY_STATE_IDLE),
+		expectedRevision))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, errors.Wrap(err, "failed to resume the quality agent session")
 	}
-	return nil
+	return message, true, nil
 }
 
 // ClearQualityAgentSessionManualResume consumes the marker once the wake it bought has run.
@@ -1042,7 +1058,8 @@ func (s *Store) GetQualityAgentCollabSession(ctx context.Context, agentID int64)
 
 // WakeQualityAgentCollabSession makes the agent's group-lane session due now.
 // The wake hint is best-effort: the durable unread rooms remain the source of
-// truth, and an already-running or budget-blocked session is left alone.
+// truth. An already-running session keeps its lease; a retryably blocked session
+// (including a spent workspace token limit) becomes due so the runner re-checks it.
 func (s *Store) WakeQualityAgentCollabSession(ctx context.Context, workspaceID string, agentID int64, now time.Time) error {
 	session, err := s.EnsureQualityAgentCollabSession(ctx, workspaceID, agentID)
 	if err != nil {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { Select, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { notify } from "@/lib/notify";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
 import { State } from "@/types/proto-es/v1/common_pb";
@@ -129,6 +130,24 @@ function setInput(selector: string, value: string) {
     "value"
   )?.set?.call(element, value);
   element.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function deferred() {
+  let resolve!: (value: unknown) => void;
+  const promise = new Promise<unknown>((resolved) => {
+    resolve = resolved;
+  });
+  return { promise, resolve };
+}
+
+function tokenLimitSaveButton(wrapper: ReturnType<typeof mount>) {
+  return wrapper
+    .findAll("button")
+    .find(
+      (button) =>
+        button.text().trim() ===
+        i18n.global.t("qualityAgents.monthlyTokenLimitSave")
+    );
 }
 
 /** The value the control renders as chosen. */
@@ -395,15 +414,10 @@ describe("QualityAgentsSettingsPage", () => {
     const input = wrapper.find("#qa-monthly-token-limit");
     expect((input.element as HTMLInputElement).value).toBe("1000000000");
 
-    // The resolved value is what the server would enforce, so it is shown
-    // even when the stored setting was zero.
-    const save = wrapper
-      .findAll("button")
-      .find(
-        (button) =>
-          button.text().trim() ===
-          i18n.global.t("qualityAgents.monthlyTokenLimitSave")
-      );
+    // The page mirrors the server-returned limit verbatim; resolving a stored
+    // 0 to the default (1,000,000,000) is the server's job, so the input
+    // already holds what would be enforced.
+    const save = tokenLimitSaveButton(wrapper);
     expect(save?.attributes("disabled")).toBeDefined();
 
     await input.setValue("2000000000");
@@ -421,18 +435,31 @@ describe("QualityAgentsSettingsPage", () => {
     expect((input.element as HTMLInputElement).value).toBe("2000000000");
   });
 
-  it("rejects a negative, fractional or oversized token limit without saving", async () => {
+  it("shows a server-returned zero limit verbatim instead of inventing the default", async () => {
+    mocks.getWorkspaceProfileSetting.mockResolvedValue(
+      create(WorkspaceProfileSettingSchema, {
+        dataQuality: create(DataQualitySettingSchema, {
+          enableLlmAnalysis: true,
+          agentRunnerEnabled: true,
+          agentMonthlyTokenLimit: 0n,
+        }),
+      })
+    );
+    const wrapper = await mountPage();
+
+    expect(
+      (wrapper.find("#qa-monthly-token-limit").element as HTMLInputElement)
+        .value
+    ).toBe("0");
+  });
+
+  it("rejects raw or out-of-range token limits without saving", async () => {
     const wrapper = await mountPage();
     const input = wrapper.find("#qa-monthly-token-limit");
-    const save = wrapper
-      .findAll("button")
-      .find(
-        (button) =>
-          button.text().trim() ===
-          i18n.global.t("qualityAgents.monthlyTokenLimitSave")
-      );
+    const save = tokenLimitSaveButton(wrapper);
 
-    for (const invalid of ["-5", "1.5"]) {
+    // Raw strings a number input would have normalized away are refused too.
+    for (const invalid of ["-5", "1.5", "1,000", " 100 ", "abc", "1e", "1e9"]) {
       await input.setValue(invalid);
       await flushPromises();
       await save?.trigger("click");
@@ -461,6 +488,180 @@ describe("QualityAgentsSettingsPage", () => {
     expect(
       mocks.updateDataQualitySetting.mock.calls[0]?.[0]?.agentMonthlyTokenLimit
     ).toBe(0n);
+  });
+
+  it("saves a blank limit as 0n instead of refusing it", async () => {
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+    const save = tokenLimitSaveButton(wrapper);
+
+    await input.setValue("");
+    await flushPromises();
+    expect(save?.attributes("disabled")).toBeUndefined();
+    await save?.trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+    expect(
+      mocks.updateDataQualitySetting.mock.calls[0]?.[0]?.agentMonthlyTokenLimit
+    ).toBe(0n);
+  });
+
+  it("does not save an unchanged limit on Enter", async () => {
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+
+    input.element.dispatchEvent(
+      new KeyboardEvent("keyup", { key: "Enter", bubbles: true })
+    );
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+  });
+
+  it("saves a changed limit on Enter", async () => {
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+
+    await input.setValue("2000000000");
+    await flushPromises();
+    input.element.dispatchEvent(
+      new KeyboardEvent("keyup", { key: "Enter", bubbles: true })
+    );
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+    expect(
+      mocks.updateDataQualitySetting.mock.calls[0]?.[0]?.agentMonthlyTokenLimit
+    ).toBe(2_000_000_000n);
+  });
+
+  it("saves the switch alone when the limit is unchanged", async () => {
+    const wrapper = await mountPage();
+
+    await wrapper.find("#qa-runner-enabled").trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+    const setting = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
+    expect(setting.agentRunnerEnabled).toBe(false);
+    expect(setting.agentMonthlyTokenLimit).toBe(1_000_000_000n);
+    expect(wrapper.find("#qa-runner-enabled").attributes("data-state")).toBe(
+      "checked"
+    );
+  });
+
+  it("merges a dirty valid limit into the switch save and reports one save", async () => {
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+    const save = tokenLimitSaveButton(wrapper);
+
+    await input.setValue("2000000000");
+    await flushPromises();
+    await wrapper.find("#qa-runner-enabled").trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).toHaveBeenCalledTimes(1);
+    const setting = mocks.updateDataQualitySetting.mock.calls[0]?.[0];
+    expect(setting.agentRunnerEnabled).toBe(false);
+    expect(setting.agentMonthlyTokenLimit).toBe(2_000_000_000n);
+    // Both fields were written in one message, so both shown states refresh.
+    expect(wrapper.find("#qa-runner-enabled").attributes("data-state")).toBe(
+      "checked"
+    );
+    expect((input.element as HTMLInputElement).value).toBe("2000000000");
+    expect(save?.attributes("disabled")).toBeDefined();
+    expect(notify.success).toHaveBeenCalledWith(
+      i18n.global.t("qualityAgents.saved")
+    );
+  });
+
+  it("stops the switch save when the dirty limit is invalid", async () => {
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+
+    await input.setValue("abc");
+    await flushPromises();
+    await wrapper.find("#qa-runner-enabled").trigger("click");
+    await flushPromises();
+
+    expect(mocks.updateDataQualitySetting).not.toHaveBeenCalled();
+    expect(notify.success).not.toHaveBeenCalled();
+    expect(notify.error).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgents.monthlyTokenLimitInvalid")
+    );
+    // The switch stays where the server's value put it.
+    expect(wrapper.find("#qa-runner-enabled").attributes("data-state")).toBe(
+      "unchecked"
+    );
+  });
+
+  it("disables the limit controls while the switch save is in flight", async () => {
+    const pending = deferred();
+    mocks.updateDataQualitySetting.mockReturnValueOnce(pending.promise);
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+    const save = tokenLimitSaveButton(wrapper);
+
+    await input.setValue("2000000000");
+    await flushPromises();
+    expect(save?.attributes("disabled")).toBeUndefined();
+
+    await wrapper.find("#qa-runner-enabled").trigger("click");
+    await flushPromises();
+
+    expect(input.attributes("disabled")).toBeDefined();
+    expect(save?.attributes("disabled")).toBeDefined();
+
+    pending.resolve(
+      create(WorkspaceProfileSettingSchema, {
+        dataQuality: create(DataQualitySettingSchema, {
+          enableLlmAnalysis: true,
+          agentRunnerEnabled: false,
+          agentMonthlyTokenLimit: 2_000_000_000n,
+        }),
+      })
+    );
+    await flushPromises();
+
+    expect(input.attributes("disabled")).toBeUndefined();
+    expect((input.element as HTMLInputElement).value).toBe("2000000000");
+    expect(save?.attributes("disabled")).toBeDefined();
+  });
+
+  it("disables the switch while the limit save is in flight", async () => {
+    const pending = deferred();
+    mocks.updateDataQualitySetting.mockReturnValueOnce(pending.promise);
+    const wrapper = await mountPage();
+    const input = wrapper.find("#qa-monthly-token-limit");
+    const save = tokenLimitSaveButton(wrapper);
+
+    await input.setValue("2000000000");
+    await flushPromises();
+    await save?.trigger("click");
+    await flushPromises();
+
+    expect(
+      wrapper.find("#qa-runner-enabled").attributes("disabled")
+    ).toBeDefined();
+    expect(input.attributes("disabled")).toBeDefined();
+
+    pending.resolve(
+      create(WorkspaceProfileSettingSchema, {
+        dataQuality: create(DataQualitySettingSchema, {
+          enableLlmAnalysis: true,
+          agentRunnerEnabled: true,
+          agentMonthlyTokenLimit: 2_000_000_000n,
+        }),
+      })
+    );
+    await flushPromises();
+
+    expect(
+      wrapper.find("#qa-runner-enabled").attributes("disabled")
+    ).toBeUndefined();
+    expect(save?.attributes("disabled")).toBeDefined();
   });
 
   it("keeps an enabled model, auto-selects a single one and ignores a same-value click", async () => {

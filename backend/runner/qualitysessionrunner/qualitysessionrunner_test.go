@@ -208,11 +208,17 @@ type fakeEngine struct {
 	// options is the last wake's options, so a test can assert what the runner
 	// resolved from the workspace settings.
 	options agentrunner.Options
+	// onWake lets a test observe the wake as it runs, for example to make the
+	// workspace spend cross the limit between the pre-check and a model turn.
+	onWake func(context.Context, agentrunner.Options)
 }
 
-func (f *fakeEngine) Wake(_ context.Context, _ *store.QualityAgentSessionMessage, options agentrunner.Options) (agentrunner.Outcome, error) {
+func (f *fakeEngine) Wake(ctx context.Context, _ *store.QualityAgentSessionMessage, options agentrunner.Options) (agentrunner.Outcome, error) {
 	f.called++
 	f.options = options
+	if f.onWake != nil {
+		f.onWake(ctx, options)
+	}
 	if f.wakeStarted != nil {
 		close(f.wakeStarted)
 	}
@@ -583,8 +589,8 @@ func TestHostClearsARetryableBlockAfterASuccessfulWake(t *testing.T) {
 }
 
 // A deterministic review does not take a model slot: a target whose agent is already
-// at max_concurrent_sessions must still be reviewed today, not requeued behind model
-// wakes.
+// at the fixed model concurrency must still be reviewed today, not requeued behind
+// model wakes.
 func TestHostReviewsWithoutAModelSlot(t *testing.T) {
 	t.Parallel()
 
@@ -964,6 +970,20 @@ func TestHostParksASubagentAtItsWakeGuard(t *testing.T) {
 	require.Nil(t, stores.nextWakes[0], "the guard stops the subagent until a person resumes it")
 }
 
+// The guard is a ceiling, not a trip at the tenth wake: nine wakes in the window
+// still run.
+func TestHostAllowsAWakeBelowTheWakeGuard(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{sessionWakes: dataquality.AgentWakeGuardLimit - 1}
+	engine := &fakeEngine{}
+	runner := testRunner(stores, engine)
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
+
+	require.Equal(t, 1, engine.called)
+	require.Empty(t, stores.blockedCodes)
+}
+
 // A manual resume buys exactly one wake past the guard and consumes its marker.
 func TestHostManualResumeBuysOneWakePastTheWakeGuard(t *testing.T) {
 	t.Parallel()
@@ -980,6 +1000,47 @@ func TestHostManualResumeBuysOneWakePastTheWakeGuard(t *testing.T) {
 	require.Equal(t, 1, engine.called)
 	require.Equal(t, 1, stores.manualResumed)
 	require.Empty(t, stores.blockedCodes)
+}
+
+// The runner passes the workspace token guard into the wake; a mid-wake refusal
+// comes from that same guard.
+func TestHostPassesTheWorkspaceTokenGuardToTheWake(t *testing.T) {
+	t.Parallel()
+
+	stores := &fakeStore{}
+	var guardErr error
+	engine := &fakeEngine{onWake: func(ctx context.Context, options agentrunner.Options) {
+		require.NotNil(t, options.BeforeModelCall)
+		stores.tokensSpent = dataquality.DefaultAgentMonthlyTokenLimit
+		guardErr = options.BeforeModelCall(ctx)
+	}}
+	runner := testRunner(stores, engine)
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
+
+	require.Equal(t, 1, engine.called)
+	require.ErrorIs(t, guardErr, dataquality.ErrWorkspaceTokenBudgetExhausted)
+}
+
+// A spent workspace limit parks on the next hour even when an open case asked for an
+// earlier look: no model call can run before the limit frees.
+func TestHostParksATokenBudgetBlockOnTheNextHourDespiteAnEarlierCaseWake(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(10_000, 0).UTC()
+	nextHour := now.Truncate(time.Hour).Add(time.Hour)
+	earlier := now.Add(time.Minute)
+	stores := &fakeStore{}
+	engine := &fakeEngine{outcome: agentrunner.Outcome{
+		Blocked:     true,
+		BlockedCode: "token-budget",
+		NextWakeAt:  &earlier,
+	}}
+	runner := testRunner(stores, engine)
+	runner.host(context.Background(), testSession(), dataquality.Settings{})
+
+	require.Equal(t, []string{"token-budget"}, stores.blockedCodes)
+	require.Len(t, stores.nextWakes, 1)
+	require.WithinDuration(t, nextHour, *stores.nextWakes[0], time.Second)
 }
 
 // The guard belongs to subagents only: a main lane with many wakes still answers.

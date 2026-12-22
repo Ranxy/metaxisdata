@@ -2598,8 +2598,8 @@ export const QualityAgentCaseActionKindSchema = /*@__PURE__*/
   enumDesc(file_v1_data_quality_service, 50);
 
 /**
- * QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check, so it
- * spends no repair budget; it is listed because "what did the agent decide" is part of the record.
+ * QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check; it is
+ * listed because "what did the agent decide" is part of the record.
  *
  * @generated from enum metaxisdata.v1.QualityAgentCaseActionKind
  */

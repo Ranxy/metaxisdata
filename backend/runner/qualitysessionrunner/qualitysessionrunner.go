@@ -548,22 +548,25 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		r.block(ctx, session, "token-budget", "the workspace reached its monthly agent token limit", &nextWindow)
 		return
 	}
-	beforeModelCall := func(ctx context.Context) error {
+	checkBudget := func(ctx context.Context, extraTokens int64) error {
 		spent, err := r.store.SumQualityAgentWorkspaceTokensSince(ctx, session.WorkspaceID, monthStart)
 		if err != nil {
 			return err
 		}
-		if spent >= monthlyLimit {
+		if spent+extraTokens >= monthlyLimit {
 			return dataquality.ErrWorkspaceTokenBudgetExhausted
 		}
 		return nil
 	}
+	beforeModelCall := func(ctx context.Context) error { return checkBudget(ctx, 0) }
+	beforeToolCall := func(ctx context.Context, extraTokens int64) error { return checkBudget(ctx, extraTokens) }
 
 	wakeCtx, cancel := context.WithTimeout(ctx, wakeDeadline)
 	defer cancel()
 	outcome, err := r.engine.Wake(wakeCtx, session, agentrunner.Options{
 		SandboxEnabled:  settings.AgentSandboxEnabled,
 		BeforeModelCall: beforeModelCall,
+		BeforeToolCall:  beforeToolCall,
 	})
 	if err != nil {
 		slog.Error("quality agent session wake failed",
@@ -648,8 +651,11 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		r.parkEnrollmentAfterTriage(ctx, session)
 	}
 	if outcome.Blocked {
+		// A spent workspace token limit retries on the next hour boundary even when
+		// an open case asked for an earlier look: no model call can run before the
+		// limit frees, and the hourly retry re-checks without calling a model.
 		next := outcome.NextWakeAt
-		if next == nil && outcome.BlockedCode == "token-budget" {
+		if outcome.BlockedCode == "token-budget" {
 			next = ptrTime(r.now().Truncate(time.Hour).Add(time.Hour))
 		}
 		_, parked, parkErr := r.store.UpdateQualityAgentSessionState(ctx, progress.ResourceID, progress.Revision,

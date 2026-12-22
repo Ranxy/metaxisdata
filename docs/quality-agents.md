@@ -58,7 +58,7 @@ the same session reads the Team view uses, but only to administrators in debug m
 owner-or-administrator rule.
 - **Usage** (`/data-quality/agents/{workspace}/{id}/usage`) shows the agent's model-token spend: today's total split by
 the lead and its subagents, the last 7/30/90 days by day, the sessions running or parked now, and the workspace's monthly
-token budget — its limit, month-to-date spend, period start and reset. The numbers are provider-reported — a lower
+token limit — month-to-date spend, the limit, period start and reset. The numbers are provider-reported — a lower
 bound, not a bill — and the owner and administrators can read them.
 - **Settings → Quality agents** (`/settings/quality-agents`) is the administrator control panel; see [Settings](#settings).
 
@@ -260,18 +260,20 @@ Neither entry takes a user id or looks up another person; both return no email, 
 
 **What the agent does not know or do.** These are deliberate limits, not gaps: the agent does not accept direct messages from non-owners; does not address asks, approval cards or notifications to a linked member other than the owner; does not filter group data or choose a language by who is speaking; has no per-user memory; has no administrator marker, member directory, user lookup or member list; does not run tools as the person who asked; and does not turn a speaker relation or a check owner into permission. Beyond the sender's kind and current display name, the only group identity signal is the owner mark described in [quality-agent-im.md](quality-agent-im.md), plus what `whoami` returns for one request message.
 
-## Budgets, blocks and work sessions
+## Limits, blocks and work sessions
 
 There is one workspace-wide monthly token limit for quality agents, configured under **Settings → Quality agents** and
 defaulting to 1,000,000,000 tokens per calendar month in the workspace check time zone. It covers every quality-agent model
 call — the lead, target subagents, the group lane, and triage and drafting calls — across every agent in the workspace.
-The limit is checked before each wake and before each model turn, and the server refuses an owner message before storing it
-when the limit is spent. There is no per-agent token or hourly budget, no separate group-lane or subagent token
-share.
+The limit is checked before each wake, before each model turn, and before a drafting or compaction call starts; the server
+refuses an owner message before storing it when the limit is spent. Zero or blank uses the default; a negative limit is
+rejected. There is no per-agent token or hourly budget, no separate group-lane or subagent token share.
 
 When the limit is spent, a session is **blocked** with `token-budget` and retries hourly without making a model call; it
-recovers at the start of the next month or when an administrator raises the limit. An owner message sent while the limit is
-spent is refused with a message naming the limit and **Settings → Quality agents**. The **Usage** view shows the workspace
+recovers at the start of the next month, or within the next hourly check after an administrator raises the limit (a new
+owner, group or agent input can wake it sooner). An owner message sent while the limit is spent is refused with a message
+naming the limit and **Settings → Quality agents**. A group message sent while the limit is spent stays in the room history;
+the group lane is blocked the same way and processes the backlog once the limit frees. The **Usage** view shows the workspace
 limit, month-to-date spend, period start and reset.
 
 Each target subagent also has a fixed wake guard: it may perform at most 10 wakes in any 10 minutes. The next wake parks that
@@ -296,7 +298,7 @@ create, change or run anything. See [mcp.md](mcp.md).
 
 Settings → Quality agents (`/settings/quality-agents`) is the agent control panel: the **Pause all agents** switch, the workspace's
 monthly quality-agent token limit, the agent list, and the create/edit dialog for each agent, including the provider profile and model
-each agent runs on. The agent edit dialog has no budget section. A model can be pinned only when its
+each agent runs on. The agent edit dialog has no per-agent token or quota section. A model can be pinned only when its
 output budget is at least 2,048 tokens and its capacities leave at least 32,768 tokens of compaction budget; a model too small for an
 agent is reported as unavailable rather than silently swapped. The agent's home is where its owner talks to it, reads its reports and
 answers its asks. Model capacities themselves — context window and output budget — are set under Settings → LLM providers, described in
@@ -355,9 +357,10 @@ are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rol
 | A file card's download fails | The card shows a generic failure toast; the API deliberately does not say whether the file exists. The usual causes are a file that was uploaded but never delivered (reclaimed after a day) and a file whose message is gone. Delivered files stay downloadable while their conversation is. |
 | An agent could not upload a file | The workspace sandbox or the *Sandbox workspace* capability is off, the file exceeds the fixed 4 MiB limit, the wake reached its 20-upload limit, or the sandbox workspace is at its 32 MiB or 200-file capacity; the agent's tool result names which. |
 | An agent never wakes | The workspace runtime is paused, the agent is not Active, or its database scope is empty. |
-| An agent is blocked with `token-budget` | The workspace spent its monthly agent token limit. Sessions retry hourly without a model call and recover at the start of the next month or when an administrator raises the limit under **Settings → Quality agents**; the **Usage** view shows the limit, month-to-date spend and reset. |
+| An agent is blocked with `token-budget` | The workspace spent its monthly agent token limit. Sessions retry hourly without a model call and recover at the start of the next month or on the next hourly check after an administrator raises the limit under **Settings → Quality agents**; a new owner, group or agent input can wake a session sooner. The **Usage** view shows the limit, month-to-date spend and reset. |
 | A subagent is blocked with `wake-guard` | That subagent performed 10 wakes in the last 10 minutes. Inspect it and manually resume it as an administrator; the guard is fixed and only affects that subagent. |
 | The owner's message is refused by the token limit | The workspace spent its monthly agent token limit; an administrator can raise it under **Settings → Quality agents**, or wait for the next calendar month in the workspace check time zone. In Feishu the bot replies that the workspace reached its monthly agent token limit. |
+| A group chat stops answering while the limit is spent | The workspace's monthly agent token limit is spent; the group lane is blocked with `token-budget` and keeps new messages in room history, then processes the backlog once the limit resets or is raised. Check **Usage** for the limit and reset time. |
 | An agent's token usage is zero or below the provider's bill | The count covers this agent's provider-reported model calls only: a provider that reports no usage contributes nothing, a call that fails mid-stream may not be attributed, and the workspace's AI analyses are separate spend. A paused runtime or unavailable model also means no calls. |
 | An agent is blocked with `out-of-scope`, `agent-disabled` or `needs-human` | The scope changed, the agent was disabled, or the model reported the same blocker three times; fix the cause, then answer the pending ask. |
 | A wake failed and the agent tries again later | The provider call failed or the wake used its whole model-turn budget. A wake cut off by its turn budget resumes shortly, a provider failure waits ten minutes, and a streak of failures backs off up to an hour. The transcript's runner notes name the failure. |

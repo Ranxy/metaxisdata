@@ -764,17 +764,29 @@ type scriptedTurn struct {
 // scriptedChat plays a fixed sequence of LLM turns and executes their tool calls
 // through the wake's executor, like the real loop does.
 func scriptedChat(turns []scriptedTurn) Chat {
-	return func(_ context.Context, cfg agent.Config) <-chan agent.Event {
+	return func(ctx context.Context, cfg agent.Config) <-chan agent.Event {
 		events := make(chan agent.Event, 32)
 		go func() {
 			defer close(events)
 			for i, turn := range turns {
 				number := i + 1
+				if cfg.BeforeModelCall != nil {
+					if err := cfg.BeforeModelCall(ctx); err != nil {
+						events <- agent.Event{Type: agent.EventError, Error: err}
+						return
+					}
+				}
 				events <- agent.Event{Type: agent.EventTurnStart, Turn: number}
-				events <- agent.Event{Type: agent.EventUsage, Turn: number,
-					Usage: &llm.Usage{PromptTokens: 100, CompletionTokens: 10, TotalTokens: 110}}
+				turnUsage := &llm.Usage{PromptTokens: 100, CompletionTokens: 10, TotalTokens: 110}
+				events <- agent.Event{Type: agent.EventUsage, Turn: number, Usage: turnUsage}
 				assistant := agent.Message{Role: "assistant", Content: turn.content, Reasoning: turn.reasoning, ToolCalls: turn.toolCalls}
 				events <- agent.Event{Type: agent.EventAssistant, Assistant: &assistant, Turn: number}
+				if len(turn.toolCalls) > 0 && cfg.BeforeToolCall != nil {
+					if err := cfg.BeforeToolCall(ctx, number, turnUsage, turn.toolCalls); err != nil {
+						events <- agent.Event{Type: agent.EventError, Error: err}
+						return
+					}
+				}
 				for index := range turn.toolCalls {
 					events <- agent.Event{Type: agent.EventToolStart, ToolCall: &turn.toolCalls[index], Turn: number}
 				}
@@ -1380,6 +1392,33 @@ func TestModelWakeKeepsTheEstimateWithoutProviderUsage(t *testing.T) {
 	require.Len(t, stores.contextUsage, 1)
 	require.True(t, stores.contextUsage[0].GetEstimated())
 	require.Positive(t, stores.contextUsage[0].GetUsedTokens())
+}
+
+// A turn can report usage and then fail without writing an assistant row. The
+// workspace token ledger must still see what that failed call spent.
+func TestModelWakeRecordsUsageFromAFailedTurn(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	chat := func(_ context.Context, _ agent.Config) <-chan agent.Event {
+		events := make(chan agent.Event, 4)
+		go func() {
+			defer close(events)
+			events <- agent.Event{Type: agent.EventTurnStart, Turn: 1}
+			events <- agent.Event{Type: agent.EventUsage, Turn: 1, Usage: &llm.Usage{PromptTokens: 60, CompletionTokens: 10, TotalTokens: 70}}
+			events <- agent.Event{Type: agent.EventError, Error: errors.New("the provider dropped the stream")}
+		}()
+		return events
+	}
+	engine := NewModelEngine(stores, chat, resolveToModel, nil)
+	outcome, err := engine.Wake(context.Background(), testSession(), Options{})
+	require.NoError(t, err)
+	require.True(t, outcome.Failed)
+	var total int64
+	for _, message := range stores.messages {
+		total += int64(message.Tokens)
+	}
+	require.Equal(t, int64(70), total, "the failed turn's reported usage is still recorded")
 }
 
 // The deterministic survey never builds a model input, so it must not overwrite the

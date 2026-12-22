@@ -4441,7 +4441,7 @@ question, which covers every active request at answer time. </p></td>
                   <td>blocked_reason</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>Why the row is not progressing (a budget, a person or a missing dependency). </p></td>
+                  <td><p>Why the row is not progressing. </p></td>
                 </tr>
               
                 <tr>
@@ -7668,7 +7668,7 @@ duplicate. The default is false, matching SQL uniqueness. </p></td>
               <tr>
                 <td>QUALITY_AGENT_ENROLLMENT_STATE_PENDING</td>
                 <td>1</td>
-                <td><p>Discovered and waiting for admission (a budget, a person or a dependency).</p></td>
+                <td><p>Discovered and waiting for admission.</p></td>
               </tr>
             
               <tr>
@@ -16038,8 +16038,9 @@ feishu_guest_read_only=true is read as true. </p></td>
                   <td>agent_monthly_token_limit</td>
                   <td><a href="#int64">int64</a></td>
                   <td></td>
-                  <td><p>The workspace&#39;s monthly token limit for every quality agent; zero means the
-server default. Mirrors metaxisdata.v1.DataQualitySetting. </p></td>
+                  <td><p>The workspace&#39;s monthly token limit for every quality agent; zero reads as the
+server default and the API rejects negative values. Mirrors
+metaxisdata.v1.DataQualitySetting. </p></td>
                 </tr>
               
             </tbody>

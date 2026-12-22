@@ -166,9 +166,6 @@ func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, w
 		return nil, nil, connect.NewError(connect.CodeFailedPrecondition,
 			errors.New("the agent is disabled; it can no longer answer"))
 	}
-	if err := s.ensureWorkspaceAgentTokenBudget(ctx, workspaceID); err != nil {
-		return nil, nil, err
-	}
 	content := strings.TrimSpace(input.content)
 	answers := input.answers
 	if content == "" && len(answers) == 0 {
@@ -203,6 +200,29 @@ func (s *DataQualityService) sendOwnerConversationMessage(ctx context.Context, w
 			return nil, nil, connect.NewError(connect.CodeFailedPrecondition,
 				errors.New("the question is no longer open"))
 		}
+	}
+	// A plain message retried with the same key returns the row it already wrote,
+	// even if the limit was spent after that row landed.
+	if replyTo == "" && input.key != "" {
+		conversation, replayErr := s.store.GetQualityAgentConversation(ctx, agent.ID)
+		if replayErr != nil {
+			return nil, nil, replayErr
+		}
+		if conversation != nil {
+			existing, readErr := s.store.GetQualityAgentTranscriptMessageByKey(ctx, conversation.ID, input.key)
+			if readErr != nil {
+				return nil, nil, readErr
+			}
+			if existing != nil {
+				return conversation, existing, nil
+			}
+		}
+	}
+	// The budget check comes after input validation and idempotent replay: a retried
+	// message that was already accepted must return its stored row, not be refused
+	// because the limit was spent after it landed.
+	if err := s.ensureWorkspaceAgentTokenBudget(ctx, workspaceID); err != nil {
+		return nil, nil, err
 	}
 	if ask != nil && !input.dismiss {
 		if len(answers) == 0 {

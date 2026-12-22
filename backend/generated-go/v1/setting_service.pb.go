@@ -504,7 +504,7 @@ type DataQualitySetting struct {
 	// server default (1,000,000,000). It covers every model call of every agent in
 	// the workspace and resets at the start of each calendar month in time_zone.
 	// Once spent, no further model call starts until an administrator raises the
-	// limit or the month rolls over.
+	// limit or the month rolls over. Negative values are rejected.
 	AgentMonthlyTokenLimit int64 `protobuf:"varint,49,opt,name=agent_monthly_token_limit,json=agentMonthlyTokenLimit,proto3" json:"agent_monthly_token_limit,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache

@@ -14,7 +14,7 @@ import (
 )
 
 // SumQualityAgentWorkspaceTokensSince sums every quality agent's recorded model
-// token usage in one workspace since an instant. It is the read behind the
+// token usage in one workspace since an instant (inclusive). It is the read behind the
 // workspace's single monthly token limit; every session role and every agent is
 // included.
 func (s *Store) SumQualityAgentWorkspaceTokensSince(ctx context.Context, workspaceID string, since time.Time) (int64, error) {
@@ -22,7 +22,7 @@ func (s *Store) SumQualityAgentWorkspaceTokensSince(ctx context.Context, workspa
 	if err := s.GetDB().QueryRowContext(ctx, `
 		SELECT COALESCE(SUM(tokens), 0)
 		FROM quality_agent_message
-		WHERE workspace_id = $1 AND created_at > $2`,
+		WHERE workspace_id = $1 AND created_at >= $2`,
 		workspaceID, since).Scan(&total); err != nil {
 		return 0, errors.Wrap(err, "failed to sum the workspace agent tokens")
 	}

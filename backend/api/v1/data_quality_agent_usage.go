@@ -22,7 +22,7 @@ const qualityAgentUsageSessionLimit = 200
 
 // GetQualityAgentUsage reads one agent's model-token consumption: the day's totals
 // with the lead/subagent split, the daily history cut in the workspace check time
-// zone, the live runtime snapshot, the rows that actually block a subagent, and the
+// zone, the live runtime snapshot, the workspace's monthly token limit, and the
 // day's most expensive sessions. The owner and administrators may read; it is a
 // product read, so it is not audited.
 func (s *DataQualityService) GetQualityAgentUsage(ctx context.Context, req *connect.Request[v1pb.GetQualityAgentUsageRequest]) (*connect.Response[v1pb.QualityAgentUsage], error) {

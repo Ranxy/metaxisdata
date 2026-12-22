@@ -127,6 +127,7 @@ interface UsageOptions {
   sessionsTruncated?: boolean;
   budgetLimit?: bigint;
   budgetUsed?: bigint;
+  omitBudget?: boolean;
 }
 
 function usageFixture(options: UsageOptions = {}): QualityAgentUsage {
@@ -160,12 +161,21 @@ function usageFixture(options: UsageOptions = {}): QualityAgentUsage {
     live: create(QualityAgentUsageLiveSchema, {
       runningSessions: 3,
       blockedSessions: 1,
-      workspaceTokenBudget: create(QualityAgentWorkspaceTokenBudgetSchema, {
-        limit: options.budgetLimit ?? 1_000_000_000n,
-        used: options.budgetUsed ?? 5000n,
-        periodStart: timestampFromDate(new Date("2026-10-31T16:00:00Z")),
-        resetsAt: timestampFromDate(new Date("2026-11-30T16:00:00Z")),
-      }),
+      ...(options.omitBudget
+        ? {}
+        : {
+            workspaceTokenBudget: create(
+              QualityAgentWorkspaceTokenBudgetSchema,
+              {
+                limit: options.budgetLimit ?? 1_000_000_000n,
+                used: options.budgetUsed ?? 5000n,
+                periodStart: timestampFromDate(
+                  new Date("2026-10-31T16:00:00Z")
+                ),
+                resetsAt: timestampFromDate(new Date("2026-11-30T16:00:00Z")),
+              }
+            ),
+          }),
     }),
     sessions: options.sessions ?? [leadSessionFixture(), sessionFixture()],
     sessionsTruncated: options.sessionsTruncated ?? false,
@@ -359,11 +369,11 @@ describe("QualityAgentUsagePage", () => {
     const wrapper = await mountPage();
 
     // The empty state is scoped to the chart and the tables; the zero cards, the
-    // live snapshot and the workspace budget stay readable.
+    // live snapshot and the workspace limit stay readable.
     expect(wrapper.text()).toContain("No token usage yet");
     expect(wrapper.text()).toContain("workspace runtime is on");
     expect(wrapper.text()).toContain("Today's tokens");
-    expect(wrapper.text()).toContain("Workspace monthly token budget");
+    expect(wrapper.text()).toContain("Workspace monthly token limit");
     expect(wrapper.find('[data-testid="usage-chart"]').exists()).toBe(false);
     expect(wrapper.findAll("table")).toHaveLength(0);
     wrapper.unmount();
@@ -485,10 +495,10 @@ describe("QualityAgentUsagePage", () => {
     wrapper.unmount();
   });
 
-  it("shows the workspace monthly token budget and its reset window", async () => {
+  it("shows the workspace monthly token limit and its reset window", async () => {
     const wrapper = await mountPage();
 
-    expect(wrapper.text()).toContain("Workspace monthly token budget");
+    expect(wrapper.text()).toContain("Workspace monthly token limit");
     expect(wrapper.text()).toContain("5,000 / 1,000,000,000");
     expect(wrapper.text()).toContain(
       i18n.global.t("qualityAgent.usageWorkspaceWindow", {
@@ -504,6 +514,59 @@ describe("QualityAgentUsagePage", () => {
     // The removed hourly ceilings keep no place on the page.
     expect(wrapper.text()).not.toContain("Subagent wakes");
     expect(wrapper.text()).not.toContain("Writes to checks");
+    wrapper.unmount();
+  });
+
+  it("clamps the progress bar and aria value while showing the real overspend", async () => {
+    mocks.getQualityAgentUsage.mockResolvedValue(
+      usageFixture({ budgetLimit: 1_000n, budgetUsed: 5_000n })
+    );
+    const wrapper = await mountPage();
+
+    // The text names what was actually spent against the limit.
+    expect(wrapper.text()).toContain("5,000 / 1,000");
+    const progress = wrapper.find('[role="progressbar"]');
+    expect(progress.attributes("aria-valuenow")).toBe("1000");
+    expect(progress.attributes("aria-valuemax")).toBe("1000");
+    expect(progress.attributes("aria-valuetext")).toBe("5,000 / 1,000");
+    // The bar fills exactly to the limit and turns destructive.
+    const bar = progress.find("div");
+    expect((bar.element as HTMLElement).style.width).toBe("100%");
+    expect(bar.classes()).toContain("bg-destructive");
+    wrapper.unmount();
+  });
+
+  it("never reports a non-positive workspace limit as spent", async () => {
+    for (const limit of [0n, -1n]) {
+      mocks.getQualityAgentUsage.mockResolvedValue(
+        usageFixture({ budgetLimit: limit, budgetUsed: 500n })
+      );
+      const wrapper = await mountPage();
+
+      // A limit of zero or below cannot be exhausted and the bar stays empty.
+      const progress = wrapper.find('[role="progressbar"]');
+      expect(progress.attributes("aria-valuenow")).toBe("0");
+      expect(progress.attributes("aria-valuemax")).toBe("0");
+      const bar = progress.find("div");
+      expect((bar.element as HTMLElement).style.width).toBe("0%");
+      expect(bar.classes()).not.toContain("bg-destructive");
+      wrapper.unmount();
+    }
+  });
+
+  it("keeps the section readable when the workspace limit is absent", async () => {
+    mocks.getQualityAgentUsage.mockResolvedValue(
+      usageFixture({ omitBudget: true })
+    );
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgent.usageWorkspaceBudget")
+    );
+    expect(wrapper.text()).toContain(
+      i18n.global.t("qualityAgent.usageWorkspaceBudgetHint")
+    );
+    expect(wrapper.find('[role="progressbar"]').exists()).toBe(false);
     wrapper.unmount();
   });
 

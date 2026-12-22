@@ -863,6 +863,10 @@ func TestGetQualityAgentUsageIsOwnerOrAdministrator(t *testing.T) {
 	f := newHTTPAgentFixture(t)
 	lead, err := testEnv.Store.EnsureQualityAgentConversation(f.ctx, f.workspaceID, f.agent.ID)
 	require.NoError(t, err)
+	request := &v1pb.GetQualityAgentUsageRequest{Name: f.agentName, Days: 30}
+	before, err := f.dataQuality.GetQualityAgentUsage(f.ctx, withToken(f.ownerToken, request))
+	require.NoError(t, err)
+	beforeUsed := before.Msg.GetLive().GetWorkspaceTokenBudget().GetUsed()
 	_, err = testEnv.Store.AppendQualityAgentTranscriptMessage(f.ctx, &store.QualityAgentTranscriptMessage{
 		SessionID:   lead.ID,
 		WorkspaceID: f.workspaceID,
@@ -874,7 +878,6 @@ func TestGetQualityAgentUsageIsOwnerOrAdministrator(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	request := &v1pb.GetQualityAgentUsageRequest{Name: f.agentName, Days: 30}
 	owner, err := f.dataQuality.GetQualityAgentUsage(f.ctx, withToken(f.ownerToken, request))
 	require.NoError(t, err)
 	require.Equal(t, int32(30), owner.Msg.GetDays())
@@ -886,7 +889,7 @@ func TestGetQualityAgentUsageIsOwnerOrAdministrator(t *testing.T) {
 	budget := owner.Msg.GetLive().GetWorkspaceTokenBudget()
 	require.NotNil(t, budget)
 	require.Positive(t, budget.GetLimit())
-	require.GreaterOrEqual(t, budget.GetUsed(), int64(250))
+	require.GreaterOrEqual(t, budget.GetUsed()-beforeUsed, int64(250))
 	require.NotNil(t, budget.GetPeriodStart())
 	require.NotNil(t, budget.GetResetsAt())
 	require.True(t, budget.GetResetsAt().AsTime().After(budget.GetPeriodStart().AsTime()))

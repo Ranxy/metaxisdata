@@ -3057,8 +3057,8 @@ func (QualityAgentCaseState) EnumDescriptor() ([]byte, []int) {
 	return file_v1_data_quality_service_proto_rawDescGZIP(), []int{49}
 }
 
-// QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check, so it
-// spends no repair budget; it is listed because "what did the agent decide" is part of the record.
+// QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check; it is
+// listed because "what did the agent decide" is part of the record.
 type QualityAgentCaseActionKind int32
 
 const (
@@ -18670,10 +18670,9 @@ type QualityAgentUsageLive struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Sessions with a live lease right now, the lead included.
 	RunningSessions int32 `protobuf:"varint,1,opt,name=running_sessions,json=runningSessions,proto3" json:"running_sessions,omitempty"`
-	// Blocked sessions that are not currently leased: a session retrying inside its
-	// budget window is not parked.
+	// Blocked sessions that are not currently leased.
 	BlockedSessions int32 `protobuf:"varint,2,opt,name=blocked_sessions,json=blockedSessions,proto3" json:"blocked_sessions,omitempty"`
-	// The workspace's monthly quality-agent token budget and its month-to-date spend.
+	// The workspace's monthly quality-agent token limit and its month-to-date spend.
 	WorkspaceTokenBudget *QualityAgentWorkspaceTokenBudget `protobuf:"bytes,4,opt,name=workspace_token_budget,json=workspaceTokenBudget,proto3" json:"workspace_token_budget,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
@@ -20952,7 +20951,7 @@ func (x *ListQualityAgentCasesResponse) GetNextPageToken() string {
 
 // QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
 // which definition revision to which, and which execution it planned. Only applied writes are
-// recorded — a refused write is a metric, not a spent budget.
+// recorded — a refused write is a metric, not a ledger row.
 type QualityAgentCaseAction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Format: workspaces/{workspace}/qualityAgentCaseActions/{quality_agent_case_action}

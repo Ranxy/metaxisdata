@@ -114,7 +114,7 @@
             />
           </div>
 
-          <!-- The live lease and the workspace's monthly token budget both
+          <!-- The live lease and the workspace's monthly token limit both
                answer what the runtime is doing right now, so they share one
                card instead of each holding a number in half a page of empty
                card. -->
@@ -590,7 +590,7 @@ import {
 /**
  * One agent's token accounting: today's totals and lead/subagent split, the
  * window's daily buckets, the live running/parked snapshot and the workspace
- * monthly token budget every quality agent shares.
+ * monthly token limit every quality agent shares.
  *
  * The numbers are provider-reported and therefore a lower bound, so the page
  * says so instead of presenting them as a bill. Nothing here polls: the two reads
@@ -677,20 +677,24 @@ const usageZone = computed(() =>
 const workspaceBudget = computed<QualityAgentWorkspaceTokenBudget | undefined>(
   () => usage.value?.live?.workspaceTokenBudget
 );
-const workspaceBudgetMax = computed(() =>
-  (workspaceBudget.value?.limit ?? 0n).toString()
-);
+const workspaceBudgetMax = computed(() => {
+  const limit = workspaceBudget.value?.limit ?? 0n;
+  return limit > 0n ? limit.toString() : "0";
+});
 const workspaceBudgetUsed = computed(() => {
   const budget = workspaceBudget.value;
-  if (!budget) {
+  if (!budget || budget.limit <= 0n || budget.used <= 0n) {
     return "0";
   }
-  // A spent budget stays pinned at the limit so the bar never reads past full.
+  // A spent limit stays pinned at the limit so the bar never reads past full.
   return (budget.used > budget.limit ? budget.limit : budget.used).toString();
 });
 const workspaceBudgetExhausted = computed(() => {
   const budget = workspaceBudget.value;
-  return budget !== undefined && budget.used >= budget.limit;
+  // A missing or non-positive limit is not something the client can call spent.
+  return (
+    budget !== undefined && budget.limit > 0n && budget.used >= budget.limit
+  );
 });
 const budgetBarWidth = computed(() => {
   const budget = workspaceBudget.value;
