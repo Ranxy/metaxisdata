@@ -170,6 +170,41 @@ func TestQualityAgentNeutralAdapterDrivesBridgeOutboxCardsAndReconcile(t *testin
 	require.Equal(t, "Neutral reconcile", updated.Title)
 }
 
+// A provider that cannot report whether a chat is external never auto-approves
+// a group binding, even when the operator is the agent's linked owner. The
+// binding waits for the owner's explicit approval in the product.
+func TestQualityAgentGroupBindingWithoutExternalFlagWaitsForApproval(t *testing.T) {
+	ctx := context.Background()
+	fixture := newChannelFixture(t)
+	caps := channeltest.DefaultCapabilities()
+	caps.ExternalChatFlag = false
+	adapter := channeltest.New().WithProvider(ch.Provider("fake")).WithCapabilities(caps)
+	chatID := fmt.Sprintf("oc_it_no_external_%d", fixtureSequence.Add(1))
+	adapter.AddChat(ch.ChatInfo{ChatID: chatID, Name: "No external flag group"})
+
+	bridge := agentim.NewBridge(testEnv.Store, nil)
+	event := &ch.Event{
+		EventID:   fmt.Sprintf("evt_it_no_external_%d", fixtureSequence.Add(1)),
+		EventType: "im.chat.member.bot.added_v1",
+		AppID:     fixture.channel.AppID,
+		Issuer:    imChannelIssuer,
+		Kind:      ch.EventChatLifecycle,
+		Chat: &ch.ChatLifecycle{
+			Kind:     ch.ChatLifecycleBotAdded,
+			ChatID:   chatID,
+			Operator: channelSender(fixture.openID, fixture.ownerUnionID),
+		},
+	}
+	outcome, err := bridge.Process(ctx, fixture.channel, event, adapter)
+	require.NoError(t, err)
+	require.False(t, outcome.Ignored, outcome.Reason)
+	binding, err := testEnv.Store.GetQualityAgentGroupBindingByChat(ctx, fixture.channel.ID, chatID)
+	require.NoError(t, err)
+	require.NotNil(t, binding)
+	require.Equal(t, storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING, binding.Status)
+	require.Nil(t, binding.ApprovedBy, "the server cannot prove the chat is internal, so it does not auto-approve")
+}
+
 type recordingCardHandler struct {
 	actions []*ch.CardAction
 }

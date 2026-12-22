@@ -100,6 +100,13 @@ func (r *Reconciler) ReconcileChannel(ctx context.Context, channel *store.Qualit
 	if api == nil {
 		return errors.New("agentim: a chat client is required to reconcile group bindings")
 	}
+	if !api.Capabilities().ChatList {
+		// Reconciliation is only a backstop for providers that can list chats. A
+		// provider without that capability keeps its event-driven bindings; a
+		// missing list must never be read as every chat being gone.
+		return nil
+	}
+	externalFlag := api.Capabilities().ExternalChatFlag
 	chats, err := api.ListChats(ctx)
 	if err != nil {
 		return fmt.Errorf("agentim: list chats for channel %d: %w", channel.ID, err)
@@ -142,13 +149,13 @@ func (r *Reconciler) ReconcileChannel(ctx context.Context, channel *store.Qualit
 				// by the next reconcile pass.
 				continue
 			}
-			if err := r.createBindingForChat(ctx, channel, chat); err != nil {
+			if err := r.createBindingForChat(ctx, channel, chat, externalFlag); err != nil {
 				return err
 			}
 			continue
 		}
 		if binding.Status == storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_PENDING && chat.Owner.ChannelLocalID != "" {
-			promoted, promoteErr := r.promoteOwnerPendingBinding(ctx, channel, binding, chat.Owner.ChannelLocalID)
+			promoted, promoteErr := r.promoteOwnerPendingBinding(ctx, channel, binding, chat.Owner.ChannelLocalID, externalFlag)
 			if promoteErr != nil {
 				return promoteErr
 			}
@@ -175,7 +182,10 @@ func (r *Reconciler) ReconcileChannel(ctx context.Context, channel *store.Qualit
 // promoteOwnerPendingBinding activates a pending binding whose chat is owned by
 // the agent's linked owner: adding the bot from the owner's account must not
 // wait for approval even when an earlier reconcile pass created the binding.
-func (r *Reconciler) promoteOwnerPendingBinding(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, chatOwnerOpenID string) (*store.QualityAgentGroupBindingMessage, error) {
+func (r *Reconciler) promoteOwnerPendingBinding(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, chatOwnerOpenID string, externalFlag bool) (*store.QualityAgentGroupBindingMessage, error) {
+	if !externalFlag {
+		return nil, nil
+	}
 	agent, err := r.store.GetQualityAgentByID(ctx, binding.AgentID)
 	if err != nil || agent == nil {
 		return nil, err
@@ -200,14 +210,18 @@ func (r *Reconciler) promoteOwnerPendingBinding(ctx context.Context, channel *st
 // createBindingForChat binds a chat the bot is in but the product has no live
 // binding for. The chat's linked owner auto-approves it; anything else waits for
 // approval.
-func (r *Reconciler) createBindingForChat(ctx context.Context, channel *store.QualityAgentChannelMessage, chat ch.ChatInfo) error {
+func (r *Reconciler) createBindingForChat(ctx context.Context, channel *store.QualityAgentChannelMessage, chat ch.ChatInfo, externalFlag bool) error {
 	agent, err := r.store.GetQualityAgentByID(ctx, channel.AgentID)
 	if err != nil || agent == nil {
 		return err
 	}
-	chatOwnerOwner, err := qualityAgentLinkIsOwner(ctx, r.store, channel, chat.Owner.ChannelLocalID, "", channel.TenantKey, agent)
-	if err != nil {
-		return err
+	chatOwnerOwner := false
+	if externalFlag {
+		var err error
+		chatOwnerOwner, err = qualityAgentLinkIsOwner(ctx, r.store, channel, chat.Owner.ChannelLocalID, "", channel.TenantKey, agent)
+		if err != nil {
+			return err
+		}
 	}
 	var approvedBy *int32
 	if chatOwnerOwner && agent.OwnerPrincipalID != nil {

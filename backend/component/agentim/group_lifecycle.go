@@ -126,6 +126,9 @@ func (b *Bridge) processChatLifecycle(ctx context.Context, channel *store.Qualit
 	case ch.ChatLifecycleUpdated:
 		return b.processChatUpdated(ctx, channel, event, chat, adapter)
 	case ch.ChatLifecycleUserAdded, ch.ChatLifecycleUserRemoved, ch.ChatLifecycleUserWithdrawn:
+		if !adapterCapabilities(adapter).MembershipEvents {
+			return EventOutcome{Ignored: true, Reason: "the channel provider does not deliver membership events"}, nil
+		}
 		return b.processChatMembership(ctx, channel, event, chat, adapter)
 	default:
 		return EventOutcome{Ignored: true, Reason: "chat lifecycle event is not handled"}, nil
@@ -149,13 +152,16 @@ func (b *Bridge) processBotAdded(ctx context.Context, channel *store.QualityAgen
 	if api == nil {
 		return EventOutcome{}, errors.New("agentim: a chat client is required to verify the group")
 	}
-	info, err := api.ChatInfo(ctx, chat.ChatID)
-	if err != nil {
-		reason, fatal := groupChatUnavailableReason(err)
-		if !fatal {
-			return EventOutcome{}, fmt.Errorf("agentim: read chat info for %s: %w", chat.ChatID, err)
+	var info *ch.ChatInfo
+	if api.Capabilities().ChatMetadata {
+		info, err = api.ChatInfo(ctx, chat.ChatID)
+		if err != nil {
+			reason, fatal := groupChatUnavailableReason(err)
+			if !fatal {
+				return EventOutcome{}, fmt.Errorf("agentim: read chat info for %s: %w", chat.ChatID, err)
+			}
+			return b.rejectGroupChat(ctx, channel, chat.ChatID, reason)
 		}
-		return b.rejectGroupChat(ctx, channel, chat.ChatID, reason)
 	}
 	if reason := chatRejectReason(info, chat); reason != "" {
 		return b.rejectGroupChat(ctx, channel, chat.ChatID, reason)
@@ -173,6 +179,11 @@ func (b *Bridge) processBotAdded(ctx context.Context, channel *store.QualityAgen
 		}
 	}
 	autoApprove := operatorOwner || chatOwnerOwner
+	if !api.Capabilities().ExternalChatFlag {
+		// Without an authoritative external flag the server cannot prove the chat
+		// is internal, so it never binds automatically: the owner still decides.
+		autoApprove = false
+	}
 	var approvedBy *int32
 	if autoApprove && agent.OwnerPrincipalID != nil {
 		value := *agent.OwnerPrincipalID
@@ -361,7 +372,7 @@ func (b *Bridge) processChatMembership(ctx context.Context, channel *store.Quali
 // client is available. A permanent failure returns the reason to revoke with; a
 // transient failure is returned as an error so the event is retried.
 func fetchLifecycleChatInfo(ctx context.Context, chatID string, api ch.Adapter) (*ch.ChatInfo, string, error) {
-	if api == nil {
+	if api == nil || !api.Capabilities().ChatMetadata {
 		return nil, "", nil
 	}
 	info, err := api.ChatInfo(ctx, chatID)

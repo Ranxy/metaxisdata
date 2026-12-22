@@ -155,6 +155,9 @@ func (b *Bridge) Process(ctx context.Context, channel *store.QualityAgentChannel
 		if event.Card == nil {
 			return EventOutcome{Ignored: true, Reason: "card action has no body"}, nil
 		}
+		if !adapterCapabilities(adapter).Cards {
+			return EventOutcome{Ignored: true, Reason: "the channel provider does not support cards"}, nil
+		}
 		if b.cardHandler == nil {
 			return EventOutcome{Ignored: true, Reason: "card actions are not enabled"}, nil
 		}
@@ -171,10 +174,17 @@ func (b *Bridge) processMessage(ctx context.Context, channel *store.QualityAgent
 	if message.Sender.Kind != ch.SenderHuman {
 		return EventOutcome{Ignored: true, Reason: "bot message"}, nil
 	}
+	caps := adapterCapabilities(adapter)
 	switch message.ChatType {
 	case ch.ChatTypeDirect:
+		if !caps.DirectMessage {
+			return EventOutcome{Ignored: true, Reason: "the channel provider does not support direct messages"}, nil
+		}
 		return b.processDirectMessage(ctx, channel, event, adapter)
 	case ch.ChatTypeGroup:
+		if !caps.GroupChats {
+			return EventOutcome{Ignored: true, Reason: "the channel provider does not support group chats"}, nil
+		}
 		return b.processGroupMessage(ctx, channel, event, adapter)
 	default:
 		return EventOutcome{Ignored: true, Reason: "chat type is not handled"}, nil

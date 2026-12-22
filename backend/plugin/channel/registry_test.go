@@ -91,6 +91,18 @@ func TestOpenPropagatesFactoryFailureAndRejectsNilAdapters(t *testing.T) {
 	}
 }
 
+func TestOpenRejectsAnAdapterForAnotherProvider(t *testing.T) {
+	t.Parallel()
+
+	provider := channel.Provider("registry-mismatch-test")
+	channel.Register(channel.Registration{Provider: provider, Label: "Mismatch"}, func(channel.Credentials) (channel.Adapter, error) {
+		return channeltest.New().WithProvider("another-provider"), nil
+	})
+	_, err := channel.Open(provider, channel.Credentials{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `returned an adapter for "another-provider"`)
+}
+
 func TestRegisterPanicsOnInvalidRegistrations(t *testing.T) {
 	t.Parallel()
 	noop := func(channel.Credentials) (channel.Adapter, error) { return channeltest.New(), nil }

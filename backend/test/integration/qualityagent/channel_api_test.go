@@ -109,6 +109,12 @@ func TestQualityAgentChannelAndOwnershipAPI(t *testing.T) {
 	_, err = channels.CreateQualityAgentChannel(ctx, withToken(oldOwnerToken, createRequest))
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "only an administrator creates channels")
 
+	noProvider, ok := proto.Clone(createRequest).(*v1pb.CreateQualityAgentChannelRequest)
+	require.True(t, ok)
+	noProvider.GetChannel().Provider = v1pb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED
+	_, err = channels.CreateQualityAgentChannel(ctx, withToken(testEnv.AdminToken(), noProvider))
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "a channel provider must be explicit")
+
 	created, err := channels.CreateQualityAgentChannel(ctx, withToken(testEnv.AdminToken(), createRequest))
 	require.NoError(t, err)
 	channel := created.Msg

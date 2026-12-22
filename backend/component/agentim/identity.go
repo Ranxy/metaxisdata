@@ -58,8 +58,28 @@ func ChannelProvider(provider storepb.QualityAgentChannelProvider) ch.Provider {
 	return ch.Provider(strings.ToLower(name))
 }
 
+// StoreChannelProvider is the inverse of ChannelProvider: it maps a channel
+// contract provider id onto the stored enum by name, so a provider added to
+// both vocabularies needs no new branch here. false means the enum has no such
+// provider.
+func StoreChannelProvider(provider ch.Provider) (storepb.QualityAgentChannelProvider, bool) {
+	name := strings.ToUpper(strings.TrimSpace(string(provider)))
+	if name == "" {
+		return storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED, false
+	}
+	value, ok := storepb.QualityAgentChannelProvider_value["QUALITY_AGENT_CHANNEL_PROVIDER_"+name]
+	if !ok {
+		return storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED, false
+	}
+	return storepb.QualityAgentChannelProvider(value), true
+}
+
 // providerForChannel prefers the adapter that delivered the event, falling back
 // to the stored channel provider when no adapter is at hand (pure unit tests).
+// In production the registry opens the adapter for the channel's stored
+// provider and refuses a mismatched adapter, so both values name the same
+// provider; only a test that injects a fake over a real row can differ, and the
+// stored provider remains authoritative for identity resolution.
 func providerForChannel(channel *store.QualityAgentChannelMessage, adapter ch.Adapter) ch.Provider {
 	if adapter != nil {
 		if provider := adapter.Provider(); provider != "" {
@@ -84,10 +104,43 @@ func providerMessageKey(provider ch.Provider, channelID int64, messageID string)
 	return fmt.Sprintf("%s:%d:%s", strings.ToLower(string(provider)), channelID, messageID)
 }
 
-// imProviderLabel is the user-facing provider name. The channel runtime is
-// Feishu today; a second provider adds its label beside this helper rather than
-// threading a product name through the identity model.
+// adapterCapabilities returns what the adapter can do. A nil adapter (pure
+// unit tests) is treated as the full baseline so tests that do not exercise a
+// capability keep their existing behavior; a real adapter always states its own.
+func adapterCapabilities(adapter ch.Adapter) ch.Capabilities {
+	if adapter == nil {
+		return ch.Capabilities{
+			DirectMessage:     true,
+			GroupChats:        true,
+			Threads:           true,
+			Mentions:          true,
+			RichText:          true,
+			Cards:             true,
+			CardUpdate:        true,
+			Files:             true,
+			ChatMetadata:      true,
+			ChatList:          true,
+			ExternalChatFlag:  true,
+			ChatDissolvedFlag: true,
+			MembershipEvents:  true,
+			InboundConnection: true,
+		}
+	}
+	return adapter.Capabilities()
+}
+
+// imProviderLabel is the user-facing provider name. A compiled-in channel
+// adapter supplies its own label; providers that exist only as an identity
+// vocabulary (no channel runtime yet) keep the label below.
 func imProviderLabel(provider storepb.ImProvider) string {
+	if provider != storepb.ImProvider_IM_PROVIDER_UNSPECIFIED {
+		name := strings.TrimPrefix(provider.String(), "IM_PROVIDER_")
+		if name != "" && name != provider.String() {
+			if registration, ok := ch.Lookup(ch.Provider(strings.ToLower(name))); ok && registration.Label != "" {
+				return registration.Label
+			}
+		}
+	}
 	switch provider {
 	case storepb.ImProvider_IM_PROVIDER_FEISHU:
 		return "Feishu"

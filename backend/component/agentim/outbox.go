@@ -236,6 +236,14 @@ func (w *OutboxWorker) attempt(ctx context.Context, message *store.QualityAgentO
 	if err != nil {
 		return w.retryOrFail(ctx, message, err, now)
 	}
+	caps := adapter.Capabilities()
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE &&
+		(!caps.CardUpdate || !caps.Cards) {
+		// A provider that cannot update a card still has the product approval
+		// screen; an update row has nothing to deliver.
+		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED,
+			"", "the channel provider cannot update cards", now)
+	}
 	if isOutboundFileKind(message.Kind) {
 		return w.attemptFile(ctx, adapter, channel, message, now)
 	}
@@ -305,7 +313,12 @@ func (w *OutboxWorker) attemptFile(
 	message *store.QualityAgentOutboundMessage,
 	now time.Time,
 ) error {
-	file, err := w.loadOutboundFile(ctx, channel, message, adapter.Capabilities().MaxUploadBytes)
+	caps := adapter.Capabilities()
+	if !caps.Files {
+		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED,
+			"", "the channel provider does not support files", now)
+	}
+	file, err := w.loadOutboundFile(ctx, channel, message, caps.MaxUploadBytes)
 	if err != nil {
 		var transient *transientOutboxError
 		if errors.As(err, &transient) {
@@ -339,10 +352,14 @@ func (*OutboxWorker) sendFile(
 	replyTo string,
 	inThread bool,
 ) (string, error) {
+	caps := adapter.Capabilities()
+	if !caps.Files {
+		return "", &ch.APIError{Provider: adapter.Provider(), Kind: ch.ErrorKindPermanent, Message: "the channel provider does not support files"}
+	}
 	return adapter.Send(ctx, ch.SendRequest{
 		ChatID:         message.ExternalChatID,
 		ReplyTo:        replyTo,
-		InThread:       inThread && replyTo != "",
+		InThread:       inThread && replyTo != "" && caps.Threads,
 		IdempotencyKey: message.UUID,
 		File:           &ch.FileUpload{Name: file.name, Data: file.data},
 	})
@@ -684,10 +701,11 @@ func (w *OutboxWorker) sendNew(ctx context.Context, adapter ch.Adapter, message 
 }
 
 func (*OutboxWorker) sendWithTarget(ctx context.Context, adapter ch.Adapter, message *store.QualityAgentOutboundMessage, content, replyTo string, inThread bool) (string, error) {
+	caps := adapter.Capabilities()
 	request := ch.SendRequest{
 		ChatID:         message.ExternalChatID,
 		ReplyTo:        replyTo,
-		InThread:       inThread && replyTo != "",
+		InThread:       inThread && replyTo != "" && caps.Threads,
 		IdempotencyKey: message.UUID,
 	}
 	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
@@ -695,11 +713,42 @@ func (*OutboxWorker) sendWithTarget(ctx context.Context, adapter ch.Adapter, mes
 		if err != nil {
 			return "", &ch.APIError{Provider: adapter.Provider(), Kind: ch.ErrorKindInvalid, HTTPStatus: 400, Message: err.Error()}
 		}
-		request.Card = &spec
+		if caps.Cards {
+			request.Card = &spec
+		} else {
+			// Degrade to text rather than fail the approval notice: the card's
+			// product link still carries the decision to the product page.
+			request.Text = cardSpecText(spec)
+		}
 	} else {
 		request.Text = content
 	}
+	if request.Text == "" && request.Card == nil {
+		return "", &ch.APIError{Provider: adapter.Provider(), Kind: ch.ErrorKindInvalid, Message: "the card has no text fallback on this provider"}
+	}
 	return adapter.Send(ctx, request)
+}
+
+// cardSpecText renders the neutral card's text for a provider without cards.
+// Buttons cannot be delivered as a card, so the product link is the action.
+func cardSpecText(spec ch.CardSpec) string {
+	lines := make([]string, 0, len(spec.Lines)+2)
+	if title := strings.TrimSpace(spec.Title); title != "" {
+		lines = append(lines, "**"+title+"**")
+	}
+	for _, line := range spec.Lines {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	if spec.Link != nil && strings.TrimSpace(spec.Link.URL) != "" {
+		text := strings.TrimSpace(spec.Link.Text)
+		if text == "" {
+			text = spec.Link.URL
+		}
+		lines = append(lines, "["+text+"]("+strings.TrimSpace(spec.Link.URL)+")")
+	}
+	return strings.Join(lines, "\n\n")
 }
 
 // retryOrFail classifies a send failure. A rate limit or transient transport

@@ -51,20 +51,12 @@ func (s *DataQualityService) RecordImLinkAudit(ctx context.Context, event agenti
 }
 
 func imAuditProviderName(provider storepb.ImProvider) string {
-	switch provider {
-	case storepb.ImProvider_IM_PROVIDER_FEISHU:
-		return "feishu"
-	case storepb.ImProvider_IM_PROVIDER_DINGTALK:
-		return "dingtalk"
-	case storepb.ImProvider_IM_PROVIDER_WECOM:
-		return "wecom"
-	case storepb.ImProvider_IM_PROVIDER_SLACK:
-		return "slack"
-	case storepb.ImProvider_IM_PROVIDER_MSTEAMS:
-		return "msteams"
-	case storepb.ImProvider_IM_PROVIDER_UNSPECIFIED:
-		return "unknown"
-	default:
+	if provider == storepb.ImProvider_IM_PROVIDER_UNSPECIFIED {
 		return "unknown"
 	}
+	name := strings.TrimPrefix(provider.String(), "IM_PROVIDER_")
+	if name == "" || name == provider.String() {
+		return "unknown"
+	}
+	return strings.ToLower(name)
 }
