@@ -238,7 +238,7 @@ the agent's owner (or by the approver when there is none), and MCP stays read-on
 
 ## Who the agent is talking to
 
-An agent's knowledge of people is server-derived context about the work in front of it, not a directory and not an authorization input. The linked IM accounts behind group and direct-message identities are described in [quality-agent-im.md](quality-agent-im.md).
+An agent's knowledge of people is server-derived context about the work in front of it, not a directory and not an authorization input. The linked external accounts behind group and direct-message identities are described in [quality-agent-im.md](quality-agent-im.md).
 
 **Verified speaker context in the owner conversation.** When a wake answers pending owner-lane messages — a message the owner sent in the product or from Feishu, or an ownerless administrator sent in the product — the wake's user message carries a short `Verified speaker context` block naming each distinct human speaker and their relation to the agent. The relation is computed when the wake starts from the agent's current owner pointer and the current account state, following the three-state owner rule:
 
@@ -314,7 +314,7 @@ agent. See [quality-agent-im.md](quality-agent-im.md).
 An agent can be talked to from Feishu through a self-built application bot; Feishu is the only IM provider this build runs. The owner's Feishu direct messages and the product's
 owner conversation are the same conversation: messages from either side appear in the same history, and the agent's replies, asks
 and patrol reports are mirrored to the owner's direct message. The owner can answer a single-question ask by quoting its message in
-Feishu. A user links an IM account once from **Linked IM accounts** and sends `link <code>` to any agent bot of that provider in a direct message; the account is then recognized by every agent bot of the same provider and issuer. Linking is optional and changes no product permission; a direct message is still accepted only from the agent's current owner.
+Feishu. A user connects a Feishu or OAuth provider account from **Linked accounts**, or links one with `link <code>` for Agent recognition only; a connected Feishu account is then recognized by every agent bot of the same provider and issuer. Linking is optional and changes no product permission; a direct message is still accepted only from the agent's current owner.
 Mirrored text is delivered as Feishu rich text, so Markdown headings, lists, tables and links render in the chat instead of showing
 their source. Product links are resolved against the workspace `external_url`; without one the link degrades to its label.
 Delivered agent files and published report artifacts are also uploaded and sent as Feishu file messages in the owner direct
@@ -346,7 +346,7 @@ product room keeps the reply text and has no file card or download, and the temp
 message is pending or sending, then reclaimed after the orphan grace window once that outbound row is terminal; the
 Feishu message and file remain under Feishu's retention.
 
-The channel setup, group lifecycle, linked IM accounts and identity resolution, approvals, retry behavior, retention, ownership transfer and failure modes
+The channel setup, group lifecycle, linked accounts and identity resolution, approvals, retry behavior, retention, ownership transfer and failure modes
 are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rollback steps are in
 [quality-agent-im-runbook.md](quality-agent-im-runbook.md).
 
@@ -365,11 +365,11 @@ are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rol
 | An agent is blocked with `out-of-scope`, `agent-disabled` or `needs-human` | The scope changed, the agent was disabled, or the model reported the same blocker three times; fix the cause, then answer the pending ask. |
 | A wake failed and the agent tries again later | The provider call failed or the wake used its whole model-turn budget. A wake cut off by its turn budget resumes shortly, a provider failure waits ten minutes, and a streak of failures backs off up to an hour. The transcript's runner notes name the failure. |
 | The owner cannot talk to the agent | Only the owner may; administrators can read but not send, except that an agent with no owner pointer lets an administrator speak as the owner. An owner pointer naming a deleted or deactivated account is read-only for administrators; administrators can still read and decide pending approvals. |
-| The owner cannot use Feishu | The agent must have a tested, enabled channel bound to it, the workspace **Enable agent channels** switch must be on, and the owner must be recognized through an active linked IM account for that channel's provider and issuer. Non-owners, unlinked senders, conflicting accounts and inactive accounts receive only a short instruction. |
+| The owner cannot use Feishu | The agent must have a tested, enabled channel bound to it, the workspace **Enable agent channels** switch must be on, and the owner must be recognized through an active external account with Agent recognition enabled for that channel's provider and issuer. Non-owners, unlinked senders, conflicting accounts and inactive accounts receive only a short instruction. |
 | A mirrored Feishu message is missing | A disabled channel, a revoked direct-message binding, a content-policy refusal or an exhausted retry budget stops delivery; the product conversation still shows the message. See [quality-agent-im.md](quality-agent-im.md). |
 | An owner file or report copy did not arrive in Feishu | The app must have `im:resource:upload` or `im:resource` in a published version, the channel and master switch must be on, and the owner's direct-message binding active. Inspect the file outbound row's state and `last_error`: a permission or DLP refusal, an empty or oversize file, a deleted file or report, or an exhausted retry budget stops that row; the other files and the product copy remain, and group report shares are summary and product link only. |
 | A group reply file did not arrive in Feishu | The reply must answer a linked active workspace member's message (not a guest, external sender, another bot, a system note, the agent's own message or an inactive member), the workspace switch and channel must be on, the group binding must be active, and the agent needs the *Sandbox workspace* capability, the workspace **Agent sandbox** switch and file storage; the app also needs `im:resource:upload` or `im:resource` in a published version. Inspect the file outbound row's state and `last_error`: an empty or oversize file, a disallowed requester or file delivery that is off is refused. The room keeps the reply text; a group file has no product card or download, and a group report share is summary and product link only. |
-| A new owner has no Feishu direct messages | Ownership transfer revokes the old direct-message binding. A new owner whose linked account is already recognized on that channel — for example, linked for the same provider and issuer — starts direct messages on the first message; otherwise they link an account from **Linked IM accounts** and send `link <code>` to the bot. |
+| A new owner has no Feishu direct messages | Ownership transfer revokes the old direct-message binding. A new owner whose linked account is already recognized on that channel — for example, connected for the same provider and issuer — starts direct messages on the first message; otherwise they connect or link an account from **Linked accounts** (a link code only enables Agent recognition). |
 | A bound group does not answer | The binding may be pending or suspended, the sender may be unlinked without guest access, the binding's wake policy may exclude the message, or the agent may be Paused or Disabled. Pending bindings expire after seven days. |
 | A group reply is missing in Feishu | The group binding was suspended or revoked, the reply hit a DLP or permission refusal, or its retry budget ran out; the room history still shows the agent's reply. |
 | A group action request does not run | It creates a pending action approval. The owner must approve it in **Needs you**, on the **Approvals** tab or on the Feishu card; check the approval's status, error and execution result. A `STALE` plan changed after it was frozen; usually nothing was applied, but an interrupted or partially applied execution can end STALE with part of the change landed, so check the check's recent runs to confirm. |
@@ -387,7 +387,7 @@ are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rol
 ## See also
 
 - [data-quality.md](data-quality.md) — the check engine: writing and scheduling checks, statuses, issues, exports and reports.
-- [quality-agent-im.md](quality-agent-im.md) — IM channels, linked IM accounts and identity resolution, owner direct messages and file delivery, read-only and collaborating group chats and file replies, action approvals, report sharing, retention and ownership transfer.
-- [quality-agent-im-runbook.md](quality-agent-im-runbook.md) — IM app setup, linking and unlinking, migration and backfill, rollout, rollback, monitoring and support checks.
+- [quality-agent-im.md](quality-agent-im.md) — IM channels, linked accounts and identity resolution, owner direct messages and file delivery, read-only and collaborating group chats and file replies, action approvals, report sharing, retention and ownership transfer.
+- [quality-agent-im-runbook.md](quality-agent-im-runbook.md) — IM app setup, OAuth identity providers, linking and managing accounts, rollout, rollback, monitoring and support checks.
 - [mcp.md](mcp.md) — the read-only MCP surface, including the quality tools external consumers use.
 - [security-posture.md](security-posture.md) — the deliberate decisions behind agent reads, adoptions, delivered files and IM user context, including their Feishu copies.
