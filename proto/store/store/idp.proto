@@ -10,17 +10,19 @@ option go_package = "generated-go/store";
 enum IdentityProviderType {
   IDENTITY_PROVIDER_TYPE_UNSPECIFIED = 0;
   OAUTH2 = 1;
+  FEISHU = 2;
 
-  reserved 2, 3;
+  reserved 3;
   reserved "OIDC", "LDAP";
 }
 
 message IdentityProviderConfig {
   oneof config {
     OAuth2IdentityProviderConfig oauth2_config = 1;
+    FeishuIdentityProviderConfig feishu_config = 2;
   }
 
-  reserved 2, 3;
+  reserved 3;
   reserved "oidc_config", "ldap_config";
 }
 
@@ -43,6 +45,17 @@ message OAuth2IdentityProviderConfig {
   bool skip_tls_verify = 8;
 
   OAuth2AuthStyle auth_style = 9;
+}
+
+// FeishuIdentityProviderConfig is a Feishu self-built application used for web
+// OAuth sign-in. app_secret is encrypted in place by the store before it reaches
+// the JSONB column.
+message FeishuIdentityProviderConfig {
+  string app_id = 1;
+  string app_secret = 2;
+  string oauth_domain = 3;
+  string base_domain = 4;
+  repeated string scopes = 5;
 }
 
 // FieldMapping maps the field names of the identity provider user info response

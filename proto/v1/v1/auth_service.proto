@@ -8,6 +8,8 @@ import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "v1/annotation.proto";
+import "v1/external_account_service.proto";
+import "v1/identity_types.proto";
 import "v1/user_service.proto";
 
 option go_package = "github.com/Ranxy/metaxisdata/backend/generated-go/v1";
@@ -63,15 +65,76 @@ service AuthService {
     option (metaxisdata.v1.allow_without_credential) = true;
   }
 
-  // CreateSSOState issues a one-time OAuth2 state value. A client must fetch it
-  // before redirecting to the identity provider, pass it back to the provider
-  // and then send it with the login request; the server consumes it there.
-  // Without it an attacker can complete an authorization-code flow in a
-  // victim's browser and bind the victim's session to the attacker's identity.
-  // Permissions required: None
-  rpc CreateSSOState(google.protobuf.Empty) returns (CreateSSOStateResponse) {
+  // StartOAuth starts an OAuth authorization-code flow for the named identity
+  // provider. The server builds the authorization URL, generates PKCE and the
+  // state, and binds the flow to this browser through an HttpOnly cookie. The
+  // browser only has to navigate to authorization_url.
+  //
+  // LOGIN needs no session. CONNECT requires an authenticated caller and binds
+  // the external account to that caller. The callback is always CompleteOAuth.
+  // Permissions required: None for LOGIN; authentication for CONNECT.
+  rpc StartOAuth(StartOAuthRequest) returns (StartOAuthResponse) {
     option (google.api.http) = {
-      post: "/v1/auth/ssoState"
+      post: "/v1/auth/oauth:start"
+      body: "*"
+    };
+    option (metaxisdata.v1.allow_without_credential) = true;
+  }
+
+  // CompleteOAuth completes the flow started by StartOAuth or
+  // StartIdentityProviderTest. It consumes the server-side state, validates the
+  // browser-bound cookie, exchanges the code and resolves the external identity.
+  //
+  // A LOGIN outcome either establishes a session or asks for an account choice;
+  // a CONNECT outcome attaches the external account to the current caller; a test
+  // outcome returns the resolved identity without changing the session.
+  // Permissions required: None
+  rpc CompleteOAuth(CompleteOAuthRequest) returns (CompleteOAuthResponse) {
+    option (google.api.http) = {
+      post: "/v1/auth/oauth:complete"
+      body: "*"
+    };
+    option (metaxisdata.v1.allow_without_credential) = true;
+    option (metaxisdata.v1.audit) = true;
+  }
+
+  // GetOAuthAccountChoice reads the pending account choice identified by token.
+  // The browser-bound oauth_choice cookie must match.
+  // Permissions required: None
+  rpc GetOAuthAccountChoice(GetOAuthAccountChoiceRequest) returns (OAuthAccountChoice) {
+    option (google.api.http) = {get: "/v1/auth/oauth/accountChoice"};
+    option (metaxisdata.v1.allow_without_credential) = true;
+  }
+
+  // BindOAuthAccountToExisting binds the pending OAuth identity to the caller's
+  // existing account. The caller must be signed in and have proved ownership by
+  // signing in; the pending identity is never matched by email here.
+  // Permissions required: authenticated user
+  rpc BindOAuthAccountToExisting(BindOAuthAccountToExistingRequest) returns (BindOAuthAccountToExistingResponse) {
+    option (google.api.http) = {
+      post: "/v1/auth/oauth:bindAccount"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+  }
+
+  // CreateAccountFromOAuth creates a new account for the pending OAuth identity
+  // and signs it in. The caller must not already have a session.
+  // Permissions required: None
+  rpc CreateAccountFromOAuth(CreateAccountFromOAuthRequest) returns (CreateAccountFromOAuthResponse) {
+    option (google.api.http) = {
+      post: "/v1/auth/oauth:createAccount"
+      body: "*"
+    };
+    option (metaxisdata.v1.allow_without_credential) = true;
+    option (metaxisdata.v1.audit) = true;
+  }
+
+  // CancelOAuthAccountChoice discards a pending account choice.
+  // Permissions required: None
+  rpc CancelOAuthAccountChoice(CancelOAuthAccountChoiceRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/v1/auth/oauth:cancelAccountChoice"
       body: "*"
     };
     option (metaxisdata.v1.allow_without_credential) = true;
@@ -121,10 +184,6 @@ service AuthService {
   }
 }
 
-message CreateSSOStateResponse {
-  string state = 1;
-}
-
 message LoginRequest {
   string email = 1;
 
@@ -134,36 +193,16 @@ message LoginRequest {
   // cookies instead of being returned in the response body.
   bool web = 3;
 
-  // The name of the identity provider.
-  // Format: idps/{idp}
-  string idp_name = 4;
-
-  // The idp_context is using to get the user information from identity provider.
-  IdentityProviderContext idp_context = 5;
-}
-
-message IdentityProviderContext {
-  oneof context {
-    OAuth2IdentityProviderContext oauth2_context = 1;
-  }
-}
-
-message OAuth2IdentityProviderContext {
-  string code = 1;
-
-  // The state issued by CreateSSOState. Required: the server rejects a login
-  // whose state is missing, unknown or already used.
-  string state = 2;
-
-  // code_verifier is the PKCE verifier matching the code_challenge sent to the
-  // identity provider. Optional; providers that do not use PKCE ignore it.
-  string code_verifier = 3;
+  reserved 4, 5;
+  reserved "idp_name", "idp_context";
 }
 
 message LoginResponse {
   // The access token. Empty for a web login, which carries the token in an
   // HttpOnly cookie instead.
   string token = 1;
+
+  reserved 2;
 
   // Whether the workspace password policy requires the user to rotate their
   // password before doing anything else. When true, the issued token is
@@ -173,13 +212,138 @@ message LoginResponse {
   // The user of successful login.
   User user = 4;
 
-  // Set when this SSO login adopted an existing account that already carried the
-  // identity provider's address: the account's password was replaced with a
-  // random one and every session minted before that was retired, so the client
-  // has to tell the user to sign in through the identity provider from now on.
-  // Always false for a password login. The name avoids the audit redaction's
-  // "password" marker so the adoption is visible in the ledger.
-  bool account_adopted = 5;
+  reserved 5;
+  reserved "account_adopted";
+}
+
+// OAuthIntent says what a started OAuth flow should do on completion.
+enum OAuthIntent {
+  OAUTH_INTENT_UNSPECIFIED = 0;
+  // Sign in, auto-claim an existing account by email, or ask for an account
+  // choice.
+  OAUTH_INTENT_LOGIN = 1;
+  // Attach the external account to the already signed-in caller.
+  OAUTH_INTENT_CONNECT = 2;
+}
+
+message StartOAuthRequest {
+  // The identity provider to use. Format: idps/{idp}.
+  string idp_name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/IdentityProvider"}
+  ];
+
+  OAuthIntent intent = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A same-origin path to land on after a successful login or connect. Ignored
+  // for CONNECT; rejected when it is not a safe local target.
+  string redirect = 3;
+}
+
+message StartOAuthResponse {
+  // The provider authorization endpoint with every query parameter set.
+  string authorization_url = 1;
+
+  // When the server-side flow state expires.
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message CompleteOAuthRequest {
+  // The authorization code returned by the provider.
+  string code = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The state echoed back by the provider; it must match a live server-side flow
+  // and the browser-bound cookie.
+  string state = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CompleteOAuthResponse {
+  oneof outcome {
+    OAuthLoginOutcome login = 1;
+    OAuthConnectOutcome connect = 2;
+    OAuthTestOutcome test = 3;
+  }
+}
+
+message OAuthLoginOutcome {
+  // The signed-in user. Empty when account_choice is set.
+  User user = 1;
+
+  // True when the login attached the external identity to an existing account
+  // found by the provider email claim. The account's password and sessions were
+  // left untouched.
+  bool account_claimed = 2;
+
+  // Where to land after the session is established.
+  string redirect = 3;
+
+  // Set when no external account and no active account matched by email: the
+  // client must send the visitor to the account choice page. No session is
+  // established in this case.
+  OAuthAccountChoice account_choice = 4;
+}
+
+message OAuthConnectOutcome {
+  ExternalAccount external_account = 1;
+
+  string redirect = 2;
+}
+
+message OAuthTestOutcome {
+  IdentityProviderUserInfo user_info = 1;
+}
+
+// OAuthAccountChoice is the pending identity waiting for the visitor to bind it
+// to an existing account or create a new one.
+message OAuthAccountChoice {
+  // Opaque single-use choice token. The browser-bound oauth_choice cookie is
+  // required alongside it.
+  string token = 1;
+
+  ExternalProvider provider = 2;
+
+  // The provider's display title for the choice page.
+  string provider_title = 3;
+
+  string display_name = 4;
+
+  // The provider email claim, when the provider returned one. Display only.
+  string email = 5;
+
+  google.protobuf.Timestamp expires_at = 6;
+
+  // Where to land after binding or creating.
+  string redirect = 7;
+}
+
+message GetOAuthAccountChoiceRequest {
+  string token = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message BindOAuthAccountToExistingRequest {
+  string token = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message BindOAuthAccountToExistingResponse {
+  ExternalAccount external_account = 1;
+
+  string redirect = 2;
+}
+
+message CreateAccountFromOAuthRequest {
+  string token = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CreateAccountFromOAuthResponse {
+  User user = 1;
+
+  string redirect = 2;
+
+  bool email_generated = 3;
+}
+
+message CancelOAuthAccountChoiceRequest {
+  string token = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 message LogoutRequest {}

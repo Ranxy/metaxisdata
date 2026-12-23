@@ -47,65 +47,6 @@ enum QualityAgentChannelProvider {
   QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU = 1;
 }
 
-// ImProvider is the instant-messaging platform that owns a user's linked IM
-// account. It is independent of QualityAgentChannelProvider so a future provider
-// can add user accounts before it gains a channel runtime.
-enum ImProvider {
-  IM_PROVIDER_UNSPECIFIED = 0;
-  IM_PROVIDER_FEISHU = 1;
-  IM_PROVIDER_DINGTALK = 2;
-  IM_PROVIDER_WECOM = 3;
-  IM_PROVIDER_SLACK = 4;
-  IM_PROVIDER_MSTEAMS = 5;
-}
-
-// ImAccountSubjectKind says how stable an IM account's subject key is. A
-// STABLE key can resolve across applications of one issuer; OPEN_ID_FALLBACK is
-// scoped to one application and only resolves through a channel alias.
-enum ImAccountSubjectKind {
-  IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED = 0;
-  IM_ACCOUNT_SUBJECT_KIND_STABLE = 1;
-  IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK = 2;
-}
-
-// ImAccountLinkMethod is how a user proved control of an IM account.
-enum ImAccountLinkMethod {
-  IM_ACCOUNT_LINK_METHOD_UNSPECIFIED = 0;
-  IM_ACCOUNT_LINK_METHOD_DM_CODE = 1;
-  IM_ACCOUNT_LINK_METHOD_MIGRATED = 2;
-  IM_ACCOUNT_LINK_METHOD_OAUTH = 3;
-}
-
-// ImAccountStatus is whether a linked IM account still maps to a product user.
-enum ImAccountStatus {
-  IM_ACCOUNT_STATUS_UNSPECIFIED = 0;
-  IM_ACCOUNT_STATUS_ACTIVE = 1;
-  IM_ACCOUNT_STATUS_REVOKED = 2;
-}
-
-// ImAccountAliasOrigin says how a channel-local alias was learned.
-enum ImAccountAliasOrigin {
-  IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED = 0;
-  IM_ACCOUNT_ALIAS_ORIGIN_LINK = 1;
-  IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED = 2;
-  IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED = 3;
-}
-
-// ImAccountAliasStatus is whether a channel-local alias may resolve.
-enum ImAccountAliasStatus {
-  IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED = 0;
-  IM_ACCOUNT_ALIAS_STATUS_ACTIVE = 1;
-  IM_ACCOUNT_ALIAS_STATUS_REVOKED = 2;
-}
-
-// ImIdentityConflictKind names what produced a stored identity conflict.
-enum ImIdentityConflictKind {
-  IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED = 0;
-  IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL = 1;
-  IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH = 2;
-  IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT = 3;
-}
-
 // QualityAgentChannelStatus is whether the server opens the channel's long
 // connection and processes its events. Credentials exist regardless of status.
 enum QualityAgentChannelStatus {
@@ -163,14 +104,6 @@ enum QualityAgentConversationStoragePolicy {
   QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_UNSPECIFIED = 0;
   QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_FULL_ROOM = 1;
   QUALITY_AGENT_CONVERSATION_STORAGE_POLICY_RELEVANT_ONLY = 2;
-}
-
-// QualityAgentExternalIdentityStatus is whether an external identity still maps
-// to a product user.
-enum QualityAgentExternalIdentityStatus {
-  QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED = 0;
-  QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE = 1;
-  QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED = 2;
 }
 
 // QualityAgentChannelEventStatus is the inbound event inbox state.

@@ -413,6 +413,180 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/auth/oauth/accountChoice:
+        get:
+            tags:
+                - AuthService
+            description: |-
+                GetOAuthAccountChoice reads the pending account choice identified by token.
+                 The browser-bound oauth_choice cookie must match.
+                 Permissions required: None
+            operationId: AuthService_GetOAuthAccountChoice
+            parameters:
+                - name: token
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/OAuthAccountChoice'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/auth/oauth:bindAccount:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                BindOAuthAccountToExisting binds the pending OAuth identity to the caller's
+                 existing account. The caller must be signed in and have proved ownership by
+                 signing in; the pending identity is never matched by email here.
+                 Permissions required: authenticated user
+            operationId: AuthService_BindOAuthAccountToExisting
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/BindOAuthAccountToExistingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/BindOAuthAccountToExistingResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/auth/oauth:cancelAccountChoice:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                CancelOAuthAccountChoice discards a pending account choice.
+                 Permissions required: None
+            operationId: AuthService_CancelOAuthAccountChoice
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CancelOAuthAccountChoiceRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/auth/oauth:complete:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                CompleteOAuth completes the flow started by StartOAuth or
+                 StartIdentityProviderTest. It consumes the server-side state, validates the
+                 browser-bound cookie, exchanges the code and resolves the external identity.
+
+                 A LOGIN outcome either establishes a session or asks for an account choice;
+                 a CONNECT outcome attaches the external account to the current caller; a test
+                 outcome returns the resolved identity without changing the session.
+                 Permissions required: None
+            operationId: AuthService_CompleteOAuth
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CompleteOAuthRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/CompleteOAuthResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/auth/oauth:createAccount:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                CreateAccountFromOAuth creates a new account for the pending OAuth identity
+                 and signs it in. The caller must not already have a session.
+                 Permissions required: None
+            operationId: AuthService_CreateAccountFromOAuth
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateAccountFromOAuthRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/CreateAccountFromOAuthResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/auth/oauth:start:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                StartOAuth starts an OAuth authorization-code flow for the named identity
+                 provider. The server builds the authorization URL, generates PKCE and the
+                 state, and binds the flow to this browser through an HttpOnly cookie. The
+                 browser only has to navigate to authorization_url.
+
+                 LOGIN needs no session. CONNECT requires an authenticated caller and binds
+                 the external account to that caller. The callback is always CompleteOAuth.
+                 Permissions required: None for LOGIN; authentication for CONNECT.
+            operationId: AuthService_StartOAuth
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/StartOAuthRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/StartOAuthResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/auth/refresh:
         post:
             tags:
@@ -471,35 +645,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/ExchangeRefreshTokenResponse'
-                default:
-                    description: Default error response
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Status'
-    /v1/auth/ssoState:
-        post:
-            tags:
-                - AuthService
-            description: |-
-                CreateSSOState issues a one-time OAuth2 state value. A client must fetch it
-                 before redirecting to the identity provider, pass it back to the provider
-                 and then send it with the login request; the server consumes it there.
-                 Without it an attacker can complete an authorization-code flow in a
-                 victim's browser and bind the victim's session to the attacker's identity.
-                 Permissions required: None
-            operationId: AuthService_CreateSSOState
-            requestBody:
-                content:
-                    application/json: {}
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/CreateSSOStateResponse'
                 default:
                     description: Default error response
                     content:
@@ -1189,92 +1334,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
-    /v1/identityProviderBindings:
-        get:
-            tags:
-                - IdentityProviderService
-            description: |-
-                List the accounts bound to an identity provider subject.
-
-                 A binding is what a login resolves against, so this is the read an
-                 administrator needs before moving or deleting an account: without it the
-                 only way to see why a login lands on an account is SQL.
-            operationId: IdentityProviderService_ListIdentityProviderBindings
-            parameters:
-                - name: idp
-                  in: query
-                  description: |-
-                    Optional. Restrict the answer to one identity provider.
-                     Format: idps/{idp}
-                  schema:
-                    type: string
-                - name: user
-                  in: query
-                  description: |-
-                    Optional. Restrict the answer to one account.
-                     Format: users/{user}
-                  schema:
-                    type: string
-                - name: pageSize
-                  in: query
-                  description: |-
-                    The maximum number of bindings to return. If unspecified, at most 50 are
-                     returned. The maximum value is 1000; values above 1000 are coerced to 1000.
-                  schema:
-                    type: integer
-                    format: int32
-                - name: pageToken
-                  in: query
-                  description: |-
-                    A page token, received from a previous ListIdentityProviderBindings call. Provide this to retrieve
-                     the subsequent page.
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/ListIdentityProviderBindingsResponse'
-                default:
-                    description: Default error response
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Status'
-    /v1/identityProviderBindings:delete:
-        post:
-            tags:
-                - IdentityProviderService
-            description: |-
-                DeleteIdentityProviderBinding unbinds one account from one provider subject.
-
-                 The account loses that way in but keeps every other one; nothing else about
-                 it changes. Deleting the last binding of an account whose password was
-                 replaced on adoption leaves it reachable only by an administrator resetting
-                 the password, so the caller is expected to confirm before doing it.
-
-                 It is gated by `update`, not `delete`, and the settings page hides the button
-                 behind the same permission: this edits a provider's configuration, and
-                 `delete` is reserved for removing a provider outright.
-            operationId: IdentityProviderService_DeleteIdentityProviderBinding
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/DeleteIdentityProviderBindingRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content: {}
-                default:
-                    description: Default error response
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Status'
     /v1/idps:
         get:
             tags:
@@ -1447,25 +1506,18 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
-    /v1/idps/{idp}:test:
+    /v1/idps/{idp}:testStart:
         post:
             tags:
                 - IdentityProviderService
             description: |-
-                TestIdentityProvider completes a real authorization-code exchange against a
-                 stored provider and reports the identity it resolves.
-
-                 The provider has to be saved first: the exchange needs the stored client
-                 secret, and the browser is never given it. The caller obtains an
-                 authorization code by sending an administrator's browser to the provider's
-                 authorization endpoint with `{external_url}/oauth/callback` as the redirect
-                 URI — the same URI a login uses — so no extra callback has to be registered
-                 with the provider. The client marks that state record as a test so the
-                 callback page tests instead of signing the administrator in.
-
-                 This verifies the client id and secret end to end, which endpoint
-                 reachability alone cannot.
-            operationId: IdentityProviderService_TestIdentityProvider
+                StartIdentityProviderTest starts a real authorization-code exchange against
+                 a stored provider. The callback is the normal CompleteOAuth flow, whose test
+                 outcome reports the resolved identity without changing the administrator's
+                 session. The stored client secret is used server-side; the browser never
+                 sees it. The same `{external_url}/oauth/callback` redirect URI is reused, so
+                 no extra callback has to be registered with the provider.
+            operationId: IdentityProviderService_StartIdentityProviderTest
             parameters:
                 - name: idp
                   in: path
@@ -1477,7 +1529,7 @@ paths:
                 content:
                     application/json:
                         schema:
-                            $ref: '#/components/schemas/TestIdentityProviderRequest'
+                            $ref: '#/components/schemas/StartIdentityProviderTestRequest'
                 required: true
             responses:
                 "200":
@@ -1485,7 +1537,7 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/TestIdentityProviderResponse'
+                                $ref: '#/components/schemas/StartOAuthResponse'
                 default:
                     description: Default error response
                     content:
@@ -4227,17 +4279,16 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
-    /v1/users/{user}/imAccounts:
+    /v1/users/{user}/externalAccounts:
         get:
             tags:
-                - ImAccountService
+                - ExternalAccountService
             description: |-
-                List a user's active linked IM accounts. The caller may read their own
-                 accounts; reading another user's accounts requires metaxisdata.users.get or
-                 metaxisdata.users.update.
-                 The response also names the providers the workspace can currently redeem,
-                 i.e. providers with an enabled channel bound to an agent.
-            operationId: ImAccountService_ListImAccounts
+                List a user's external accounts. The caller may read their own accounts;
+                 reading another user's requires metaxisdata.users.get or
+                 metaxisdata.users.update. The response also names the providers a link code
+                 can currently be redeemed on.
+            operationId: ExternalAccountService_ListExternalAccounts
             parameters:
                 - name: user
                   in: path
@@ -4251,23 +4302,22 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/ListImAccountsResponse'
+                                $ref: '#/components/schemas/ListExternalAccountsResponse'
                 default:
                     description: Default error response
                     content:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
-    /v1/users/{user}/imAccounts/{imAccount}:unlink:
-        post:
+    /v1/users/{user}/externalAccounts/{externalAccount}:
+        delete:
             tags:
-                - ImAccountService
+                - ExternalAccountService
             description: |-
-                Unlink one of a user's IM accounts, revoking every channel alias it owns.
-                 The caller may unlink their own account; unlinking another user's account
-                 requires metaxisdata.users.update and a reason. The account's owner DM
-                 bindings are revoked; group rooms and history stay.
-            operationId: ImAccountService_UnlinkImAccount
+                Delete one external account, removing its login and recognition
+                 capabilities and every identifier it owns. Self-service or an administrator
+                 with metaxisdata.users.update. Deleting the last login method is refused.
+            operationId: ExternalAccountService_DeleteExternalAccount
             parameters:
                 - name: user
                   in: path
@@ -4275,18 +4325,12 @@ paths:
                   required: true
                   schema:
                     type: string
-                - name: imAccount
+                - name: externalAccount
                   in: path
-                  description: The imAccount id.
+                  description: The externalAccount id.
                   required: true
                   schema:
                     type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/UnlinkImAccountRequest'
-                required: true
             responses:
                 "200":
                     description: OK
@@ -4297,16 +4341,62 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
-    /v1/users/{user}/imAccounts:createLinkCode:
+        patch:
+            tags:
+                - ExternalAccountService
+            description: |-
+                Update one external account's login or recognition capability. Self-service
+                 or an administrator with metaxisdata.users.update. Disabling the last login
+                 method is refused.
+            operationId: ExternalAccountService_UpdateExternalAccount
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+                - name: externalAccount
+                  in: path
+                  description: The externalAccount id.
+                  required: true
+                  schema:
+                    type: string
+                - name: updateMask
+                  in: query
+                  description: 'Updatable paths: "login_enabled", "recognition_enabled".'
+                  schema:
+                    type: string
+                    format: field-mask
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ExternalAccount'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ExternalAccount'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/users/{user}/externalAccounts:createLinkCode:
         post:
             tags:
-                - ImAccountService
+                - ExternalAccountService
             description: |-
                 Create a provider-level one-time link code for the caller. The caller sends
                  "link <code>" to any agent bot of that provider in a direct message. Only
-                 the user may create a code for their own account; an administrator cannot
-                 bind an account on someone else's behalf.
-            operationId: ImAccountService_CreateImLinkCode
+                 the user may create a code for their own account. A link code establishes
+                 Agent recognition only; it never enables sign-in.
+            operationId: ExternalAccountService_CreateLinkCode
             parameters:
                 - name: user
                   in: path
@@ -4318,7 +4408,7 @@ paths:
                 content:
                     application/json:
                         schema:
-                            $ref: '#/components/schemas/CreateImLinkCodeRequest'
+                            $ref: '#/components/schemas/CreateLinkCodeRequest'
                 required: true
             responses:
                 "200":
@@ -4326,7 +4416,7 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/ImLinkCode'
+                                $ref: '#/components/schemas/ExternalLinkCode'
                 default:
                     description: Default error response
                     content:
@@ -4616,17 +4706,14 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
-    /v1/workspaces/{workspace}/imIdentityConflicts:
+    /v1/workspaces/{workspace}/externalIdentityConflicts:
         get:
             tags:
-                - ImAccountService
+                - ExternalAccountService
             description: |-
-                List the identity conflicts found while migrating legacy per-channel links
-                 and while resolving messages. Administrator only. A migration conflict is
-                 one legacy link for an IM account that was linked to more than one product
-                 user; the resolver keeps each row on its original channel as a fallback
-                 account and records the conflict for manual correction.
-            operationId: ImAccountService_ListImIdentityConflicts
+                List identity conflicts found while resolving channel events. Administrator
+                 only. Conflicts carry no raw platform identifiers.
+            operationId: ExternalAccountService_ListExternalIdentityConflicts
             parameters:
                 - name: workspace
                   in: path
@@ -4636,15 +4723,11 @@ paths:
                     type: string
                 - name: pageSize
                   in: query
-                  description: |-
-                    The maximum number of conflicts to return. If unspecified, at most 50 are
-                     returned. The maximum value is 500; values above 500 are coerced to 500.
                   schema:
                     type: integer
                     format: int32
                 - name: pageToken
                   in: query
-                  description: A page token, received from a previous ListImIdentityConflicts call.
                   schema:
                     type: string
             responses:
@@ -4653,7 +4736,7 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/ListImIdentityConflictsResponse'
+                                $ref: '#/components/schemas/ListExternalIdentityConflictsResponse'
                 default:
                     description: Default error response
                     content:
@@ -5592,47 +5675,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
-    /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:createLinkCode:
-        post:
-            tags:
-                - AgentChannelService
-            description: |-
-                Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
-                 wrapper creates a provider-level code narrowed to this channel and issuer.
-                 The caller sends "link <code>" to the channel bot in a direct message.
-            operationId: AgentChannelService_CreateQualityAgentLinkCode
-            parameters:
-                - name: workspace
-                  in: path
-                  description: The workspace id.
-                  required: true
-                  schema:
-                    type: string
-                - name: qualityAgentChannel
-                  in: path
-                  description: The qualityAgentChannel id.
-                  required: true
-                  schema:
-                    type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/CreateQualityAgentLinkCodeRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/QualityAgentLinkCode'
-                default:
-                    description: Default error response
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Status'
     /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:test:
         post:
             tags:
@@ -5709,44 +5751,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/QualityAgentChannel'
-                default:
-                    description: Default error response
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/Status'
-    /v1/workspaces/{workspace}/qualityAgentChannels/{qualityAgentChannel}:unlinkIdentity:
-        post:
-            tags:
-                - AgentChannelService
-            description: |-
-                Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
-                 account-level: it removes every channel alias of the caller's account
-                 recognized on this channel, so other channels lose recognition too.
-            operationId: AgentChannelService_UnlinkQualityAgentIdentity
-            parameters:
-                - name: workspace
-                  in: path
-                  description: The workspace id.
-                  required: true
-                  schema:
-                    type: string
-                - name: qualityAgentChannel
-                  in: path
-                  description: The qualityAgentChannel id.
-                  required: true
-                  schema:
-                    type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/UnlinkQualityAgentIdentityRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content: {}
                 default:
                     description: Default error response
                     content:
@@ -11837,6 +11841,20 @@ components:
                     items:
                         $ref: '#/components/schemas/BatchUpdateQualitySuggestionResult'
                     description: One result per request, in request order.
+        BindOAuthAccountToExistingRequest:
+            required:
+                - token
+            type: object
+            properties:
+                token:
+                    type: string
+        BindOAuthAccountToExistingResponse:
+            type: object
+            properties:
+                externalAccount:
+                    $ref: '#/components/schemas/ExternalAccount'
+                redirect:
+                    type: string
         BindQualityAgentChannelRequest:
             required:
                 - name
@@ -11895,6 +11913,13 @@ components:
                     type: number
                     format: double
             description: BoundingBox is the bounding box of a spatial index.
+        CancelOAuthAccountChoiceRequest:
+            required:
+                - token
+            type: object
+            properties:
+                token:
+                    type: string
         CelExpressionConfig:
             type: object
             properties:
@@ -12204,6 +12229,29 @@ components:
             description: |-
                 ColumnValue is one column of a sampled failed row. Values are truncated before
                  they are returned, so a wide text column cannot bloat the response.
+        CompleteOAuthRequest:
+            required:
+                - code
+                - state
+            type: object
+            properties:
+                code:
+                    type: string
+                    description: The authorization code returned by the provider.
+                state:
+                    type: string
+                    description: |-
+                        The state echoed back by the provider; it must match a live server-side flow
+                         and the browser-bound cookie.
+        CompleteOAuthResponse:
+            type: object
+            properties:
+                login:
+                    $ref: '#/components/schemas/OAuthLoginOutcome'
+                connect:
+                    $ref: '#/components/schemas/OAuthConnectOutcome'
+                test:
+                    $ref: '#/components/schemas/OAuthTestOutcome'
         ConnectedApp:
             type: object
             properties:
@@ -12318,6 +12366,22 @@ components:
                     description: The plain-text API key. Only returned once at creation time.
                 apiKey:
                     $ref: '#/components/schemas/APIKey'
+        CreateAccountFromOAuthRequest:
+            required:
+                - token
+            type: object
+            properties:
+                token:
+                    type: string
+        CreateAccountFromOAuthResponse:
+            type: object
+            properties:
+                user:
+                    $ref: '#/components/schemas/User'
+                redirect:
+                    type: string
+                emailGenerated:
+                    type: boolean
         CreateApplicationAPIKeyRequest:
             required:
                 - parent
@@ -12386,7 +12450,7 @@ components:
                     type: integer
                     description: The minimum polling interval in seconds.
                     format: int32
-        CreateImLinkCodeRequest:
+        CreateLinkCodeRequest:
             required:
                 - parent
                 - provider
@@ -12397,16 +12461,12 @@ components:
                     description: 'Format: users/{user}. Must be the caller.'
                 provider:
                     enum:
-                        - IM_PROVIDER_UNSPECIFIED
-                        - IM_PROVIDER_FEISHU
-                        - IM_PROVIDER_DINGTALK
-                        - IM_PROVIDER_WECOM
-                        - IM_PROVIDER_SLACK
-                        - IM_PROVIDER_MSTEAMS
+                        - EXTERNAL_PROVIDER_UNSPECIFIED
+                        - EXTERNAL_PROVIDER_FEISHU
+                        - EXTERNAL_PROVIDER_IDP
                     type: string
                     description: The provider whose agent bots may redeem the code.
                     format: enum
-            description: CreateImLinkCodeRequest asks for a one-time provider-level link code.
         CreateQualityAgentChannelRequest:
             required:
                 - parent
@@ -12423,15 +12483,6 @@ components:
                     type: string
                     description: The app secret is write-only and required on create.
             description: CreateQualityAgentChannelRequest creates one channel.
-        CreateQualityAgentLinkCodeRequest:
-            required:
-                - name
-            type: object
-            properties:
-                name:
-                    type: string
-                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
-            description: CreateQualityAgentLinkCodeRequest creates a link code for the caller.
         CreateQualityAgentRequest:
             required:
                 - parent
@@ -12555,11 +12606,6 @@ components:
                          audit ledger by field name.
                 report:
                     $ref: '#/components/schemas/Report'
-        CreateSSOStateResponse:
-            type: object
-            properties:
-                state:
-                    type: string
         CrossColumnConfig:
             type: object
             properties:
@@ -13105,27 +13151,6 @@ components:
                         The list of event triggers in a database (PostgreSQL specific).
                          Event triggers are database-level objects, not schema-scoped.
             description: DatabaseSchemaMetadata is the schema metadata for databases.
-        DeleteIdentityProviderBindingRequest:
-            required:
-                - user
-                - idp
-                - subject
-            type: object
-            properties:
-                user:
-                    type: string
-                    description: 'The account to unbind. Format: users/{user}'
-                idp:
-                    type: string
-                    description: 'The identity provider to unbind from. Format: idps/{idp}'
-                subject:
-                    type: string
-                    description: |-
-                        The subject to unbind. The binding row is keyed by (idp, subject), so this
-                         pins exactly one row: an account may in principle carry several subjects
-                         from the same provider. It is a plain field rather than a segment of the
-                         resource name because a subject is an opaque provider string that can
-                         contain `/`, `@` and `:`.
         DenyQualityAgentActionApprovalRequest:
             required:
                 - name
@@ -13648,6 +13673,98 @@ components:
                     type: string
                     description: The description is the description of an extension.
             description: ExtensionMetadata is the metadata for extensions.
+        ExternalAccount:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: users/{user}/externalAccounts/{account}'
+                provider:
+                    enum:
+                        - EXTERNAL_PROVIDER_UNSPECIFIED
+                        - EXTERNAL_PROVIDER_FEISHU
+                        - EXTERNAL_PROVIDER_IDP
+                    type: string
+                    format: enum
+                idp:
+                    type: string
+                    description: |-
+                        The generic identity provider resource, `idps/{idp}`, when provider is
+                         EXTERNAL_PROVIDER_IDP. Empty for Feishu accounts.
+                displayName:
+                    type: string
+                    description: |-
+                        The display name snapshot for the account. Display text only; recognition
+                         never matches on a name.
+                status:
+                    enum:
+                        - EXTERNAL_ACCOUNT_STATUS_UNSPECIFIED
+                        - EXTERNAL_ACCOUNT_STATUS_ACTIVE
+                        - EXTERNAL_ACCOUNT_STATUS_REVOKED
+                    type: string
+                    format: enum
+                loginEnabled:
+                    type: boolean
+                    description: Whether the account can sign in through OAuth.
+                recognitionEnabled:
+                    type: boolean
+                    description: Whether agent channels may recognize the account.
+                loginSource:
+                    enum:
+                        - EXTERNAL_LOGIN_SOURCE_UNSPECIFIED
+                        - EXTERNAL_LOGIN_SOURCE_OAUTH_LOGIN
+                        - EXTERNAL_LOGIN_SOURCE_OAUTH_CLAIM
+                        - EXTERNAL_LOGIN_SOURCE_OAUTH_BIND
+                        - EXTERNAL_LOGIN_SOURCE_OAUTH_CONNECT
+                    type: string
+                    format: enum
+                recognitionSource:
+                    enum:
+                        - EXTERNAL_RECOGNITION_SOURCE_UNSPECIFIED
+                        - EXTERNAL_RECOGNITION_SOURCE_OAUTH_LOGIN
+                        - EXTERNAL_RECOGNITION_SOURCE_OAUTH_CLAIM
+                        - EXTERNAL_RECOGNITION_SOURCE_OAUTH_BIND
+                        - EXTERNAL_RECOGNITION_SOURCE_OAUTH_CONNECT
+                        - EXTERNAL_RECOGNITION_SOURCE_LINK_CODE
+                    type: string
+                    format: enum
+                linkedAt:
+                    type: string
+                    format: date-time
+                loginLinkedAt:
+                    type: string
+                    format: date-time
+                recognitionLinkedAt:
+                    type: string
+                    format: date-time
+                recognizedChannels:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ExternalAccountChannel'
+                    description: |-
+                        The agent channels that currently recognize this account. Labels are for
+                         display; they carry no platform identifiers.
+            description: |-
+                ExternalAccount is one product user's external account. It exposes no issuer,
+                 subject, open id or other platform identifier; those stay server-side.
+        ExternalAccountChannel:
+            type: object
+            properties:
+                channel:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+                channelDisplayName:
+                    type: string
+                botName:
+                    type: string
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}; empty when unbound.'
+                agentDisplayName:
+                    type: string
+            description: |-
+                ExternalAccountChannel is one agent channel whose bot recognizes an external
+                 account.
         ExternalDatasetInfo:
             type: object
             properties:
@@ -13663,6 +13780,61 @@ components:
                     type: string
                     description: The dataset type, e.g. "s3", "kafka", "database".
             description: ExternalDatasetInfo provides metadata for a dataset outside of managed instances.
+        ExternalIdentityConflict:
+            type: object
+            properties:
+                kind:
+                    enum:
+                        - EXTERNAL_IDENTITY_CONFLICT_KIND_UNSPECIFIED
+                        - EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_ISSUER_MISMATCH
+                        - EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH
+                        - EXTERNAL_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT
+                    type: string
+                    format: enum
+                channel:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+                principal:
+                    type: string
+                    description: 'Format: users/{user}; set when the conflict names one product user.'
+                aliasKind:
+                    type: string
+                reason:
+                    type: string
+                    description: A short machine-readable reason.
+                occurrences:
+                    type: integer
+                    format: int32
+                firstSeenAt:
+                    type: string
+                    format: date-time
+                lastSeenAt:
+                    type: string
+                    format: date-time
+            description: |-
+                ExternalIdentityConflict is one identity conflict for administrator
+                 inspection. It carries no raw platform identifiers.
+        ExternalLinkCode:
+            type: object
+            properties:
+                code:
+                    type: string
+                linkCommand:
+                    type: string
+                expiresAt:
+                    type: string
+                    format: date-time
+                provider:
+                    enum:
+                        - EXTERNAL_PROVIDER_UNSPECIFIED
+                        - EXTERNAL_PROVIDER_FEISHU
+                        - EXTERNAL_PROVIDER_IDP
+                    type: string
+                    format: enum
+            description: |-
+                ExternalLinkCode is a one-time code shown to the signed-in user. The code and
+                 its command are credentials until they expire; the permanent audit ledger
+                 redacts both.
         ExternalTableMetadata:
             type: object
             properties:
@@ -13694,6 +13866,38 @@ components:
                 sign:
                     type: boolean
                     description: Whether the bot request is signed with the channel's signing secret.
+        FeishuIdentityProviderConfig:
+            type: object
+            properties:
+                appId:
+                    type: string
+                    description: The Feishu self-built application's App ID. Required.
+                appSecret:
+                    writeOnly: true
+                    type: string
+                    description: |-
+                        The app secret. Required on create. Never returned by a read, and an empty
+                         value on update keeps the stored one. Stored encrypted with the deployment's
+                         data key.
+                oauthDomain:
+                    type: string
+                    description: Override the accounts host. Empty uses https://accounts.feishu.cn.
+                baseDomain:
+                    type: string
+                    description: Override the open API host. Empty uses https://open.feishu.cn.
+                scopes:
+                    type: array
+                    items:
+                        type: string
+                    description: |-
+                        Optional additional OAuth scopes to request, for example
+                         "contact:user.email:readonly" so the provider returns the email claim used
+                         by automatic account claiming.
+            description: |-
+                FeishuIdentityProviderConfig configures a Feishu self-built application for
+                 web OAuth sign-in. The app is independent of every Agent channel app; a user's
+                 union_id is shared across the tenant's self-built apps, while open_id is
+                 app-scoped.
         FetchLLMModelsRequest:
             type: object
             properties:
@@ -13731,27 +13935,33 @@ components:
             properties:
                 identifier:
                     type: string
-                    description: The claim holding the identifier, normally the address. Required.
+                    description: Identifier is the field name of the unique identifier in 3rd-party idp user info. Required.
                 displayName:
                     type: string
-                    description: The claim holding the display name. Optional; defaults to the identifier.
+                    description: DisplayName is the field name of display name in 3rd-party idp user info. Optional.
                 phone:
                     type: string
-                    description: The claim holding the phone number. Optional.
+                    description: Phone is the field name of primary phone in 3rd-party idp user info. Optional.
                 subject:
                     type: string
                     description: |-
-                        The claim holding the provider-assigned, immutable subject. Optional here
-                         but required in effect: a login is bound to it, and the server refuses a
-                         provider that maps no subject unless the workspace lists the provider as one
-                         whose address claim may stand in for it (`sso_email_identity_idps`).
+                        Subject is the field name of the provider-assigned subject in 3rd-party
+                         idp user info, such as the OIDC "sub" claim. An account is bound to this
+                         value and a repeat login resolves against that binding, never against the
+                         identifier (email) claim, which is mutable.
+
+                         Required unless the workspace has turned on the email-identity switch
+                         (allow_sso_email_identity), which accepts a provider that maps no subject
+                         and identifies its users by the address claim.
                 groups:
                     type: string
                     description: |-
-                        The claim holding group memberships. Optional. When set, each login syncs
-                         the account's group membership to the matching workspace groups, which is
-                         what lets an IAM policy grant roles by group.
-            description: FieldMapping names the claims that carry each field of the identity.
+                        Groups is the field name of groups in 3rd-party idp user info. Optional.
+                         Mainly used for OIDC: https://developer.okta.com/docs/guides/customize-tokens-groups-claim/main/
+            description: |-
+                FieldMapping maps the field names of the identity provider user info response
+                 onto the user info consumed at login time. Nothing is persisted: the raw
+                 response and the mapped values only live for the duration of a login.
         ForeignKeyMetadata:
             type: object
             properties:
@@ -14276,6 +14486,7 @@ components:
                     enum:
                         - IDENTITY_PROVIDER_TYPE_UNSPECIFIED
                         - OAUTH2
+                        - FEISHU
                     type: string
                     description: |-
                         The protocol. Only OAUTH2 is implemented; the login path rejects anything
@@ -14286,212 +14497,41 @@ components:
                         - $ref: '#/components/schemas/IdentityProviderConfig'
                     description: The protocol configuration.
             description: IdentityProvider is a configured SSO provider.
-        IdentityProviderBinding:
-            type: object
-            properties:
-                user:
-                    type: string
-                    description: 'The account. Format: users/{user}'
-                userEmail:
-                    readOnly: true
-                    type: string
-                    description: The account's address, for display. Read-only.
-                userTitle:
-                    readOnly: true
-                    type: string
-                    description: The account's display name, for display. Read-only.
-                idp:
-                    type: string
-                    description: 'The identity provider. Format: idps/{idp}'
-                subject:
-                    type: string
-                    description: |-
-                        The provider-assigned subject the account is bound to. This is the value a
-                         login resolves against; it is not necessarily the address.
-                createdAt:
-                    readOnly: true
-                    type: string
-                    description: When the binding was written.
-                    format: date-time
-            description: IdentityProviderBinding is one account's way in through one identity provider.
         IdentityProviderConfig:
             type: object
             properties:
                 oauth2Config:
                     $ref: '#/components/schemas/OAuth2IdentityProviderConfig'
-        IdentityProviderContext:
-            type: object
-            properties:
-                oauth2Context:
-                    $ref: '#/components/schemas/OAuth2IdentityProviderContext'
+                feishuConfig:
+                    $ref: '#/components/schemas/FeishuIdentityProviderConfig'
         IdentityProviderUserInfo:
             type: object
             properties:
                 identifier:
                     type: string
-                    description: The identifier claim, normally the address.
+                    description: |-
+                        Identifier is the value of the unique identifier in 3rd-party idp user info,
+                         normally the email address. It names the account but does not identify it.
                 subject:
                     type: string
-                    description: 'The subject claim: the value the account is bound to.'
+                    description: |-
+                        Subject is the value of the provider-assigned subject in 3rd-party idp user
+                         info. It is the identity a login is bound to.
                 displayName:
                     type: string
-                    description: The display name.
+                    description: DisplayName is the value of display name in 3rd-party idp user info.
                 phone:
                     type: string
-                    description: The phone number.
+                    description: Phone is the value of primary phone in 3rd-party idp user info.
                 groups:
                     type: array
                     items:
                         type: string
-                    description: The group claims.
+                    description: |-
+                        Groups is the value of groups in 3rd-party idp user info.
+                         Mainly used for OIDC: https://developer.okta.com/docs/guides/customize-tokens-groups-claim/main/
                 hasGroups:
                     type: boolean
-                    description: |-
-                        Whether the provider returned a group claim at all. Distinguishes "no
-                         groups" from "groups not configured", so an empty list does not clear a
-                         membership.
-            description: IdentityProviderUserInfo is the identity a login resolved from the claims.
-        ImAccount:
-            type: object
-            properties:
-                name:
-                    type: string
-                    description: 'Format: users/{user}/imAccounts/{account}'
-                provider:
-                    enum:
-                        - IM_PROVIDER_UNSPECIFIED
-                        - IM_PROVIDER_FEISHU
-                        - IM_PROVIDER_DINGTALK
-                        - IM_PROVIDER_WECOM
-                        - IM_PROVIDER_SLACK
-                        - IM_PROVIDER_MSTEAMS
-                    type: string
-                    description: The provider that issued the account.
-                    format: enum
-                displayName:
-                    type: string
-                    description: |-
-                        The product display name snapshot for the account. It is display text only;
-                         recognition never matches on a name.
-                linkMethod:
-                    enum:
-                        - IM_ACCOUNT_LINK_METHOD_UNSPECIFIED
-                        - IM_ACCOUNT_LINK_METHOD_DM_CODE
-                        - IM_ACCOUNT_LINK_METHOD_MIGRATED
-                        - IM_ACCOUNT_LINK_METHOD_OAUTH
-                    type: string
-                    description: How the user proved control of the account.
-                    format: enum
-                status:
-                    enum:
-                        - IM_ACCOUNT_STATUS_UNSPECIFIED
-                        - IM_ACCOUNT_STATUS_ACTIVE
-                        - IM_ACCOUNT_STATUS_REVOKED
-                    type: string
-                    description: Whether the account is active. Only active accounts are listed.
-                    format: enum
-                linkedAt:
-                    type: string
-                    description: When the account was linked.
-                    format: date-time
-                recognizedChannels:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/ImAccountChannel'
-                    description: |-
-                        The agent channels that currently recognize this account. Labels are for
-                         display; they carry no platform identifiers.
-            description: |-
-                ImAccount is one product-user IM account. It exposes no issuer, subject, open
-                 id or other platform identifier; those stay server-side.
-        ImAccountChannel:
-            type: object
-            properties:
-                channel:
-                    type: string
-                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
-                channelDisplayName:
-                    type: string
-                botName:
-                    type: string
-                agent:
-                    type: string
-                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}; empty when unbound.'
-                agentDisplayName:
-                    type: string
-            description: |-
-                ImAccountChannel is one agent channel whose bot recognizes an IM account. The
-                 label fields are display text and may be empty when a channel has no bound
-                 agent or bot name.
-        ImIdentityConflict:
-            type: object
-            properties:
-                kind:
-                    enum:
-                        - IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED
-                        - IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL
-                        - IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH
-                        - IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT
-                    type: string
-                    format: enum
-                channel:
-                    type: string
-                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
-                principal:
-                    type: string
-                    description: 'Format: users/{user}; set when the conflict names one product user.'
-                legacyIdentity:
-                    type: string
-                    description: |-
-                        The resource id of the legacy quality_agent_external_identity row for a
-                         migration conflict; empty for a runtime conflict.
-                tenantKey:
-                    type: string
-                    description: |-
-                        The legacy tenant key for a migration conflict; empty for a runtime
-                         conflict.
-                unionId:
-                    type: string
-                    description: The legacy union id for a migration conflict; empty for a runtime conflict.
-                reason:
-                    type: string
-                    description: A short machine-readable reason.
-                createTime:
-                    type: string
-                    description: When the conflict was first recorded.
-                    format: date-time
-            description: |-
-                ImIdentityConflict is one identity conflict for an administrator to inspect.
-                 Migration rows carry the legacy row's resource id and the conflicting account
-                 identifiers; runtime rows carry the channel and no raw user identifiers.
-        ImLinkCode:
-            type: object
-            properties:
-                code:
-                    type: string
-                    description: The short code the user sends after the "link" verb.
-                linkCommand:
-                    type: string
-                    description: The complete direct-message command, e.g. "link ABCD234567".
-                expiresAt:
-                    type: string
-                    description: When the code stops working.
-                    format: date-time
-                provider:
-                    enum:
-                        - IM_PROVIDER_UNSPECIFIED
-                        - IM_PROVIDER_FEISHU
-                        - IM_PROVIDER_DINGTALK
-                        - IM_PROVIDER_WECOM
-                        - IM_PROVIDER_SLACK
-                        - IM_PROVIDER_MSTEAMS
-                    type: string
-                    description: The provider the code belongs to.
-                    format: enum
-            description: |-
-                ImLinkCode is a one-time code shown to the signed-in user. The code and its
-                 command are credentials until they expire; the permanent audit ledger redacts
-                 both.
         IndexMetadata:
             type: object
             properties:
@@ -14918,6 +14958,34 @@ components:
                         $ref: '#/components/schemas/Environment'
                 nextPageToken:
                     type: string
+        ListExternalAccountsResponse:
+            type: object
+            properties:
+                externalAccounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ExternalAccount'
+                linkableProviders:
+                    type: array
+                    items:
+                        enum:
+                            - EXTERNAL_PROVIDER_UNSPECIFIED
+                            - EXTERNAL_PROVIDER_FEISHU
+                            - EXTERNAL_PROVIDER_IDP
+                        type: string
+                        format: enum
+                    description: |-
+                        Providers with at least one enabled channel bound to an agent, i.e. the
+                         providers a link code can currently be redeemed on.
+        ListExternalIdentityConflictsResponse:
+            type: object
+            properties:
+                conflicts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ExternalIdentityConflict'
+                nextPageToken:
+                    type: string
         ListGroupsResponse:
             type: object
             properties:
@@ -14936,18 +15004,6 @@ components:
                         $ref: '#/components/schemas/IamGrant'
                 nextPageToken:
                     type: string
-        ListIdentityProviderBindingsResponse:
-            type: object
-            properties:
-                identityProviderBindings:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/IdentityProviderBinding'
-                nextPageToken:
-                    type: string
-                    description: |-
-                        A token, which can be sent as page_token to retrieve the next page. If this
-                         field is omitted, there are no subsequent pages.
         ListIdentityProvidersResponse:
             type: object
             properties:
@@ -14960,41 +15016,6 @@ components:
                     description: |-
                         A token, which can be sent as page_token to retrieve the next page. If this
                          field is omitted, there are no subsequent pages.
-        ListImAccountsResponse:
-            type: object
-            properties:
-                imAccounts:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/ImAccount'
-                availableProviders:
-                    type: array
-                    items:
-                        enum:
-                            - IM_PROVIDER_UNSPECIFIED
-                            - IM_PROVIDER_FEISHU
-                            - IM_PROVIDER_DINGTALK
-                            - IM_PROVIDER_WECOM
-                            - IM_PROVIDER_SLACK
-                            - IM_PROVIDER_MSTEAMS
-                        type: string
-                        format: enum
-                    description: |-
-                        Providers with at least one enabled channel bound to an agent, i.e. the
-                         providers a link code can currently be redeemed on. Empty when the
-                         workspace has no usable agent channel.
-            description: ListImAccountsResponse is the account list and the redeemable providers.
-        ListImIdentityConflictsResponse:
-            type: object
-            properties:
-                conflicts:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/ImIdentityConflict'
-                nextPageToken:
-                    type: string
-                    description: A token, which can be sent as page_token to retrieve the next page.
-            description: ListImIdentityConflictsResponse is one page of conflicts.
         ListInstancesResponse:
             type: object
             properties:
@@ -15583,15 +15604,6 @@ components:
                     description: |-
                         If web is set, the access token and the refresh token are set as HttpOnly
                          cookies instead of being returned in the response body.
-                idpName:
-                    type: string
-                    description: |-
-                        The name of the identity provider.
-                         Format: idps/{idp}
-                idpContext:
-                    allOf:
-                        - $ref: '#/components/schemas/IdentityProviderContext'
-                    description: The idp_context is using to get the user information from identity provider.
         LoginResponse:
             type: object
             properties:
@@ -15610,15 +15622,6 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/User'
                     description: The user of successful login.
-                accountAdopted:
-                    type: boolean
-                    description: |-
-                        Set when this SSO login adopted an existing account that already carried the
-                         identity provider's address: the account's password was replaced with a
-                         random one and every session minted before that was retired, so the client
-                         has to tell the user to sign in through the identity provider from now on.
-                         Always false for a password login. The name avoids the audit redaction's
-                         "password" marker so the adoption is visible in the ledger.
         LogoutRequest:
             type: object
             properties: {}
@@ -16387,30 +16390,38 @@ components:
                     description: How the client id and secret are sent to the token endpoint.
                     format: enum
             description: OAuth2IdentityProviderConfig is an OAuth2 provider's configuration.
-        OAuth2IdentityProviderContext:
+        OAuthAccountChoice:
             type: object
             properties:
-                code:
-                    type: string
-                state:
+                token:
                     type: string
                     description: |-
-                        The state issued by CreateSSOState. Required: the server rejects a login
-                         whose state is missing, unknown or already used.
-                codeVerifier:
+                        Opaque single-use choice token. The browser-bound oauth_choice cookie is
+                         required alongside it.
+                provider:
+                    enum:
+                        - EXTERNAL_PROVIDER_UNSPECIFIED
+                        - EXTERNAL_PROVIDER_FEISHU
+                        - EXTERNAL_PROVIDER_IDP
                     type: string
-                    description: |-
-                        code_verifier is the PKCE verifier matching the code_challenge sent to the
-                         identity provider. Optional; providers that do not use PKCE ignore it.
-        OAuth2IdentityProviderTestRequestContext:
-            type: object
-            properties:
-                code:
+                    format: enum
+                providerTitle:
                     type: string
-                    description: The authorization code the provider returned to the callback.
-                codeVerifier:
+                    description: The provider's display title for the choice page.
+                displayName:
                     type: string
-                    description: The code_verifier matching the code_challenge sent to the provider.
+                email:
+                    type: string
+                    description: The provider email claim, when the provider returned one. Display only.
+                expiresAt:
+                    type: string
+                    format: date-time
+                redirect:
+                    type: string
+                    description: Where to land after binding or creating.
+            description: |-
+                OAuthAccountChoice is the pending identity waiting for the visitor to bind it
+                 to an existing account or create a new one.
         OAuthAuthorizationRequest:
             type: object
             properties:
@@ -16453,6 +16464,41 @@ components:
                  is display-only: the server trusts nothing the consent page sends back except
                  the approve decision, and never exposes the authorization code, the PKCE
                  challenge or the client's polling state here.
+        OAuthConnectOutcome:
+            type: object
+            properties:
+                externalAccount:
+                    $ref: '#/components/schemas/ExternalAccount'
+                redirect:
+                    type: string
+        OAuthLoginOutcome:
+            type: object
+            properties:
+                user:
+                    allOf:
+                        - $ref: '#/components/schemas/User'
+                    description: The signed-in user. Empty when account_choice is set.
+                accountClaimed:
+                    type: boolean
+                    description: |-
+                        True when the login attached the external identity to an existing account
+                         found by the provider email claim. The account's password and sessions were
+                         left untouched.
+                redirect:
+                    type: string
+                    description: Where to land after the session is established.
+                accountChoice:
+                    allOf:
+                        - $ref: '#/components/schemas/OAuthAccountChoice'
+                    description: |-
+                        Set when no external account and no active account matched by email: the
+                         client must send the visitor to the account choice page. No session is
+                         established in this case.
+        OAuthTestOutcome:
+            type: object
+            properties:
+                userInfo:
+                    $ref: '#/components/schemas/IdentityProviderUserInfo'
         OpenLineageDatasetDetailResource:
             type: object
             properties:
@@ -17790,15 +17836,12 @@ components:
                 callerLinked:
                     type: boolean
                     description: |-
-                        Deprecated compatibility field: whether the calling user has an active
-                         alias on this channel. New clients read ImAccountService.ListImAccounts;
-                         a user linked on another agent's channel is still recognized there under
-                         D1 even when this per-channel field is false.
+                        Whether an active external account of the calling user with recognition
+                         enabled is recognized on this channel. A user recognized through a stable
+                         account key is recognized on every channel of the same issuer.
                 callerDisplayName:
                     type: string
-                    description: |-
-                        Deprecated compatibility field: the calling user's current display name
-                         when caller_linked is true.
+                    description: The calling user's display name when caller_linked is true.
             description: QualityAgentChannel is one external application configured for the workspace.
         QualityAgentCheckRef:
             type: object
@@ -18019,25 +18062,6 @@ components:
                 QualityAgentGroupBindingDetail tells an agent owner that a group chat
                  binding needs a decision or was withdrawn. The client renders the prose from
                  state and reason; the server stores no sentences.
-        QualityAgentLinkCode:
-            type: object
-            properties:
-                channel:
-                    type: string
-                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
-                code:
-                    type: string
-                    description: The one-time code, valid for a short window and single use.
-                expiresAt:
-                    type: string
-                    format: date-time
-                linkCommand:
-                    type: string
-                    description: |-
-                        The exact direct-message command to send, for example "link ABCD2345".
-                         It is named link_command so audit redaction can treat the whole field as a
-                         credential; the code itself is redacted by name too.
-            description: QualityAgentLinkCode is a one-time code the caller sends to the bot.
         QualityAgentOwnershipDetail:
             type: object
             properties:
@@ -22960,6 +22984,47 @@ components:
                  exists, and whether the value must exist in the standard's built-in code
                  table. The rule reads a bounded sample of the column and validates every row
                  in process, so its verdict is a sample verdict like cel_expression's.
+        StartIdentityProviderTestRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: |-
+                        The name of the stored identity provider to test.
+                         Format: idps/{idp}
+        StartOAuthRequest:
+            required:
+                - idpName
+                - intent
+            type: object
+            properties:
+                idpName:
+                    type: string
+                    description: 'The identity provider to use. Format: idps/{idp}.'
+                intent:
+                    enum:
+                        - OAUTH_INTENT_UNSPECIFIED
+                        - OAUTH_INTENT_LOGIN
+                        - OAUTH_INTENT_CONNECT
+                    type: string
+                    format: enum
+                redirect:
+                    type: string
+                    description: |-
+                        A same-origin path to land on after a successful login or connect. Ignored
+                         for CONNECT; rejected when it is not a safe local target.
+        StartOAuthResponse:
+            type: object
+            properties:
+                authorizationUrl:
+                    type: string
+                    description: The provider authorization endpoint with every query parameter set.
+                expiresAt:
+                    type: string
+                    description: When the server-side flow state expires.
+                    format: date-time
         StartQualityAgentRequest:
             required:
                 - name
@@ -23461,27 +23526,6 @@ components:
                     description: The number of cells per object. (SQL Server specific).
                     format: int32
             description: TessellationConfig is the tessellation configuration of a spatial index.
-        TestIdentityProviderRequest:
-            required:
-                - name
-            type: object
-            properties:
-                name:
-                    type: string
-                    description: |-
-                        The name of the stored identity provider to test.
-                         Format: idps/{idp}
-                oauth2Context:
-                    $ref: '#/components/schemas/OAuth2IdentityProviderTestRequestContext'
-        TestIdentityProviderResponse:
-            type: object
-            properties:
-                userInfo:
-                    allOf:
-                        - $ref: '#/components/schemas/IdentityProviderUserInfo'
-                    description: |-
-                        The identity the provider resolved. Field mapping is applied, so a claim
-                         that did not resolve is visible as an empty field here.
         TestNotificationChannelRequest:
             required:
                 - name
@@ -23662,29 +23706,6 @@ components:
             description: |-
                 UniqueConfig counts duplicated non-NULL values in one column. The threshold is
                  measured per threshold_metric; the default fail threshold is zero.
-        UnlinkImAccountRequest:
-            required:
-                - name
-            type: object
-            properties:
-                name:
-                    type: string
-                    description: 'Format: users/{user}/imAccounts/{account}'
-                reason:
-                    type: string
-                    description: |-
-                        Why an administrator unlinked another user's account. Required when the
-                         caller is not the account's user; optional for self-service.
-            description: UnlinkImAccountRequest unlinks one IM account.
-        UnlinkQualityAgentIdentityRequest:
-            required:
-                - name
-            type: object
-            properties:
-                name:
-                    type: string
-                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
-            description: UnlinkQualityAgentIdentityRequest unlinks the caller's own identity.
         UpdateColumnLabelRequest:
             required:
                 - parent
@@ -24065,6 +24086,13 @@ components:
                          prose — the Explain SQL answer — is written in the language the user
                          selected. The SPA records it when the user switches language; empty means
                          never chosen, and server-side prose then falls back to en-US.
+                emailGenerated:
+                    readOnly: true
+                    type: boolean
+                    description: |-
+                        Whether the address is a non-deliverable placeholder generated for an OAuth
+                         account that did not return a usable email claim. The user may replace it
+                         with a real address; placeholder addresses are skipped by outbound email.
         UserProfile:
             type: object
             properties:
@@ -24160,28 +24188,6 @@ components:
                         Whether the MCP endpoint and its OAuth 2.1 authorization server are served.
                          Off by default: the surface is new, and enabling it requires a configured
                          external_url, which is where its issuer and resource identifiers come from.
-                ssoEmailIdentityIdps:
-                    type: array
-                    items:
-                        type: string
-                    description: |-
-                        The identity providers whose email claim may stand in for a subject, by the
-                         resource id that idps/{idp} names. The settings page picks them from
-                         IdentityProviderService.ListIdentityProviders.
-
-                         For those providers — and only those, because one workspace can configure
-                         several, trusted to different degrees — an SSO login may be identified by the
-                         address claim instead of a stable subject, and may make an existing account
-                         with that address reachable through the provider. An account that had no
-                         provider binding is adopted by doing so: its password is replaced with a
-                         random one.
-
-                         Empty (the default) turns the feature off everywhere. The address claim is
-                         mutable, so listing a provider asserts that it verifies addresses — an
-                         unverified claim lets whoever can set it sign in as the account it names —
-                         and that its configuration, which only an administrator can write, is
-                         trusted. For a listed provider, field_mapping.subject becomes optional and
-                         falls back to the identifier claim.
                 dataQuality:
                     allOf:
                         - $ref: '#/components/schemas/DataQualitySetting'
@@ -24252,6 +24258,21 @@ tags:
          of their own. The id is derived from the title on create and is immutable:
          instances store the raw id, so renaming only changes the display title.
     - name: ExplainSQLService
+    - name: ExternalAccountService
+      description: |-
+        ExternalAccountService manages the external identities a product user has
+         linked to their account.
+
+         An external account is one provider account within an issuer. It carries two
+         independent capabilities: sign-in (the account can authenticate the product
+         user through OAuth) and Agent recognition (an agent channel resolves events
+         from the account). Channel/app-scoped identifiers are stored separately and
+         never leave the server.
+
+         No method carries a permission annotation except the conflict read: the same
+         call serves a user managing their own account and an administrator acting for
+         another user, so each handler scopes its query and authorizes the widen itself
+         (metaxisdata.users.get or metaxisdata.users.update).
     - name: GroupService
       description: |-
         GroupService manages groups. A group is an IAM principal: the workspace IAM
@@ -24275,22 +24296,6 @@ tags:
          page renders one button per configured provider before the visitor has a
          session. It never returns a secret, so a provider's non-secret half (auth URL,
          client id, scopes, mapping) is what an anonymous caller can see.
-    - name: ImAccountService
-      description: |-
-        ImAccountService manages the IM accounts a product user has linked to their
-         account. Linking is optional: it never grants product permissions, owner
-         authority or a login, and product features keep working without any link.
-
-         One linked account is an IM platform account within an issuer (for Feishu, a
-         tenant/developer scope); channel-local identifiers are aliases. A user may
-         link several accounts and unlink one without touching the others.
-
-         No method carries a (metaxisdata.v1.permission) annotation except the admin
-         conflict read: the same call serves a user managing their own account and an
-         administrator acting for another user, so each handler scopes its query and
-         authorizes the widen itself. The widen checks use metaxisdata.users.get or
-         metaxisdata.users.update for reading another user's accounts and
-         metaxisdata.users.update for unlinking them.
     - name: InstanceService
     - name: LLMService
     - name: LineageService

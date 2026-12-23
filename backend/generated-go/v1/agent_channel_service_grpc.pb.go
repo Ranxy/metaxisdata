@@ -28,8 +28,6 @@ const (
 	AgentChannelService_TestQualityAgentChannel_FullMethodName         = "/metaxisdata.v1.AgentChannelService/TestQualityAgentChannel"
 	AgentChannelService_BindQualityAgentChannel_FullMethodName         = "/metaxisdata.v1.AgentChannelService/BindQualityAgentChannel"
 	AgentChannelService_UnbindQualityAgentChannel_FullMethodName       = "/metaxisdata.v1.AgentChannelService/UnbindQualityAgentChannel"
-	AgentChannelService_CreateQualityAgentLinkCode_FullMethodName      = "/metaxisdata.v1.AgentChannelService/CreateQualityAgentLinkCode"
-	AgentChannelService_UnlinkQualityAgentIdentity_FullMethodName      = "/metaxisdata.v1.AgentChannelService/UnlinkQualityAgentIdentity"
 	AgentChannelService_ListQualityAgentGroupBindings_FullMethodName   = "/metaxisdata.v1.AgentChannelService/ListQualityAgentGroupBindings"
 	AgentChannelService_GetQualityAgentGroupBinding_FullMethodName     = "/metaxisdata.v1.AgentChannelService/GetQualityAgentGroupBinding"
 	AgentChannelService_ApproveQualityAgentGroupBinding_FullMethodName = "/metaxisdata.v1.AgentChannelService/ApproveQualityAgentGroupBinding"
@@ -79,16 +77,6 @@ type AgentChannelServiceClient interface {
 	// bindings and cancels pending outbound messages. The agent's owner or an
 	// administrator may unbind.
 	UnbindQualityAgentChannel(ctx context.Context, in *UnbindQualityAgentChannelRequest, opts ...grpc.CallOption) (*QualityAgentChannel, error)
-	// Deprecated: Do not use.
-	// Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
-	// wrapper creates a provider-level code narrowed to this channel and issuer.
-	// The caller sends "link <code>" to the channel bot in a direct message.
-	CreateQualityAgentLinkCode(ctx context.Context, in *CreateQualityAgentLinkCodeRequest, opts ...grpc.CallOption) (*QualityAgentLinkCode, error)
-	// Deprecated: Do not use.
-	// Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
-	// account-level: it removes every channel alias of the caller's account
-	// recognized on this channel, so other channels lose recognition too.
-	UnlinkQualityAgentIdentity(ctx context.Context, in *UnlinkQualityAgentIdentityRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// List the group chats bound to one agent. The owner or an administrator may
 	// list; pending bindings never process messages.
 	ListQualityAgentGroupBindings(ctx context.Context, in *ListQualityAgentGroupBindingsRequest, opts ...grpc.CallOption) (*ListQualityAgentGroupBindingsResponse, error)
@@ -198,28 +186,6 @@ func (c *agentChannelServiceClient) UnbindQualityAgentChannel(ctx context.Contex
 	return out, nil
 }
 
-// Deprecated: Do not use.
-func (c *agentChannelServiceClient) CreateQualityAgentLinkCode(ctx context.Context, in *CreateQualityAgentLinkCodeRequest, opts ...grpc.CallOption) (*QualityAgentLinkCode, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(QualityAgentLinkCode)
-	err := c.cc.Invoke(ctx, AgentChannelService_CreateQualityAgentLinkCode_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// Deprecated: Do not use.
-func (c *agentChannelServiceClient) UnlinkQualityAgentIdentity(ctx context.Context, in *UnlinkQualityAgentIdentityRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(emptypb.Empty)
-	err := c.cc.Invoke(ctx, AgentChannelService_UnlinkQualityAgentIdentity_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *agentChannelServiceClient) ListQualityAgentGroupBindings(ctx context.Context, in *ListQualityAgentGroupBindingsRequest, opts ...grpc.CallOption) (*ListQualityAgentGroupBindingsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListQualityAgentGroupBindingsResponse)
@@ -321,16 +287,6 @@ type AgentChannelServiceServer interface {
 	// bindings and cancels pending outbound messages. The agent's owner or an
 	// administrator may unbind.
 	UnbindQualityAgentChannel(context.Context, *UnbindQualityAgentChannelRequest) (*QualityAgentChannel, error)
-	// Deprecated: Do not use.
-	// Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
-	// wrapper creates a provider-level code narrowed to this channel and issuer.
-	// The caller sends "link <code>" to the channel bot in a direct message.
-	CreateQualityAgentLinkCode(context.Context, *CreateQualityAgentLinkCodeRequest) (*QualityAgentLinkCode, error)
-	// Deprecated: Do not use.
-	// Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
-	// account-level: it removes every channel alias of the caller's account
-	// recognized on this channel, so other channels lose recognition too.
-	UnlinkQualityAgentIdentity(context.Context, *UnlinkQualityAgentIdentityRequest) (*emptypb.Empty, error)
 	// List the group chats bound to one agent. The owner or an administrator may
 	// list; pending bindings never process messages.
 	ListQualityAgentGroupBindings(context.Context, *ListQualityAgentGroupBindingsRequest) (*ListQualityAgentGroupBindingsResponse, error)
@@ -383,12 +339,6 @@ func (UnimplementedAgentChannelServiceServer) BindQualityAgentChannel(context.Co
 }
 func (UnimplementedAgentChannelServiceServer) UnbindQualityAgentChannel(context.Context, *UnbindQualityAgentChannelRequest) (*QualityAgentChannel, error) {
 	return nil, status.Error(codes.Unimplemented, "method UnbindQualityAgentChannel not implemented")
-}
-func (UnimplementedAgentChannelServiceServer) CreateQualityAgentLinkCode(context.Context, *CreateQualityAgentLinkCodeRequest) (*QualityAgentLinkCode, error) {
-	return nil, status.Error(codes.Unimplemented, "method CreateQualityAgentLinkCode not implemented")
-}
-func (UnimplementedAgentChannelServiceServer) UnlinkQualityAgentIdentity(context.Context, *UnlinkQualityAgentIdentityRequest) (*emptypb.Empty, error) {
-	return nil, status.Error(codes.Unimplemented, "method UnlinkQualityAgentIdentity not implemented")
 }
 func (UnimplementedAgentChannelServiceServer) ListQualityAgentGroupBindings(context.Context, *ListQualityAgentGroupBindingsRequest) (*ListQualityAgentGroupBindingsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListQualityAgentGroupBindings not implemented")
@@ -573,42 +523,6 @@ func _AgentChannelService_UnbindQualityAgentChannel_Handler(srv interface{}, ctx
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AgentChannelService_CreateQualityAgentLinkCode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CreateQualityAgentLinkCodeRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentChannelServiceServer).CreateQualityAgentLinkCode(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentChannelService_CreateQualityAgentLinkCode_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentChannelServiceServer).CreateQualityAgentLinkCode(ctx, req.(*CreateQualityAgentLinkCodeRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AgentChannelService_UnlinkQualityAgentIdentity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(UnlinkQualityAgentIdentityRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentChannelServiceServer).UnlinkQualityAgentIdentity(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentChannelService_UnlinkQualityAgentIdentity_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentChannelServiceServer).UnlinkQualityAgentIdentity(ctx, req.(*UnlinkQualityAgentIdentityRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _AgentChannelService_ListQualityAgentGroupBindings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListQualityAgentGroupBindingsRequest)
 	if err := dec(in); err != nil {
@@ -755,14 +669,6 @@ var AgentChannelService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UnbindQualityAgentChannel",
 			Handler:    _AgentChannelService_UnbindQualityAgentChannel_Handler,
-		},
-		{
-			MethodName: "CreateQualityAgentLinkCode",
-			Handler:    _AgentChannelService_CreateQualityAgentLinkCode_Handler,
-		},
-		{
-			MethodName: "UnlinkQualityAgentIdentity",
-			Handler:    _AgentChannelService_UnlinkQualityAgentIdentity_Handler,
 		},
 		{
 			MethodName: "ListQualityAgentGroupBindings",

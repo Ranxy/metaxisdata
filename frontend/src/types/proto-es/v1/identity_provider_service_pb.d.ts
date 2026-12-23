@@ -4,7 +4,9 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { EmptySchema, FieldMask, Timestamp } from "@bufbuild/protobuf/wkt";
+import type { EmptySchema, FieldMask } from "@bufbuild/protobuf/wkt";
+import type { FieldMapping, OAuth2AuthStyle } from "./identity_types_pb";
+import type { StartOAuthResponseSchema } from "./auth_service_pb";
 
 /**
  * Describes the file v1/identity_provider_service.proto.
@@ -153,9 +155,9 @@ export declare type DeleteIdentityProviderRequest = Message<"metaxisdata.v1.Dele
 export declare const DeleteIdentityProviderRequestSchema: GenMessage<DeleteIdentityProviderRequest>;
 
 /**
- * @generated from message metaxisdata.v1.TestIdentityProviderRequest
+ * @generated from message metaxisdata.v1.StartIdentityProviderTestRequest
  */
-export declare type TestIdentityProviderRequest = Message<"metaxisdata.v1.TestIdentityProviderRequest"> & {
+export declare type StartIdentityProviderTestRequest = Message<"metaxisdata.v1.StartIdentityProviderTestRequest"> & {
   /**
    * The name of the stored identity provider to test.
    * Format: idps/{idp}
@@ -163,227 +165,13 @@ export declare type TestIdentityProviderRequest = Message<"metaxisdata.v1.TestId
    * @generated from field: string name = 1;
    */
   name: string;
-
-  /**
-   * @generated from oneof metaxisdata.v1.TestIdentityProviderRequest.context
-   */
-  context: {
-    /**
-     * @generated from field: metaxisdata.v1.OAuth2IdentityProviderTestRequestContext oauth2_context = 2;
-     */
-    value: OAuth2IdentityProviderTestRequestContext;
-    case: "oauth2Context";
-  } | { case: undefined; value?: undefined };
 };
 
 /**
- * Describes the message metaxisdata.v1.TestIdentityProviderRequest.
- * Use `create(TestIdentityProviderRequestSchema)` to create a new message.
+ * Describes the message metaxisdata.v1.StartIdentityProviderTestRequest.
+ * Use `create(StartIdentityProviderTestRequestSchema)` to create a new message.
  */
-export declare const TestIdentityProviderRequestSchema: GenMessage<TestIdentityProviderRequest>;
-
-/**
- * @generated from message metaxisdata.v1.OAuth2IdentityProviderTestRequestContext
- */
-export declare type OAuth2IdentityProviderTestRequestContext = Message<"metaxisdata.v1.OAuth2IdentityProviderTestRequestContext"> & {
-  /**
-   * The authorization code the provider returned to the callback.
-   *
-   * @generated from field: string code = 1;
-   */
-  code: string;
-
-  /**
-   * The code_verifier matching the code_challenge sent to the provider.
-   *
-   * @generated from field: string code_verifier = 2;
-   */
-  codeVerifier: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.OAuth2IdentityProviderTestRequestContext.
- * Use `create(OAuth2IdentityProviderTestRequestContextSchema)` to create a new message.
- */
-export declare const OAuth2IdentityProviderTestRequestContextSchema: GenMessage<OAuth2IdentityProviderTestRequestContext>;
-
-/**
- * @generated from message metaxisdata.v1.TestIdentityProviderResponse
- */
-export declare type TestIdentityProviderResponse = Message<"metaxisdata.v1.TestIdentityProviderResponse"> & {
-  /**
-   * The identity the provider resolved. Field mapping is applied, so a claim
-   * that did not resolve is visible as an empty field here.
-   *
-   * @generated from field: metaxisdata.v1.IdentityProviderUserInfo user_info = 1;
-   */
-  userInfo?: IdentityProviderUserInfo;
-};
-
-/**
- * Describes the message metaxisdata.v1.TestIdentityProviderResponse.
- * Use `create(TestIdentityProviderResponseSchema)` to create a new message.
- */
-export declare const TestIdentityProviderResponseSchema: GenMessage<TestIdentityProviderResponse>;
-
-/**
- * @generated from message metaxisdata.v1.ListIdentityProviderBindingsRequest
- */
-export declare type ListIdentityProviderBindingsRequest = Message<"metaxisdata.v1.ListIdentityProviderBindingsRequest"> & {
-  /**
-   * Optional. Restrict the answer to one identity provider.
-   * Format: idps/{idp}
-   *
-   * @generated from field: string idp = 1;
-   */
-  idp: string;
-
-  /**
-   * Optional. Restrict the answer to one account.
-   * Format: users/{user}
-   *
-   * @generated from field: string user = 2;
-   */
-  user: string;
-
-  /**
-   * The maximum number of bindings to return. If unspecified, at most 50 are
-   * returned. The maximum value is 1000; values above 1000 are coerced to 1000.
-   *
-   * @generated from field: int32 page_size = 3;
-   */
-  pageSize: number;
-
-  /**
-   * A page token, received from a previous ListIdentityProviderBindings call. Provide this to retrieve
-   * the subsequent page.
-   *
-   * @generated from field: string page_token = 4;
-   */
-  pageToken: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.ListIdentityProviderBindingsRequest.
- * Use `create(ListIdentityProviderBindingsRequestSchema)` to create a new message.
- */
-export declare const ListIdentityProviderBindingsRequestSchema: GenMessage<ListIdentityProviderBindingsRequest>;
-
-/**
- * @generated from message metaxisdata.v1.ListIdentityProviderBindingsResponse
- */
-export declare type ListIdentityProviderBindingsResponse = Message<"metaxisdata.v1.ListIdentityProviderBindingsResponse"> & {
-  /**
-   * @generated from field: repeated metaxisdata.v1.IdentityProviderBinding identity_provider_bindings = 1;
-   */
-  identityProviderBindings: IdentityProviderBinding[];
-
-  /**
-   * A token, which can be sent as page_token to retrieve the next page. If this
-   * field is omitted, there are no subsequent pages.
-   *
-   * @generated from field: string next_page_token = 2;
-   */
-  nextPageToken: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.ListIdentityProviderBindingsResponse.
- * Use `create(ListIdentityProviderBindingsResponseSchema)` to create a new message.
- */
-export declare const ListIdentityProviderBindingsResponseSchema: GenMessage<ListIdentityProviderBindingsResponse>;
-
-/**
- * IdentityProviderBinding is one account's way in through one identity provider.
- *
- * @generated from message metaxisdata.v1.IdentityProviderBinding
- */
-export declare type IdentityProviderBinding = Message<"metaxisdata.v1.IdentityProviderBinding"> & {
-  /**
-   * The account. Format: users/{user}
-   *
-   * @generated from field: string user = 1;
-   */
-  user: string;
-
-  /**
-   * The account's address, for display. Read-only.
-   *
-   * @generated from field: string user_email = 2;
-   */
-  userEmail: string;
-
-  /**
-   * The account's display name, for display. Read-only.
-   *
-   * @generated from field: string user_title = 3;
-   */
-  userTitle: string;
-
-  /**
-   * The identity provider. Format: idps/{idp}
-   *
-   * @generated from field: string idp = 4;
-   */
-  idp: string;
-
-  /**
-   * The provider-assigned subject the account is bound to. This is the value a
-   * login resolves against; it is not necessarily the address.
-   *
-   * @generated from field: string subject = 5;
-   */
-  subject: string;
-
-  /**
-   * When the binding was written.
-   *
-   * @generated from field: google.protobuf.Timestamp created_at = 6;
-   */
-  createdAt?: Timestamp;
-};
-
-/**
- * Describes the message metaxisdata.v1.IdentityProviderBinding.
- * Use `create(IdentityProviderBindingSchema)` to create a new message.
- */
-export declare const IdentityProviderBindingSchema: GenMessage<IdentityProviderBinding>;
-
-/**
- * @generated from message metaxisdata.v1.DeleteIdentityProviderBindingRequest
- */
-export declare type DeleteIdentityProviderBindingRequest = Message<"metaxisdata.v1.DeleteIdentityProviderBindingRequest"> & {
-  /**
-   * The account to unbind. Format: users/{user}
-   *
-   * @generated from field: string user = 1;
-   */
-  user: string;
-
-  /**
-   * The identity provider to unbind from. Format: idps/{idp}
-   *
-   * @generated from field: string idp = 2;
-   */
-  idp: string;
-
-  /**
-   * The subject to unbind. The binding row is keyed by (idp, subject), so this
-   * pins exactly one row: an account may in principle carry several subjects
-   * from the same provider. It is a plain field rather than a segment of the
-   * resource name because a subject is an opaque provider string that can
-   * contain `/`, `@` and `:`.
-   *
-   * @generated from field: string subject = 3;
-   */
-  subject: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.DeleteIdentityProviderBindingRequest.
- * Use `create(DeleteIdentityProviderBindingRequestSchema)` to create a new message.
- */
-export declare const DeleteIdentityProviderBindingRequestSchema: GenMessage<DeleteIdentityProviderBindingRequest>;
+export declare const StartIdentityProviderTestRequestSchema: GenMessage<StartIdentityProviderTestRequest>;
 
 /**
  * IdentityProvider is a configured SSO provider.
@@ -450,6 +238,12 @@ export declare type IdentityProviderConfig = Message<"metaxisdata.v1.IdentityPro
      */
     value: OAuth2IdentityProviderConfig;
     case: "oauth2Config";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.FeishuIdentityProviderConfig feishu_config = 2;
+     */
+    value: FeishuIdentityProviderConfig;
+    case: "feishuConfig";
   } | { case: undefined; value?: undefined };
 };
 
@@ -546,114 +340,59 @@ export declare type OAuth2IdentityProviderConfig = Message<"metaxisdata.v1.OAuth
 export declare const OAuth2IdentityProviderConfigSchema: GenMessage<OAuth2IdentityProviderConfig>;
 
 /**
- * FieldMapping names the claims that carry each field of the identity.
+ * FeishuIdentityProviderConfig configures a Feishu self-built application for
+ * web OAuth sign-in. The app is independent of every Agent channel app; a user's
+ * union_id is shared across the tenant's self-built apps, while open_id is
+ * app-scoped.
  *
- * @generated from message metaxisdata.v1.FieldMapping
+ * @generated from message metaxisdata.v1.FeishuIdentityProviderConfig
  */
-export declare type FieldMapping = Message<"metaxisdata.v1.FieldMapping"> & {
+export declare type FeishuIdentityProviderConfig = Message<"metaxisdata.v1.FeishuIdentityProviderConfig"> & {
   /**
-   * The claim holding the identifier, normally the address. Required.
+   * The Feishu self-built application's App ID. Required.
    *
-   * @generated from field: string identifier = 1;
+   * @generated from field: string app_id = 1;
    */
-  identifier: string;
+  appId: string;
 
   /**
-   * The claim holding the display name. Optional; defaults to the identifier.
+   * The app secret. Required on create. Never returned by a read, and an empty
+   * value on update keeps the stored one. Stored encrypted with the deployment's
+   * data key.
    *
-   * @generated from field: string display_name = 2;
+   * @generated from field: string app_secret = 2;
    */
-  displayName: string;
+  appSecret: string;
 
   /**
-   * The claim holding the phone number. Optional.
+   * Override the accounts host. Empty uses https://accounts.feishu.cn.
    *
-   * @generated from field: string phone = 4;
+   * @generated from field: string oauth_domain = 3;
    */
-  phone: string;
+  oauthDomain: string;
 
   /**
-   * The claim holding the provider-assigned, immutable subject. Optional here
-   * but required in effect: a login is bound to it, and the server refuses a
-   * provider that maps no subject unless the workspace lists the provider as one
-   * whose address claim may stand in for it (`sso_email_identity_idps`).
+   * Override the open API host. Empty uses https://open.feishu.cn.
    *
-   * @generated from field: string subject = 6;
+   * @generated from field: string base_domain = 4;
    */
-  subject: string;
+  baseDomain: string;
 
   /**
-   * The claim holding group memberships. Optional. When set, each login syncs
-   * the account's group membership to the matching workspace groups, which is
-   * what lets an IAM policy grant roles by group.
+   * Optional additional OAuth scopes to request, for example
+   * "contact:user.email:readonly" so the provider returns the email claim used
+   * by automatic account claiming.
    *
-   * @generated from field: string groups = 5;
+   * @generated from field: repeated string scopes = 5;
    */
-  groups: string;
+  scopes: string[];
 };
 
 /**
- * Describes the message metaxisdata.v1.FieldMapping.
- * Use `create(FieldMappingSchema)` to create a new message.
+ * Describes the message metaxisdata.v1.FeishuIdentityProviderConfig.
+ * Use `create(FeishuIdentityProviderConfigSchema)` to create a new message.
  */
-export declare const FieldMappingSchema: GenMessage<FieldMapping>;
-
-/**
- * IdentityProviderUserInfo is the identity a login resolved from the claims.
- *
- * @generated from message metaxisdata.v1.IdentityProviderUserInfo
- */
-export declare type IdentityProviderUserInfo = Message<"metaxisdata.v1.IdentityProviderUserInfo"> & {
-  /**
-   * The identifier claim, normally the address.
-   *
-   * @generated from field: string identifier = 1;
-   */
-  identifier: string;
-
-  /**
-   * The subject claim: the value the account is bound to.
-   *
-   * @generated from field: string subject = 7;
-   */
-  subject: string;
-
-  /**
-   * The display name.
-   *
-   * @generated from field: string display_name = 2;
-   */
-  displayName: string;
-
-  /**
-   * The phone number.
-   *
-   * @generated from field: string phone = 4;
-   */
-  phone: string;
-
-  /**
-   * The group claims.
-   *
-   * @generated from field: repeated string groups = 5;
-   */
-  groups: string[];
-
-  /**
-   * Whether the provider returned a group claim at all. Distinguishes "no
-   * groups" from "groups not configured", so an empty list does not clear a
-   * membership.
-   *
-   * @generated from field: bool has_groups = 6;
-   */
-  hasGroups: boolean;
-};
-
-/**
- * Describes the message metaxisdata.v1.IdentityProviderUserInfo.
- * Use `create(IdentityProviderUserInfoSchema)` to create a new message.
- */
-export declare const IdentityProviderUserInfoSchema: GenMessage<IdentityProviderUserInfo>;
+export declare const FeishuIdentityProviderConfigSchema: GenMessage<FeishuIdentityProviderConfig>;
 
 /**
  * @generated from enum metaxisdata.v1.IdentityProviderType
@@ -670,43 +409,19 @@ export enum IdentityProviderType {
    * @generated from enum value: OAUTH2 = 1;
    */
   OAUTH2 = 1,
+
+  /**
+   * A Feishu self-built application used for web OAuth sign-in.
+   *
+   * @generated from enum value: FEISHU = 2;
+   */
+  FEISHU = 2,
 }
 
 /**
  * Describes the enum metaxisdata.v1.IdentityProviderType.
  */
 export declare const IdentityProviderTypeSchema: GenEnum<IdentityProviderType>;
-
-/**
- * @generated from enum metaxisdata.v1.OAuth2AuthStyle
- */
-export enum OAuth2AuthStyle {
-  /**
-   * @generated from enum value: OAUTH2_AUTH_STYLE_UNSPECIFIED = 0;
-   */
-  OAUTH2_AUTH_STYLE_UNSPECIFIED = 0,
-
-  /**
-   * IN_PARAMS sends the "client_id" and "client_secret" in the POST body as
-   * application/x-www-form-urlencoded parameters.
-   *
-   * @generated from enum value: IN_PARAMS = 1;
-   */
-  IN_PARAMS = 1,
-
-  /**
-   * IN_HEADER sends the client_id and client_secret using HTTP Basic
-   * Authorization, as described in the OAuth2 RFC 6749 section 2.3.1.
-   *
-   * @generated from enum value: IN_HEADER = 2;
-   */
-  IN_HEADER = 2,
-}
-
-/**
- * Describes the enum metaxisdata.v1.OAuth2AuthStyle.
- */
-export declare const OAuth2AuthStyleSchema: GenEnum<OAuth2AuthStyle>;
 
 /**
  * IdentityProviderService is the admin surface for SSO.
@@ -789,59 +504,19 @@ export declare const IdentityProviderService: GenService<{
     output: typeof EmptySchema;
   },
   /**
-   * TestIdentityProvider completes a real authorization-code exchange against a
-   * stored provider and reports the identity it resolves.
+   * StartIdentityProviderTest starts a real authorization-code exchange against
+   * a stored provider. The callback is the normal CompleteOAuth flow, whose test
+   * outcome reports the resolved identity without changing the administrator's
+   * session. The stored client secret is used server-side; the browser never
+   * sees it. The same `{external_url}/oauth/callback` redirect URI is reused, so
+   * no extra callback has to be registered with the provider.
    *
-   * The provider has to be saved first: the exchange needs the stored client
-   * secret, and the browser is never given it. The caller obtains an
-   * authorization code by sending an administrator's browser to the provider's
-   * authorization endpoint with `{external_url}/oauth/callback` as the redirect
-   * URI — the same URI a login uses — so no extra callback has to be registered
-   * with the provider. The client marks that state record as a test so the
-   * callback page tests instead of signing the administrator in.
-   *
-   * This verifies the client id and secret end to end, which endpoint
-   * reachability alone cannot.
-   *
-   * @generated from rpc metaxisdata.v1.IdentityProviderService.TestIdentityProvider
+   * @generated from rpc metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest
    */
-  testIdentityProvider: {
+  startIdentityProviderTest: {
     methodKind: "unary";
-    input: typeof TestIdentityProviderRequestSchema;
-    output: typeof TestIdentityProviderResponseSchema;
-  },
-  /**
-   * List the accounts bound to an identity provider subject.
-   *
-   * A binding is what a login resolves against, so this is the read an
-   * administrator needs before moving or deleting an account: without it the
-   * only way to see why a login lands on an account is SQL.
-   *
-   * @generated from rpc metaxisdata.v1.IdentityProviderService.ListIdentityProviderBindings
-   */
-  listIdentityProviderBindings: {
-    methodKind: "unary";
-    input: typeof ListIdentityProviderBindingsRequestSchema;
-    output: typeof ListIdentityProviderBindingsResponseSchema;
-  },
-  /**
-   * DeleteIdentityProviderBinding unbinds one account from one provider subject.
-   *
-   * The account loses that way in but keeps every other one; nothing else about
-   * it changes. Deleting the last binding of an account whose password was
-   * replaced on adoption leaves it reachable only by an administrator resetting
-   * the password, so the caller is expected to confirm before doing it.
-   *
-   * It is gated by `update`, not `delete`, and the settings page hides the button
-   * behind the same permission: this edits a provider's configuration, and
-   * `delete` is reserved for removing a provider outright.
-   *
-   * @generated from rpc metaxisdata.v1.IdentityProviderService.DeleteIdentityProviderBinding
-   */
-  deleteIdentityProviderBinding: {
-    methodKind: "unary";
-    input: typeof DeleteIdentityProviderBindingRequestSchema;
-    output: typeof EmptySchema;
+    input: typeof StartIdentityProviderTestRequestSchema;
+    output: typeof StartOAuthResponseSchema;
   },
 }>;
 

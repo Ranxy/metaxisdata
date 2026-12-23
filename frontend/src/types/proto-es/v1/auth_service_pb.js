@@ -8,138 +8,231 @@ import { file_google_api_field_behavior } from "../google/api/field_behavior_pb"
 import { file_google_api_resource } from "../google/api/resource_pb";
 import { file_google_protobuf_empty, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import { file_v1_annotation } from "./annotation_pb";
+import { file_v1_external_account_service } from "./external_account_service_pb";
+import { file_v1_identity_types } from "./identity_types_pb";
 import { file_v1_user_service } from "./user_service_pb";
 
 /**
  * Describes the file v1/auth_service.proto.
  */
 export const file_v1_auth_service = /*@__PURE__*/
-  fileDesc("ChV2MS9hdXRoX3NlcnZpY2UucHJvdG8SDm1ldGF4aXNkYXRhLnYxIicKFkNyZWF0ZVNTT1N0YXRlUmVzcG9uc2USDQoFc3RhdGUYASABKAkijAEKDExvZ2luUmVxdWVzdBINCgVlbWFpbBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCRILCgN3ZWIYAyABKAgSEAoIaWRwX25hbWUYBCABKAkSPAoLaWRwX2NvbnRleHQYBSABKAsyJy5tZXRheGlzZGF0YS52MS5JZGVudGl0eVByb3ZpZGVyQ29udGV4dCJtChdJZGVudGl0eVByb3ZpZGVyQ29udGV4dBJHCg5vYXV0aDJfY29udGV4dBgBIAEoCzItLm1ldGF4aXNkYXRhLnYxLk9BdXRoMklkZW50aXR5UHJvdmlkZXJDb250ZXh0SABCCQoHY29udGV4dCJTCh1PQXV0aDJJZGVudGl0eVByb3ZpZGVyQ29udGV4dBIMCgRjb2RlGAEgASgJEg0KBXN0YXRlGAIgASgJEhUKDWNvZGVfdmVyaWZpZXIYAyABKAkiewoNTG9naW5SZXNwb25zZRINCgV0b2tlbhgBIAEoCRIeChZyZXF1aXJlX3Jlc2V0X3Bhc3N3b3JkGAMgASgIEiIKBHVzZXIYBCABKAsyFC5tZXRheGlzZGF0YS52MS5Vc2VyEhcKD2FjY291bnRfYWRvcHRlZBgFIAEoCCIPCg1Mb2dvdXRSZXF1ZXN0IhAKDlJlZnJlc2hSZXF1ZXN0IhEKD1JlZnJlc2hSZXNwb25zZSI5ChtFeGNoYW5nZVJlZnJlc2hUb2tlblJlcXVlc3QSGgoNcmVmcmVzaF90b2tlbhgBIAEoCUID4EECInsKHEV4Y2hhbmdlUmVmcmVzaFRva2VuUmVzcG9uc2USFAoMYWNjZXNzX3Rva2VuGAEgASgJEhUKDXJlZnJlc2hfdG9rZW4YAiABKAkSEgoKZXhwaXJlc19pbhgDIAEoAxIaChJyZWZyZXNoX2V4cGlyZXNfaW4YBCABKAMiRwoYQ3JlYXRlRGV2aWNlTG9naW5SZXF1ZXN0EhMKC2NsaWVudF9uYW1lGAEgASgJEhYKDmNsaWVudF92ZXJzaW9uGAIgASgJIqYBChlDcmVhdGVEZXZpY2VMb2dpblJlc3BvbnNlEhMKC2RldmljZV9jb2RlGAEgASgJEhEKCXVzZXJfY29kZRgCIAEoCRIYChB2ZXJpZmljYXRpb25fdXJpGAMgASgJEiEKGXZlcmlmaWNhdGlvbl91cmlfY29tcGxldGUYBCABKAkSEgoKZXhwaXJlc19pbhgFIAEoBRIQCghpbnRlcnZhbBgGIAEoBSJGChVHZXREZXZpY2VMb2dpblJlcXVlc3QSLQoEbmFtZRgBIAEoCUIf4EEC+kEZChdtZXRheGlzZGF0YS9EZXZpY2VMb2dpbiKEAwoLRGV2aWNlTG9naW4SDAoEbmFtZRgBIAEoCRIvCgVzdGF0ZRgCIAEoDjIgLm1ldGF4aXNkYXRhLnYxLkRldmljZUxvZ2luU3RhdGUSEQoJdXNlcl9jb2RlGAMgASgJEi8KC2NyZWF0ZV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtleHBpcmVfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLY2xpZW50X25hbWUYBiABKAkSFgoOY2xpZW50X3ZlcnNpb24YByABKAkSEgoKcmVxdWVzdF9pcBgIIAEoCRIaChJyZXF1ZXN0X3VzZXJfYWdlbnQYCSABKAkSKQoLYXBwcm92ZWRfYnkYCiABKAsyFC5tZXRheGlzZGF0YS52MS5Vc2VyOjnqQTYKF21ldGF4aXNkYXRhL0RldmljZUxvZ2luEhtkZXZpY2VMb2dpbnMve2RldmljZV9sb2dpbn0iWwoZQXBwcm92ZURldmljZUxvZ2luUmVxdWVzdBItCgRuYW1lGAEgASgJQh/gQQL6QRkKF21ldGF4aXNkYXRhL0RldmljZUxvZ2luEg8KB2FwcHJvdmUYAiABKAgiNgoaRXhjaGFuZ2VEZXZpY2VMb2dpblJlcXVlc3QSGAoLZGV2aWNlX2NvZGUYASABKAlCA+BBAiLIAQobRXhjaGFuZ2VEZXZpY2VMb2dpblJlc3BvbnNlEi8KBXN0YXRlGAEgASgOMiAubWV0YXhpc2RhdGEudjEuRGV2aWNlTG9naW5TdGF0ZRINCgV0b2tlbhgCIAEoCRISCgpleHBpcmVzX2luGAMgASgDEiIKBHVzZXIYBCABKAsyFC5tZXRheGlzZGF0YS52MS5Vc2VyEhUKDXJlZnJlc2hfdG9rZW4YBSABKAkSGgoScmVmcmVzaF9leHBpcmVzX2luGAYgASgDKmoKEERldmljZUxvZ2luU3RhdGUSIgoeREVWSUNFX0xPR0lOX1NUQVRFX1VOU1BFQ0lGSUVEEAASCwoHUEVORElORxABEgwKCEFQUFJPVkVEEAISCgoGREVOSUVEEAMSCwoHRVhQSVJFRBAEMpoJCgtBdXRoU2VydmljZRJnCgVMb2dpbhIcLm1ldGF4aXNkYXRhLnYxLkxvZ2luUmVxdWVzdBodLm1ldGF4aXNkYXRhLnYxLkxvZ2luUmVzcG9uc2UiIYDqMAGY6jABgtPkkwITOgEqIg4vdjEvYXV0aC9sb2dpbhJjCgZMb2dvdXQSHS5tZXRheGlzZGF0YS52MS5Mb2dvdXRSZXF1ZXN0GhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5IiKA6jABmOowAYLT5JMCFDoBKiIPL3YxL2F1dGgvbG9nb3V0EmsKB1JlZnJlc2gSHi5tZXRheGlzZGF0YS52MS5SZWZyZXNoUmVxdWVzdBofLm1ldGF4aXNkYXRhLnYxLlJlZnJlc2hSZXNwb25zZSIfgOowAYLT5JMCFToBKiIQL3YxL2F1dGgvcmVmcmVzaBKhAQoURXhjaGFuZ2VSZWZyZXNoVG9rZW4SKy5tZXRheGlzZGF0YS52MS5FeGNoYW5nZVJlZnJlc2hUb2tlblJlcXVlc3QaLC5tZXRheGlzZGF0YS52MS5FeGNoYW5nZVJlZnJlc2hUb2tlblJlc3BvbnNlIi6A6jABgtPkkwIkOgEqIh8vdjEvYXV0aC9yZWZyZXNoVG9rZW5zOmV4Y2hhbmdlEnIKDkNyZWF0ZVNTT1N0YXRlEhYuZ29vZ2xlLnByb3RvYnVmLkVtcHR5GiYubWV0YXhpc2RhdGEudjEuQ3JlYXRlU1NPU3RhdGVSZXNwb25zZSIggOowAYLT5JMCFjoBKiIRL3YxL2F1dGgvc3NvU3RhdGUSkgEKEUNyZWF0ZURldmljZUxvZ2luEigubWV0YXhpc2RhdGEudjEuQ3JlYXRlRGV2aWNlTG9naW5SZXF1ZXN0GikubWV0YXhpc2RhdGEudjEuQ3JlYXRlRGV2aWNlTG9naW5SZXNwb25zZSIogOowAZjqMAGC0+STAho6ASoiFS92MS9hdXRoL2RldmljZUxvZ2lucxJ3Cg5HZXREZXZpY2VMb2dpbhIlLm1ldGF4aXNkYXRhLnYxLkdldERldmljZUxvZ2luUmVxdWVzdBobLm1ldGF4aXNkYXRhLnYxLkRldmljZUxvZ2luIiGC0+STAhsSGS92MS97bmFtZT1kZXZpY2VMb2dpbnMvKn0SiQEKEkFwcHJvdmVEZXZpY2VMb2dpbhIpLm1ldGF4aXNkYXRhLnYxLkFwcHJvdmVEZXZpY2VMb2dpblJlcXVlc3QaFi5nb29nbGUucHJvdG9idWYuRW1wdHkiMJjqMAGC0+STAiY6ASoiIS92MS97bmFtZT1kZXZpY2VMb2dpbnMvKn06YXBwcm92ZRKdAQoTRXhjaGFuZ2VEZXZpY2VMb2dpbhIqLm1ldGF4aXNkYXRhLnYxLkV4Y2hhbmdlRGV2aWNlTG9naW5SZXF1ZXN0GisubWV0YXhpc2RhdGEudjEuRXhjaGFuZ2VEZXZpY2VMb2dpblJlc3BvbnNlIi2A6jABgtPkkwIjOgEqIh4vdjEvYXV0aC9kZXZpY2VMb2dpbnM6ZXhjaGFuZ2VCNlo0Z2l0aHViLmNvbS9SYW54eS9tZXRheGlzZGF0YS9iYWNrZW5kL2dlbmVyYXRlZC1nby92MWIGcHJvdG8z", [file_google_api_annotations, file_google_api_field_behavior, file_google_api_resource, file_google_protobuf_empty, file_google_protobuf_timestamp, file_v1_annotation, file_v1_user_service]);
-
-/**
- * Describes the message metaxisdata.v1.CreateSSOStateResponse.
- * Use `create(CreateSSOStateResponseSchema)` to create a new message.
- */
-export const CreateSSOStateResponseSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 0);
+  fileDesc("ChV2MS9hdXRoX3NlcnZpY2UucHJvdG8SDm1ldGF4aXNkYXRhLnYxIl8KDExvZ2luUmVxdWVzdBINCgVlbWFpbBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCRILCgN3ZWIYAyABKAhKBAgEEAVKBAgFEAZSCGlkcF9uYW1lUgtpZHBfY29udGV4dCJ/Cg1Mb2dpblJlc3BvbnNlEg0KBXRva2VuGAEgASgJEh4KFnJlcXVpcmVfcmVzZXRfcGFzc3dvcmQYAyABKAgSIgoEdXNlchgEIAEoCzIULm1ldGF4aXNkYXRhLnYxLlVzZXJKBAgCEANKBAgFEAZSD2FjY291bnRfYWRvcHRlZCKPAQoRU3RhcnRPQXV0aFJlcXVlc3QSNgoIaWRwX25hbWUYASABKAlCJOBBAvpBHgocbWV0YXhpc2RhdGEvSWRlbnRpdHlQcm92aWRlchIwCgZpbnRlbnQYAiABKA4yGy5tZXRheGlzZGF0YS52MS5PQXV0aEludGVudEID4EECEhAKCHJlZGlyZWN0GAMgASgJIl8KElN0YXJ0T0F1dGhSZXNwb25zZRIZChFhdXRob3JpemF0aW9uX3VybBgBIAEoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI9ChRDb21wbGV0ZU9BdXRoUmVxdWVzdBIRCgRjb2RlGAEgASgJQgPgQQISEgoFc3RhdGUYAiABKAlCA+BBAiLAAQoVQ29tcGxldGVPQXV0aFJlc3BvbnNlEjIKBWxvZ2luGAEgASgLMiEubWV0YXhpc2RhdGEudjEuT0F1dGhMb2dpbk91dGNvbWVIABI2Cgdjb25uZWN0GAIgASgLMiMubWV0YXhpc2RhdGEudjEuT0F1dGhDb25uZWN0T3V0Y29tZUgAEjAKBHRlc3QYAyABKAsyIC5tZXRheGlzZGF0YS52MS5PQXV0aFRlc3RPdXRjb21lSABCCQoHb3V0Y29tZSKeAQoRT0F1dGhMb2dpbk91dGNvbWUSIgoEdXNlchgBIAEoCzIULm1ldGF4aXNkYXRhLnYxLlVzZXISFwoPYWNjb3VudF9jbGFpbWVkGAIgASgIEhAKCHJlZGlyZWN0GAMgASgJEjoKDmFjY291bnRfY2hvaWNlGAQgASgLMiIubWV0YXhpc2RhdGEudjEuT0F1dGhBY2NvdW50Q2hvaWNlImIKE09BdXRoQ29ubmVjdE91dGNvbWUSOQoQZXh0ZXJuYWxfYWNjb3VudBgBIAEoCzIfLm1ldGF4aXNkYXRhLnYxLkV4dGVybmFsQWNjb3VudBIQCghyZWRpcmVjdBgCIAEoCSJPChBPQXV0aFRlc3RPdXRjb21lEjsKCXVzZXJfaW5mbxgBIAEoCzIoLm1ldGF4aXNkYXRhLnYxLklkZW50aXR5UHJvdmlkZXJVc2VySW5mbyLWAQoST0F1dGhBY2NvdW50Q2hvaWNlEg0KBXRva2VuGAEgASgJEjIKCHByb3ZpZGVyGAIgASgOMiAubWV0YXhpc2RhdGEudjEuRXh0ZXJuYWxQcm92aWRlchIWCg5wcm92aWRlcl90aXRsZRgDIAEoCRIUCgxkaXNwbGF5X25hbWUYBCABKAkSDQoFZW1haWwYBSABKAkSLgoKZXhwaXJlc19hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEAoIcmVkaXJlY3QYByABKAkiMgocR2V0T0F1dGhBY2NvdW50Q2hvaWNlUmVxdWVzdBISCgV0b2tlbhgBIAEoCUID4EECIjcKIUJpbmRPQXV0aEFjY291bnRUb0V4aXN0aW5nUmVxdWVzdBISCgV0b2tlbhgBIAEoCUID4EECInEKIkJpbmRPQXV0aEFjY291bnRUb0V4aXN0aW5nUmVzcG9uc2USOQoQZXh0ZXJuYWxfYWNjb3VudBgBIAEoCzIfLm1ldGF4aXNkYXRhLnYxLkV4dGVybmFsQWNjb3VudBIQCghyZWRpcmVjdBgCIAEoCSIzCh1DcmVhdGVBY2NvdW50RnJvbU9BdXRoUmVxdWVzdBISCgV0b2tlbhgBIAEoCUID4EECIm8KHkNyZWF0ZUFjY291bnRGcm9tT0F1dGhSZXNwb25zZRIiCgR1c2VyGAEgASgLMhQubWV0YXhpc2RhdGEudjEuVXNlchIQCghyZWRpcmVjdBgCIAEoCRIXCg9lbWFpbF9nZW5lcmF0ZWQYAyABKAgiNQofQ2FuY2VsT0F1dGhBY2NvdW50Q2hvaWNlUmVxdWVzdBISCgV0b2tlbhgBIAEoCUID4EECIg8KDUxvZ291dFJlcXVlc3QiEAoOUmVmcmVzaFJlcXVlc3QiEQoPUmVmcmVzaFJlc3BvbnNlIjkKG0V4Y2hhbmdlUmVmcmVzaFRva2VuUmVxdWVzdBIaCg1yZWZyZXNoX3Rva2VuGAEgASgJQgPgQQIiewocRXhjaGFuZ2VSZWZyZXNoVG9rZW5SZXNwb25zZRIUCgxhY2Nlc3NfdG9rZW4YASABKAkSFQoNcmVmcmVzaF90b2tlbhgCIAEoCRISCgpleHBpcmVzX2luGAMgASgDEhoKEnJlZnJlc2hfZXhwaXJlc19pbhgEIAEoAyJHChhDcmVhdGVEZXZpY2VMb2dpblJlcXVlc3QSEwoLY2xpZW50X25hbWUYASABKAkSFgoOY2xpZW50X3ZlcnNpb24YAiABKAkipgEKGUNyZWF0ZURldmljZUxvZ2luUmVzcG9uc2USEwoLZGV2aWNlX2NvZGUYASABKAkSEQoJdXNlcl9jb2RlGAIgASgJEhgKEHZlcmlmaWNhdGlvbl91cmkYAyABKAkSIQoZdmVyaWZpY2F0aW9uX3VyaV9jb21wbGV0ZRgEIAEoCRISCgpleHBpcmVzX2luGAUgASgFEhAKCGludGVydmFsGAYgASgFIkYKFUdldERldmljZUxvZ2luUmVxdWVzdBItCgRuYW1lGAEgASgJQh/gQQL6QRkKF21ldGF4aXNkYXRhL0RldmljZUxvZ2luIoQDCgtEZXZpY2VMb2dpbhIMCgRuYW1lGAEgASgJEi8KBXN0YXRlGAIgASgOMiAubWV0YXhpc2RhdGEudjEuRGV2aWNlTG9naW5TdGF0ZRIRCgl1c2VyX2NvZGUYAyABKAkSLwoLY3JlYXRlX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2V4cGlyZV90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtjbGllbnRfbmFtZRgGIAEoCRIWCg5jbGllbnRfdmVyc2lvbhgHIAEoCRISCgpyZXF1ZXN0X2lwGAggASgJEhoKEnJlcXVlc3RfdXNlcl9hZ2VudBgJIAEoCRIpCgthcHByb3ZlZF9ieRgKIAEoCzIULm1ldGF4aXNkYXRhLnYxLlVzZXI6OepBNgoXbWV0YXhpc2RhdGEvRGV2aWNlTG9naW4SG2RldmljZUxvZ2lucy97ZGV2aWNlX2xvZ2lufSJbChlBcHByb3ZlRGV2aWNlTG9naW5SZXF1ZXN0Ei0KBG5hbWUYASABKAlCH+BBAvpBGQoXbWV0YXhpc2RhdGEvRGV2aWNlTG9naW4SDwoHYXBwcm92ZRgCIAEoCCI2ChpFeGNoYW5nZURldmljZUxvZ2luUmVxdWVzdBIYCgtkZXZpY2VfY29kZRgBIAEoCUID4EECIsgBChtFeGNoYW5nZURldmljZUxvZ2luUmVzcG9uc2USLwoFc3RhdGUYASABKA4yIC5tZXRheGlzZGF0YS52MS5EZXZpY2VMb2dpblN0YXRlEg0KBXRva2VuGAIgASgJEhIKCmV4cGlyZXNfaW4YAyABKAMSIgoEdXNlchgEIAEoCzIULm1ldGF4aXNkYXRhLnYxLlVzZXISFQoNcmVmcmVzaF90b2tlbhgFIAEoCRIaChJyZWZyZXNoX2V4cGlyZXNfaW4YBiABKAMqXQoLT0F1dGhJbnRlbnQSHAoYT0FVVEhfSU5URU5UX1VOU1BFQ0lGSUVEEAASFgoST0FVVEhfSU5URU5UX0xPR0lOEAESGAoUT0FVVEhfSU5URU5UX0NPTk5FQ1QQAipqChBEZXZpY2VMb2dpblN0YXRlEiIKHkRFVklDRV9MT0dJTl9TVEFURV9VTlNQRUNJRklFRBAAEgsKB1BFTkRJTkcQARIMCghBUFBST1ZFRBACEgoKBkRFTklFRBADEgsKB0VYUElSRUQQBDK2DwoLQXV0aFNlcnZpY2USZwoFTG9naW4SHC5tZXRheGlzZGF0YS52MS5Mb2dpblJlcXVlc3QaHS5tZXRheGlzZGF0YS52MS5Mb2dpblJlc3BvbnNlIiGA6jABmOowAYLT5JMCEzoBKiIOL3YxL2F1dGgvbG9naW4SYwoGTG9nb3V0Eh0ubWV0YXhpc2RhdGEudjEuTG9nb3V0UmVxdWVzdBoWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eSIigOowAZjqMAGC0+STAhQ6ASoiDy92MS9hdXRoL2xvZ291dBJrCgdSZWZyZXNoEh4ubWV0YXhpc2RhdGEudjEuUmVmcmVzaFJlcXVlc3QaHy5tZXRheGlzZGF0YS52MS5SZWZyZXNoUmVzcG9uc2UiH4DqMAGC0+STAhU6ASoiEC92MS9hdXRoL3JlZnJlc2gSoQEKFEV4Y2hhbmdlUmVmcmVzaFRva2VuEisubWV0YXhpc2RhdGEudjEuRXhjaGFuZ2VSZWZyZXNoVG9rZW5SZXF1ZXN0GiwubWV0YXhpc2RhdGEudjEuRXhjaGFuZ2VSZWZyZXNoVG9rZW5SZXNwb25zZSIugOowAYLT5JMCJDoBKiIfL3YxL2F1dGgvcmVmcmVzaFRva2VuczpleGNoYW5nZRJ4CgpTdGFydE9BdXRoEiEubWV0YXhpc2RhdGEudjEuU3RhcnRPQXV0aFJlcXVlc3QaIi5tZXRheGlzZGF0YS52MS5TdGFydE9BdXRoUmVzcG9uc2UiI4DqMAGC0+STAhk6ASoiFC92MS9hdXRoL29hdXRoOnN0YXJ0EogBCg1Db21wbGV0ZU9BdXRoEiQubWV0YXhpc2RhdGEudjEuQ29tcGxldGVPQXV0aFJlcXVlc3QaJS5tZXRheGlzZGF0YS52MS5Db21wbGV0ZU9BdXRoUmVzcG9uc2UiKoDqMAGY6jABgtPkkwIcOgEqIhcvdjEvYXV0aC9vYXV0aDpjb21wbGV0ZRKTAQoVR2V0T0F1dGhBY2NvdW50Q2hvaWNlEiwubWV0YXhpc2RhdGEudjEuR2V0T0F1dGhBY2NvdW50Q2hvaWNlUmVxdWVzdBoiLm1ldGF4aXNkYXRhLnYxLk9BdXRoQWNjb3VudENob2ljZSIogOowAYLT5JMCHhIcL3YxL2F1dGgvb2F1dGgvYWNjb3VudENob2ljZRKuAQoaQmluZE9BdXRoQWNjb3VudFRvRXhpc3RpbmcSMS5tZXRheGlzZGF0YS52MS5CaW5kT0F1dGhBY2NvdW50VG9FeGlzdGluZ1JlcXVlc3QaMi5tZXRheGlzZGF0YS52MS5CaW5kT0F1dGhBY2NvdW50VG9FeGlzdGluZ1Jlc3BvbnNlIimY6jABgtPkkwIfOgEqIhovdjEvYXV0aC9vYXV0aDpiaW5kQWNjb3VudBKoAQoWQ3JlYXRlQWNjb3VudEZyb21PQXV0aBItLm1ldGF4aXNkYXRhLnYxLkNyZWF0ZUFjY291bnRGcm9tT0F1dGhSZXF1ZXN0Gi4ubWV0YXhpc2RhdGEudjEuQ3JlYXRlQWNjb3VudEZyb21PQXV0aFJlc3BvbnNlIi+A6jABmOowAYLT5JMCIToBKiIcL3YxL2F1dGgvb2F1dGg6Y3JlYXRlQWNjb3VudBKWAQoYQ2FuY2VsT0F1dGhBY2NvdW50Q2hvaWNlEi8ubWV0YXhpc2RhdGEudjEuQ2FuY2VsT0F1dGhBY2NvdW50Q2hvaWNlUmVxdWVzdBoWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eSIxgOowAYLT5JMCJzoBKiIiL3YxL2F1dGgvb2F1dGg6Y2FuY2VsQWNjb3VudENob2ljZRKSAQoRQ3JlYXRlRGV2aWNlTG9naW4SKC5tZXRheGlzZGF0YS52MS5DcmVhdGVEZXZpY2VMb2dpblJlcXVlc3QaKS5tZXRheGlzZGF0YS52MS5DcmVhdGVEZXZpY2VMb2dpblJlc3BvbnNlIiiA6jABmOowAYLT5JMCGjoBKiIVL3YxL2F1dGgvZGV2aWNlTG9naW5zEncKDkdldERldmljZUxvZ2luEiUubWV0YXhpc2RhdGEudjEuR2V0RGV2aWNlTG9naW5SZXF1ZXN0GhsubWV0YXhpc2RhdGEudjEuRGV2aWNlTG9naW4iIYLT5JMCGxIZL3YxL3tuYW1lPWRldmljZUxvZ2lucy8qfRKJAQoSQXBwcm92ZURldmljZUxvZ2luEikubWV0YXhpc2RhdGEudjEuQXBwcm92ZURldmljZUxvZ2luUmVxdWVzdBoWLmdvb2dsZS5wcm90b2J1Zi5FbXB0eSIwmOowAYLT5JMCJjoBKiIhL3YxL3tuYW1lPWRldmljZUxvZ2lucy8qfTphcHByb3ZlEp0BChNFeGNoYW5nZURldmljZUxvZ2luEioubWV0YXhpc2RhdGEudjEuRXhjaGFuZ2VEZXZpY2VMb2dpblJlcXVlc3QaKy5tZXRheGlzZGF0YS52MS5FeGNoYW5nZURldmljZUxvZ2luUmVzcG9uc2UiLYDqMAGC0+STAiM6ASoiHi92MS9hdXRoL2RldmljZUxvZ2luczpleGNoYW5nZUI2WjRnaXRodWIuY29tL1Jhbnh5L21ldGF4aXNkYXRhL2JhY2tlbmQvZ2VuZXJhdGVkLWdvL3YxYgZwcm90bzM", [file_google_api_annotations, file_google_api_field_behavior, file_google_api_resource, file_google_protobuf_empty, file_google_protobuf_timestamp, file_v1_annotation, file_v1_external_account_service, file_v1_identity_types, file_v1_user_service]);
 
 /**
  * Describes the message metaxisdata.v1.LoginRequest.
  * Use `create(LoginRequestSchema)` to create a new message.
  */
 export const LoginRequestSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 1);
-
-/**
- * Describes the message metaxisdata.v1.IdentityProviderContext.
- * Use `create(IdentityProviderContextSchema)` to create a new message.
- */
-export const IdentityProviderContextSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 2);
-
-/**
- * Describes the message metaxisdata.v1.OAuth2IdentityProviderContext.
- * Use `create(OAuth2IdentityProviderContextSchema)` to create a new message.
- */
-export const OAuth2IdentityProviderContextSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 3);
+  messageDesc(file_v1_auth_service, 0);
 
 /**
  * Describes the message metaxisdata.v1.LoginResponse.
  * Use `create(LoginResponseSchema)` to create a new message.
  */
 export const LoginResponseSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 1);
+
+/**
+ * Describes the message metaxisdata.v1.StartOAuthRequest.
+ * Use `create(StartOAuthRequestSchema)` to create a new message.
+ */
+export const StartOAuthRequestSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 2);
+
+/**
+ * Describes the message metaxisdata.v1.StartOAuthResponse.
+ * Use `create(StartOAuthResponseSchema)` to create a new message.
+ */
+export const StartOAuthResponseSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 3);
+
+/**
+ * Describes the message metaxisdata.v1.CompleteOAuthRequest.
+ * Use `create(CompleteOAuthRequestSchema)` to create a new message.
+ */
+export const CompleteOAuthRequestSchema = /*@__PURE__*/
   messageDesc(file_v1_auth_service, 4);
+
+/**
+ * Describes the message metaxisdata.v1.CompleteOAuthResponse.
+ * Use `create(CompleteOAuthResponseSchema)` to create a new message.
+ */
+export const CompleteOAuthResponseSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 5);
+
+/**
+ * Describes the message metaxisdata.v1.OAuthLoginOutcome.
+ * Use `create(OAuthLoginOutcomeSchema)` to create a new message.
+ */
+export const OAuthLoginOutcomeSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 6);
+
+/**
+ * Describes the message metaxisdata.v1.OAuthConnectOutcome.
+ * Use `create(OAuthConnectOutcomeSchema)` to create a new message.
+ */
+export const OAuthConnectOutcomeSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 7);
+
+/**
+ * Describes the message metaxisdata.v1.OAuthTestOutcome.
+ * Use `create(OAuthTestOutcomeSchema)` to create a new message.
+ */
+export const OAuthTestOutcomeSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 8);
+
+/**
+ * Describes the message metaxisdata.v1.OAuthAccountChoice.
+ * Use `create(OAuthAccountChoiceSchema)` to create a new message.
+ */
+export const OAuthAccountChoiceSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 9);
+
+/**
+ * Describes the message metaxisdata.v1.GetOAuthAccountChoiceRequest.
+ * Use `create(GetOAuthAccountChoiceRequestSchema)` to create a new message.
+ */
+export const GetOAuthAccountChoiceRequestSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 10);
+
+/**
+ * Describes the message metaxisdata.v1.BindOAuthAccountToExistingRequest.
+ * Use `create(BindOAuthAccountToExistingRequestSchema)` to create a new message.
+ */
+export const BindOAuthAccountToExistingRequestSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 11);
+
+/**
+ * Describes the message metaxisdata.v1.BindOAuthAccountToExistingResponse.
+ * Use `create(BindOAuthAccountToExistingResponseSchema)` to create a new message.
+ */
+export const BindOAuthAccountToExistingResponseSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 12);
+
+/**
+ * Describes the message metaxisdata.v1.CreateAccountFromOAuthRequest.
+ * Use `create(CreateAccountFromOAuthRequestSchema)` to create a new message.
+ */
+export const CreateAccountFromOAuthRequestSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 13);
+
+/**
+ * Describes the message metaxisdata.v1.CreateAccountFromOAuthResponse.
+ * Use `create(CreateAccountFromOAuthResponseSchema)` to create a new message.
+ */
+export const CreateAccountFromOAuthResponseSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 14);
+
+/**
+ * Describes the message metaxisdata.v1.CancelOAuthAccountChoiceRequest.
+ * Use `create(CancelOAuthAccountChoiceRequestSchema)` to create a new message.
+ */
+export const CancelOAuthAccountChoiceRequestSchema = /*@__PURE__*/
+  messageDesc(file_v1_auth_service, 15);
 
 /**
  * Describes the message metaxisdata.v1.LogoutRequest.
  * Use `create(LogoutRequestSchema)` to create a new message.
  */
 export const LogoutRequestSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 5);
+  messageDesc(file_v1_auth_service, 16);
 
 /**
  * Describes the message metaxisdata.v1.RefreshRequest.
  * Use `create(RefreshRequestSchema)` to create a new message.
  */
 export const RefreshRequestSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 6);
+  messageDesc(file_v1_auth_service, 17);
 
 /**
  * Describes the message metaxisdata.v1.RefreshResponse.
  * Use `create(RefreshResponseSchema)` to create a new message.
  */
 export const RefreshResponseSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 7);
+  messageDesc(file_v1_auth_service, 18);
 
 /**
  * Describes the message metaxisdata.v1.ExchangeRefreshTokenRequest.
  * Use `create(ExchangeRefreshTokenRequestSchema)` to create a new message.
  */
 export const ExchangeRefreshTokenRequestSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 8);
+  messageDesc(file_v1_auth_service, 19);
 
 /**
  * Describes the message metaxisdata.v1.ExchangeRefreshTokenResponse.
  * Use `create(ExchangeRefreshTokenResponseSchema)` to create a new message.
  */
 export const ExchangeRefreshTokenResponseSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 9);
+  messageDesc(file_v1_auth_service, 20);
 
 /**
  * Describes the message metaxisdata.v1.CreateDeviceLoginRequest.
  * Use `create(CreateDeviceLoginRequestSchema)` to create a new message.
  */
 export const CreateDeviceLoginRequestSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 10);
+  messageDesc(file_v1_auth_service, 21);
 
 /**
  * Describes the message metaxisdata.v1.CreateDeviceLoginResponse.
  * Use `create(CreateDeviceLoginResponseSchema)` to create a new message.
  */
 export const CreateDeviceLoginResponseSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 11);
+  messageDesc(file_v1_auth_service, 22);
 
 /**
  * Describes the message metaxisdata.v1.GetDeviceLoginRequest.
  * Use `create(GetDeviceLoginRequestSchema)` to create a new message.
  */
 export const GetDeviceLoginRequestSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 12);
+  messageDesc(file_v1_auth_service, 23);
 
 /**
  * Describes the message metaxisdata.v1.DeviceLogin.
  * Use `create(DeviceLoginSchema)` to create a new message.
  */
 export const DeviceLoginSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 13);
+  messageDesc(file_v1_auth_service, 24);
 
 /**
  * Describes the message metaxisdata.v1.ApproveDeviceLoginRequest.
  * Use `create(ApproveDeviceLoginRequestSchema)` to create a new message.
  */
 export const ApproveDeviceLoginRequestSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 14);
+  messageDesc(file_v1_auth_service, 25);
 
 /**
  * Describes the message metaxisdata.v1.ExchangeDeviceLoginRequest.
  * Use `create(ExchangeDeviceLoginRequestSchema)` to create a new message.
  */
 export const ExchangeDeviceLoginRequestSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 15);
+  messageDesc(file_v1_auth_service, 26);
 
 /**
  * Describes the message metaxisdata.v1.ExchangeDeviceLoginResponse.
  * Use `create(ExchangeDeviceLoginResponseSchema)` to create a new message.
  */
 export const ExchangeDeviceLoginResponseSchema = /*@__PURE__*/
-  messageDesc(file_v1_auth_service, 16);
+  messageDesc(file_v1_auth_service, 27);
+
+/**
+ * Describes the enum metaxisdata.v1.OAuthIntent.
+ */
+export const OAuthIntentSchema = /*@__PURE__*/
+  enumDesc(file_v1_auth_service, 0);
+
+/**
+ * OAuthIntent says what a started OAuth flow should do on completion.
+ *
+ * @generated from enum metaxisdata.v1.OAuthIntent
+ */
+export const OAuthIntent = /*@__PURE__*/
+  tsEnum(OAuthIntentSchema);
 
 /**
  * Describes the enum metaxisdata.v1.DeviceLoginState.
  */
 export const DeviceLoginStateSchema = /*@__PURE__*/
-  enumDesc(file_v1_auth_service, 0);
+  enumDesc(file_v1_auth_service, 1);
 
 /**
  * @generated from enum metaxisdata.v1.DeviceLoginState

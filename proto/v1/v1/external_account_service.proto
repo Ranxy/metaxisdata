@@ -1,0 +1,285 @@
+syntax = "proto3";
+
+package metaxisdata.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+import "v1/annotation.proto";
+
+option go_package = "github.com/Ranxy/metaxisdata/backend/generated-go/v1";
+
+// ExternalAccountService manages the external identities a product user has
+// linked to their account.
+//
+// An external account is one provider account within an issuer. It carries two
+// independent capabilities: sign-in (the account can authenticate the product
+// user through OAuth) and Agent recognition (an agent channel resolves events
+// from the account). Channel/app-scoped identifiers are stored separately and
+// never leave the server.
+//
+// No method carries a permission annotation except the conflict read: the same
+// call serves a user managing their own account and an administrator acting for
+// another user, so each handler scopes its query and authorizes the widen itself
+// (metaxisdata.users.get or metaxisdata.users.update).
+service ExternalAccountService {
+  // List a user's external accounts. The caller may read their own accounts;
+  // reading another user's requires metaxisdata.users.get or
+  // metaxisdata.users.update. The response also names the providers a link code
+  // can currently be redeemed on.
+  rpc ListExternalAccounts(ListExternalAccountsRequest) returns (ListExternalAccountsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=users/*}/externalAccounts"};
+  }
+
+  // Update one external account's login or recognition capability. Self-service
+  // or an administrator with metaxisdata.users.update. Disabling the last login
+  // method is refused.
+  rpc UpdateExternalAccount(UpdateExternalAccountRequest) returns (ExternalAccount) {
+    option (google.api.http) = {
+      patch: "/v1/{external_account.name=users/*/externalAccounts/*}"
+      body: "external_account"
+    };
+    option (google.api.method_signature) = "external_account,update_mask";
+    option (metaxisdata.v1.audit) = true;
+  }
+
+  // Delete one external account, removing its login and recognition
+  // capabilities and every identifier it owns. Self-service or an administrator
+  // with metaxisdata.users.update. Deleting the last login method is refused.
+  rpc DeleteExternalAccount(DeleteExternalAccountRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/{name=users/*/externalAccounts/*}"};
+    option (google.api.method_signature) = "name";
+    option (metaxisdata.v1.audit) = true;
+  }
+
+  // Create a provider-level one-time link code for the caller. The caller sends
+  // "link <code>" to any agent bot of that provider in a direct message. Only
+  // the user may create a code for their own account. A link code establishes
+  // Agent recognition only; it never enables sign-in.
+  rpc CreateLinkCode(CreateLinkCodeRequest) returns (ExternalLinkCode) {
+    option (google.api.http) = {
+      post: "/v1/{parent=users/*}/externalAccounts:createLinkCode"
+      body: "*"
+    };
+    option (metaxisdata.v1.audit) = true;
+  }
+
+  // List identity conflicts found while resolving channel events. Administrator
+  // only. Conflicts carry no raw platform identifiers.
+  rpc ListExternalIdentityConflicts(ListExternalIdentityConflictsRequest) returns (ListExternalIdentityConflictsResponse) {
+    option (google.api.http) = {get: "/v1/{parent=workspaces/*}/externalIdentityConflicts"};
+    option (metaxisdata.v1.permission) = "metaxisdata.users.update";
+  }
+}
+
+// ExternalProvider is the external platform that issued an external account.
+enum ExternalProvider {
+  EXTERNAL_PROVIDER_UNSPECIFIED = 0;
+
+  // A Feishu self-built application (tenant/developer scope).
+  EXTERNAL_PROVIDER_FEISHU = 1;
+
+  // A configured generic OAuth2 identity provider. The account's idp names the
+  // provider resource.
+  EXTERNAL_PROVIDER_IDP = 2;
+}
+
+// ExternalAccountStatus is whether the external account is active.
+enum ExternalAccountStatus {
+  EXTERNAL_ACCOUNT_STATUS_UNSPECIFIED = 0;
+  EXTERNAL_ACCOUNT_STATUS_ACTIVE = 1;
+  EXTERNAL_ACCOUNT_STATUS_REVOKED = 2;
+}
+
+// ExternalLoginSource is how the sign-in capability was established.
+enum ExternalLoginSource {
+  EXTERNAL_LOGIN_SOURCE_UNSPECIFIED = 0;
+  EXTERNAL_LOGIN_SOURCE_OAUTH_LOGIN = 1;
+  EXTERNAL_LOGIN_SOURCE_OAUTH_CLAIM = 2;
+  EXTERNAL_LOGIN_SOURCE_OAUTH_BIND = 3;
+  EXTERNAL_LOGIN_SOURCE_OAUTH_CONNECT = 4;
+}
+
+// ExternalRecognitionSource is how the Agent recognition capability was
+// established.
+enum ExternalRecognitionSource {
+  EXTERNAL_RECOGNITION_SOURCE_UNSPECIFIED = 0;
+  EXTERNAL_RECOGNITION_SOURCE_OAUTH_LOGIN = 1;
+  EXTERNAL_RECOGNITION_SOURCE_OAUTH_CLAIM = 2;
+  EXTERNAL_RECOGNITION_SOURCE_OAUTH_BIND = 3;
+  EXTERNAL_RECOGNITION_SOURCE_OAUTH_CONNECT = 4;
+  EXTERNAL_RECOGNITION_SOURCE_LINK_CODE = 5;
+}
+
+// ExternalIdentityConflictKind names what produced a stored conflict.
+enum ExternalIdentityConflictKind {
+  EXTERNAL_IDENTITY_CONFLICT_KIND_UNSPECIFIED = 0;
+  // The alias belongs to an issuer that does not match the event or channel.
+  EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_ISSUER_MISMATCH = 1;
+  // A channel alias and the stable account key resolved to different accounts.
+  EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH = 2;
+  // A stable account would have received a second alias in a channel where the
+  // same principal already has another active alias.
+  EXTERNAL_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT = 3;
+}
+
+// ExternalAccount is one product user's external account. It exposes no issuer,
+// subject, open id or other platform identifier; those stay server-side.
+message ExternalAccount {
+  option (google.api.resource) = {
+    type: "metaxisdata/ExternalAccount"
+    pattern: "users/{user}/externalAccounts/{account}"
+  };
+
+  // Format: users/{user}/externalAccounts/{account}
+  string name = 1;
+
+  ExternalProvider provider = 2;
+
+  // The generic identity provider resource, `idps/{idp}`, when provider is
+  // EXTERNAL_PROVIDER_IDP. Empty for Feishu accounts.
+  string idp = 3;
+
+  // The display name snapshot for the account. Display text only; recognition
+  // never matches on a name.
+  string display_name = 4;
+
+  ExternalAccountStatus status = 5;
+
+  // Whether the account can sign in through OAuth.
+  bool login_enabled = 6;
+
+  // Whether agent channels may recognize the account.
+  bool recognition_enabled = 7;
+
+  ExternalLoginSource login_source = 8;
+
+  ExternalRecognitionSource recognition_source = 9;
+
+  google.protobuf.Timestamp linked_at = 10;
+
+  google.protobuf.Timestamp login_linked_at = 11;
+
+  google.protobuf.Timestamp recognition_linked_at = 12;
+
+  // The agent channels that currently recognize this account. Labels are for
+  // display; they carry no platform identifiers.
+  repeated ExternalAccountChannel recognized_channels = 13;
+}
+
+// ExternalAccountChannel is one agent channel whose bot recognizes an external
+// account.
+message ExternalAccountChannel {
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string channel = 1;
+
+  string channel_display_name = 2;
+
+  string bot_name = 3;
+
+  // Format: workspaces/{workspace}/qualityAgents/{agent}; empty when unbound.
+  string agent = 4;
+
+  string agent_display_name = 5;
+}
+
+message ListExternalAccountsRequest {
+  // Format: users/{user}.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/User"}
+  ];
+}
+
+message ListExternalAccountsResponse {
+  repeated ExternalAccount external_accounts = 1;
+
+  // Providers with at least one enabled channel bound to an agent, i.e. the
+  // providers a link code can currently be redeemed on.
+  repeated ExternalProvider linkable_providers = 2;
+}
+
+message UpdateExternalAccountRequest {
+  // The account to update. Its `name` identifies the row.
+  ExternalAccount external_account = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // Updatable paths: "login_enabled", "recognition_enabled".
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message DeleteExternalAccountRequest {
+  // Format: users/{user}/externalAccounts/{account}
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/ExternalAccount"}
+  ];
+}
+
+message CreateLinkCodeRequest {
+  // Format: users/{user}. Must be the caller.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/User"}
+  ];
+
+  // The provider whose agent bots may redeem the code.
+  ExternalProvider provider = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// ExternalLinkCode is a one-time code shown to the signed-in user. The code and
+// its command are credentials until they expire; the permanent audit ledger
+// redacts both.
+message ExternalLinkCode {
+  string code = 1;
+
+  string link_command = 2;
+
+  google.protobuf.Timestamp expires_at = 3;
+
+  ExternalProvider provider = 4;
+}
+
+message ListExternalIdentityConflictsRequest {
+  // Format: workspaces/{workspace}.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference) = {type: "metaxisdata/Workspace"}
+  ];
+
+  int32 page_size = 2;
+
+  string page_token = 3;
+}
+
+message ListExternalIdentityConflictsResponse {
+  repeated ExternalIdentityConflict conflicts = 1;
+
+  string next_page_token = 2;
+}
+
+// ExternalIdentityConflict is one identity conflict for administrator
+// inspection. It carries no raw platform identifiers.
+message ExternalIdentityConflict {
+  ExternalIdentityConflictKind kind = 1;
+
+  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
+  string channel = 2;
+
+  // Format: users/{user}; set when the conflict names one product user.
+  string principal = 3;
+
+  string alias_kind = 4;
+
+  // A short machine-readable reason.
+  string reason = 5;
+
+  int32 occurrences = 6;
+
+  google.protobuf.Timestamp first_seen_at = 7;
+
+  google.protobuf.Timestamp last_seen_at = 8;
+}

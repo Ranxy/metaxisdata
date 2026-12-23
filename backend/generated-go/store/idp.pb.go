@@ -29,6 +29,7 @@ type IdentityProviderType int32
 const (
 	IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED IdentityProviderType = 0
 	IdentityProviderType_OAUTH2                             IdentityProviderType = 1
+	IdentityProviderType_FEISHU                             IdentityProviderType = 2
 )
 
 // Enum value maps for IdentityProviderType.
@@ -36,10 +37,12 @@ var (
 	IdentityProviderType_name = map[int32]string{
 		0: "IDENTITY_PROVIDER_TYPE_UNSPECIFIED",
 		1: "OAUTH2",
+		2: "FEISHU",
 	}
 	IdentityProviderType_value = map[string]int32{
 		"IDENTITY_PROVIDER_TYPE_UNSPECIFIED": 0,
 		"OAUTH2":                             1,
+		"FEISHU":                             2,
 	}
 )
 
@@ -128,6 +131,7 @@ type IdentityProviderConfig struct {
 	// Types that are valid to be assigned to Config:
 	//
 	//	*IdentityProviderConfig_Oauth2Config
+	//	*IdentityProviderConfig_FeishuConfig
 	Config        isIdentityProviderConfig_Config `protobuf_oneof:"config"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -179,6 +183,15 @@ func (x *IdentityProviderConfig) GetOauth2Config() *OAuth2IdentityProviderConfig
 	return nil
 }
 
+func (x *IdentityProviderConfig) GetFeishuConfig() *FeishuIdentityProviderConfig {
+	if x != nil {
+		if x, ok := x.Config.(*IdentityProviderConfig_FeishuConfig); ok {
+			return x.FeishuConfig
+		}
+	}
+	return nil
+}
+
 type isIdentityProviderConfig_Config interface {
 	isIdentityProviderConfig_Config()
 }
@@ -187,7 +200,13 @@ type IdentityProviderConfig_Oauth2Config struct {
 	Oauth2Config *OAuth2IdentityProviderConfig `protobuf:"bytes,1,opt,name=oauth2_config,json=oauth2Config,proto3,oneof"`
 }
 
+type IdentityProviderConfig_FeishuConfig struct {
+	FeishuConfig *FeishuIdentityProviderConfig `protobuf:"bytes,2,opt,name=feishu_config,json=feishuConfig,proto3,oneof"`
+}
+
 func (*IdentityProviderConfig_Oauth2Config) isIdentityProviderConfig_Config() {}
+
+func (*IdentityProviderConfig_FeishuConfig) isIdentityProviderConfig_Config() {}
 
 // OAuth2IdentityProviderConfig is the structure for OAuth2 identity provider config.
 type OAuth2IdentityProviderConfig struct {
@@ -298,6 +317,85 @@ func (x *OAuth2IdentityProviderConfig) GetAuthStyle() OAuth2AuthStyle {
 	return OAuth2AuthStyle_OAUTH2_AUTH_STYLE_UNSPECIFIED
 }
 
+// FeishuIdentityProviderConfig is a Feishu self-built application used for web
+// OAuth sign-in. app_secret is encrypted in place by the store before it reaches
+// the JSONB column.
+type FeishuIdentityProviderConfig struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	AppSecret     string                 `protobuf:"bytes,2,opt,name=app_secret,json=appSecret,proto3" json:"app_secret,omitempty"`
+	OauthDomain   string                 `protobuf:"bytes,3,opt,name=oauth_domain,json=oauthDomain,proto3" json:"oauth_domain,omitempty"`
+	BaseDomain    string                 `protobuf:"bytes,4,opt,name=base_domain,json=baseDomain,proto3" json:"base_domain,omitempty"`
+	Scopes        []string               `protobuf:"bytes,5,rep,name=scopes,proto3" json:"scopes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeishuIdentityProviderConfig) Reset() {
+	*x = FeishuIdentityProviderConfig{}
+	mi := &file_store_idp_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeishuIdentityProviderConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeishuIdentityProviderConfig) ProtoMessage() {}
+
+func (x *FeishuIdentityProviderConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_store_idp_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeishuIdentityProviderConfig.ProtoReflect.Descriptor instead.
+func (*FeishuIdentityProviderConfig) Descriptor() ([]byte, []int) {
+	return file_store_idp_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *FeishuIdentityProviderConfig) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *FeishuIdentityProviderConfig) GetAppSecret() string {
+	if x != nil {
+		return x.AppSecret
+	}
+	return ""
+}
+
+func (x *FeishuIdentityProviderConfig) GetOauthDomain() string {
+	if x != nil {
+		return x.OauthDomain
+	}
+	return ""
+}
+
+func (x *FeishuIdentityProviderConfig) GetBaseDomain() string {
+	if x != nil {
+		return x.BaseDomain
+	}
+	return ""
+}
+
+func (x *FeishuIdentityProviderConfig) GetScopes() []string {
+	if x != nil {
+		return x.Scopes
+	}
+	return nil
+}
+
 // FieldMapping maps the field names of the identity provider user info response
 // onto the user info consumed at login time. Nothing is persisted: the raw
 // response and the mapped values only live for the duration of a login.
@@ -327,7 +425,7 @@ type FieldMapping struct {
 
 func (x *FieldMapping) Reset() {
 	*x = FieldMapping{}
-	mi := &file_store_idp_proto_msgTypes[2]
+	mi := &file_store_idp_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -339,7 +437,7 @@ func (x *FieldMapping) String() string {
 func (*FieldMapping) ProtoMessage() {}
 
 func (x *FieldMapping) ProtoReflect() protoreflect.Message {
-	mi := &file_store_idp_proto_msgTypes[2]
+	mi := &file_store_idp_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -352,7 +450,7 @@ func (x *FieldMapping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FieldMapping.ProtoReflect.Descriptor instead.
 func (*FieldMapping) Descriptor() ([]byte, []int) {
-	return file_store_idp_proto_rawDescGZIP(), []int{2}
+	return file_store_idp_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *FieldMapping) GetIdentifier() string {
@@ -412,7 +510,7 @@ type IdentityProviderUserInfo struct {
 
 func (x *IdentityProviderUserInfo) Reset() {
 	*x = IdentityProviderUserInfo{}
-	mi := &file_store_idp_proto_msgTypes[3]
+	mi := &file_store_idp_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -424,7 +522,7 @@ func (x *IdentityProviderUserInfo) String() string {
 func (*IdentityProviderUserInfo) ProtoMessage() {}
 
 func (x *IdentityProviderUserInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_store_idp_proto_msgTypes[3]
+	mi := &file_store_idp_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -437,7 +535,7 @@ func (x *IdentityProviderUserInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdentityProviderUserInfo.ProtoReflect.Descriptor instead.
 func (*IdentityProviderUserInfo) Descriptor() ([]byte, []int) {
-	return file_store_idp_proto_rawDescGZIP(), []int{3}
+	return file_store_idp_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *IdentityProviderUserInfo) GetIdentifier() string {
@@ -486,10 +584,11 @@ var File_store_idp_proto protoreflect.FileDescriptor
 
 const file_store_idp_proto_rawDesc = "" +
 	"\n" +
-	"\x0fstore/idp.proto\x12\x11metaxisdata.store\"\xa0\x01\n" +
+	"\x0fstore/idp.proto\x12\x11metaxisdata.store\"\xf2\x01\n" +
 	"\x16IdentityProviderConfig\x12V\n" +
-	"\roauth2_config\x18\x01 \x01(\v2/.metaxisdata.store.OAuth2IdentityProviderConfigH\x00R\foauth2ConfigB\b\n" +
-	"\x06configJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\voidc_configR\vldap_config\"\x85\x03\n" +
+	"\roauth2_config\x18\x01 \x01(\v2/.metaxisdata.store.OAuth2IdentityProviderConfigH\x00R\foauth2Config\x12V\n" +
+	"\rfeishu_config\x18\x02 \x01(\v2/.metaxisdata.store.FeishuIdentityProviderConfigH\x00R\ffeishuConfigB\b\n" +
+	"\x06configJ\x04\b\x03\x10\x04R\voidc_configR\vldap_config\"\x85\x03\n" +
 	"\x1cOAuth2IdentityProviderConfig\x12\x19\n" +
 	"\bauth_url\x18\x01 \x01(\tR\aauthUrl\x12\x1b\n" +
 	"\ttoken_url\x18\x02 \x01(\tR\btokenUrl\x12\"\n" +
@@ -500,7 +599,15 @@ const file_store_idp_proto_rawDesc = "" +
 	"\rfield_mapping\x18\a \x01(\v2\x1f.metaxisdata.store.FieldMappingR\ffieldMapping\x12&\n" +
 	"\x0fskip_tls_verify\x18\b \x01(\bR\rskipTlsVerify\x12A\n" +
 	"\n" +
-	"auth_style\x18\t \x01(\x0e2\".metaxisdata.store.OAuth2AuthStyleR\tauthStyle\"\x9f\x01\n" +
+	"auth_style\x18\t \x01(\x0e2\".metaxisdata.store.OAuth2AuthStyleR\tauthStyle\"\xb0\x01\n" +
+	"\x1cFeishuIdentityProviderConfig\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
+	"\n" +
+	"app_secret\x18\x02 \x01(\tR\tappSecret\x12!\n" +
+	"\foauth_domain\x18\x03 \x01(\tR\voauthDomain\x12\x1f\n" +
+	"\vbase_domain\x18\x04 \x01(\tR\n" +
+	"baseDomain\x12\x16\n" +
+	"\x06scopes\x18\x05 \x03(\tR\x06scopes\"\x9f\x01\n" +
 	"\fFieldMapping\x12\x1e\n" +
 	"\n" +
 	"identifier\x18\x01 \x01(\tR\n" +
@@ -518,11 +625,13 @@ const file_store_idp_proto_rawDesc = "" +
 	"\x05phone\x18\x04 \x01(\tR\x05phone\x12\x16\n" +
 	"\x06groups\x18\x05 \x03(\tR\x06groups\x12\x1d\n" +
 	"\n" +
-	"has_groups\x18\x06 \x01(\bR\thasGroupsJ\x04\b\x03\x10\x04*b\n" +
+	"has_groups\x18\x06 \x01(\bR\thasGroupsJ\x04\b\x03\x10\x04*h\n" +
 	"\x14IdentityProviderType\x12&\n" +
 	"\"IDENTITY_PROVIDER_TYPE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
-	"\x06OAUTH2\x10\x01\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x04OIDC*\x04LDAP*R\n" +
+	"\x06OAUTH2\x10\x01\x12\n" +
+	"\n" +
+	"\x06FEISHU\x10\x02\"\x04\b\x03\x10\x03*\x04OIDC*\x04LDAP*R\n" +
 	"\x0fOAuth2AuthStyle\x12!\n" +
 	"\x1dOAUTH2_AUTH_STYLE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tIN_PARAMS\x10\x01\x12\r\n" +
@@ -541,24 +650,26 @@ func file_store_idp_proto_rawDescGZIP() []byte {
 }
 
 var file_store_idp_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_store_idp_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_store_idp_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_store_idp_proto_goTypes = []any{
 	(IdentityProviderType)(0),            // 0: metaxisdata.store.IdentityProviderType
 	(OAuth2AuthStyle)(0),                 // 1: metaxisdata.store.OAuth2AuthStyle
 	(*IdentityProviderConfig)(nil),       // 2: metaxisdata.store.IdentityProviderConfig
 	(*OAuth2IdentityProviderConfig)(nil), // 3: metaxisdata.store.OAuth2IdentityProviderConfig
-	(*FieldMapping)(nil),                 // 4: metaxisdata.store.FieldMapping
-	(*IdentityProviderUserInfo)(nil),     // 5: metaxisdata.store.IdentityProviderUserInfo
+	(*FeishuIdentityProviderConfig)(nil), // 4: metaxisdata.store.FeishuIdentityProviderConfig
+	(*FieldMapping)(nil),                 // 5: metaxisdata.store.FieldMapping
+	(*IdentityProviderUserInfo)(nil),     // 6: metaxisdata.store.IdentityProviderUserInfo
 }
 var file_store_idp_proto_depIdxs = []int32{
 	3, // 0: metaxisdata.store.IdentityProviderConfig.oauth2_config:type_name -> metaxisdata.store.OAuth2IdentityProviderConfig
-	4, // 1: metaxisdata.store.OAuth2IdentityProviderConfig.field_mapping:type_name -> metaxisdata.store.FieldMapping
-	1, // 2: metaxisdata.store.OAuth2IdentityProviderConfig.auth_style:type_name -> metaxisdata.store.OAuth2AuthStyle
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	4, // 1: metaxisdata.store.IdentityProviderConfig.feishu_config:type_name -> metaxisdata.store.FeishuIdentityProviderConfig
+	5, // 2: metaxisdata.store.OAuth2IdentityProviderConfig.field_mapping:type_name -> metaxisdata.store.FieldMapping
+	1, // 3: metaxisdata.store.OAuth2IdentityProviderConfig.auth_style:type_name -> metaxisdata.store.OAuth2AuthStyle
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_store_idp_proto_init() }
@@ -568,6 +679,7 @@ func file_store_idp_proto_init() {
 	}
 	file_store_idp_proto_msgTypes[0].OneofWrappers = []any{
 		(*IdentityProviderConfig_Oauth2Config)(nil),
+		(*IdentityProviderConfig_FeishuConfig)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -575,7 +687,7 @@ func file_store_idp_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_store_idp_proto_rawDesc), len(file_store_idp_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

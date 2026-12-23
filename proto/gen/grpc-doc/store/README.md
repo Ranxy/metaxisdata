@@ -10,13 +10,6 @@
     - [QualityAgentRoomMention](#metaxisdata-store-QualityAgentRoomMention)
     - [QualityAgentRoomMentionList](#metaxisdata-store-QualityAgentRoomMentionList)
   
-    - [ImAccountAliasOrigin](#metaxisdata-store-ImAccountAliasOrigin)
-    - [ImAccountAliasStatus](#metaxisdata-store-ImAccountAliasStatus)
-    - [ImAccountLinkMethod](#metaxisdata-store-ImAccountLinkMethod)
-    - [ImAccountStatus](#metaxisdata-store-ImAccountStatus)
-    - [ImAccountSubjectKind](#metaxisdata-store-ImAccountSubjectKind)
-    - [ImIdentityConflictKind](#metaxisdata-store-ImIdentityConflictKind)
-    - [ImProvider](#metaxisdata-store-ImProvider)
     - [QualityAgentActionApprovalStatus](#metaxisdata-store-QualityAgentActionApprovalStatus)
     - [QualityAgentActionKind](#metaxisdata-store-QualityAgentActionKind)
     - [QualityAgentChannelBindingStatus](#metaxisdata-store-QualityAgentChannelBindingStatus)
@@ -29,7 +22,6 @@
     - [QualityAgentConversationKind](#metaxisdata-store-QualityAgentConversationKind)
     - [QualityAgentConversationStoragePolicy](#metaxisdata-store-QualityAgentConversationStoragePolicy)
     - [QualityAgentConversationWakePolicy](#metaxisdata-store-QualityAgentConversationWakePolicy)
-    - [QualityAgentExternalIdentityStatus](#metaxisdata-store-QualityAgentExternalIdentityStatus)
     - [QualityAgentOutboundKind](#metaxisdata-store-QualityAgentOutboundKind)
     - [QualityAgentOutboundState](#metaxisdata-store-QualityAgentOutboundState)
     - [QualityAgentRoomSenderKind](#metaxisdata-store-QualityAgentRoomSenderKind)
@@ -219,6 +211,14 @@
     - [GenerationMetadata.Type](#metaxisdata-store-GenerationMetadata-Type)
     - [TablePartitionMetadata.Type](#metaxisdata-store-TablePartitionMetadata-Type)
   
+- [store/external_identity.proto](#store_external_identity-proto)
+    - [ExternalAccountStatus](#metaxisdata-store-ExternalAccountStatus)
+    - [ExternalIdentifierOrigin](#metaxisdata-store-ExternalIdentifierOrigin)
+    - [ExternalIdentityConflictKind](#metaxisdata-store-ExternalIdentityConflictKind)
+    - [ExternalLoginSource](#metaxisdata-store-ExternalLoginSource)
+    - [ExternalProvider](#metaxisdata-store-ExternalProvider)
+    - [ExternalRecognitionSource](#metaxisdata-store-ExternalRecognitionSource)
+  
 - [store/group.proto](#store_group-proto)
     - [GroupMember](#metaxisdata-store-GroupMember)
     - [GroupPayload](#metaxisdata-store-GroupPayload)
@@ -226,6 +226,7 @@
     - [GroupMember.Role](#metaxisdata-store-GroupMember-Role)
   
 - [store/idp.proto](#store_idp-proto)
+    - [FeishuIdentityProviderConfig](#metaxisdata-store-FeishuIdentityProviderConfig)
     - [FieldMapping](#metaxisdata-store-FieldMapping)
     - [IdentityProviderConfig](#metaxisdata-store-IdentityProviderConfig)
     - [IdentityProviderUserInfo](#metaxisdata-store-IdentityProviderUserInfo)
@@ -461,107 +462,6 @@ quality_agent_room_message.mentions.
  
 
 
-<a name="metaxisdata-store-ImAccountAliasOrigin"></a>
-
-### ImAccountAliasOrigin
-ImAccountAliasOrigin says how a channel-local alias was learned.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED | 0 |  |
-| IM_ACCOUNT_ALIAS_ORIGIN_LINK | 1 |  |
-| IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED | 2 |  |
-| IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED | 3 |  |
-
-
-
-<a name="metaxisdata-store-ImAccountAliasStatus"></a>
-
-### ImAccountAliasStatus
-ImAccountAliasStatus is whether a channel-local alias may resolve.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED | 0 |  |
-| IM_ACCOUNT_ALIAS_STATUS_ACTIVE | 1 |  |
-| IM_ACCOUNT_ALIAS_STATUS_REVOKED | 2 |  |
-
-
-
-<a name="metaxisdata-store-ImAccountLinkMethod"></a>
-
-### ImAccountLinkMethod
-ImAccountLinkMethod is how a user proved control of an IM account.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_ACCOUNT_LINK_METHOD_UNSPECIFIED | 0 |  |
-| IM_ACCOUNT_LINK_METHOD_DM_CODE | 1 |  |
-| IM_ACCOUNT_LINK_METHOD_MIGRATED | 2 |  |
-| IM_ACCOUNT_LINK_METHOD_OAUTH | 3 |  |
-
-
-
-<a name="metaxisdata-store-ImAccountStatus"></a>
-
-### ImAccountStatus
-ImAccountStatus is whether a linked IM account still maps to a product user.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_ACCOUNT_STATUS_UNSPECIFIED | 0 |  |
-| IM_ACCOUNT_STATUS_ACTIVE | 1 |  |
-| IM_ACCOUNT_STATUS_REVOKED | 2 |  |
-
-
-
-<a name="metaxisdata-store-ImAccountSubjectKind"></a>
-
-### ImAccountSubjectKind
-ImAccountSubjectKind says how stable an IM account&#39;s subject key is. A
-STABLE key can resolve across applications of one issuer; OPEN_ID_FALLBACK is
-scoped to one application and only resolves through a channel alias.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED | 0 |  |
-| IM_ACCOUNT_SUBJECT_KIND_STABLE | 1 |  |
-| IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK | 2 |  |
-
-
-
-<a name="metaxisdata-store-ImIdentityConflictKind"></a>
-
-### ImIdentityConflictKind
-ImIdentityConflictKind names what produced a stored identity conflict.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED | 0 |  |
-| IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL | 1 |  |
-| IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH | 2 |  |
-| IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT | 3 |  |
-
-
-
-<a name="metaxisdata-store-ImProvider"></a>
-
-### ImProvider
-ImProvider is the instant-messaging platform that owns a user&#39;s linked IM
-account. It is independent of QualityAgentChannelProvider so a future provider
-can add user accounts before it gains a channel runtime.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_PROVIDER_UNSPECIFIED | 0 |  |
-| IM_PROVIDER_FEISHU | 1 |  |
-| IM_PROVIDER_DINGTALK | 2 |  |
-| IM_PROVIDER_WECOM | 3 |  |
-| IM_PROVIDER_SLACK | 4 |  |
-| IM_PROVIDER_MSTEAMS | 5 |  |
-
-
-
 <a name="metaxisdata-store-QualityAgentActionApprovalStatus"></a>
 
 ### QualityAgentActionApprovalStatus
@@ -743,20 +643,6 @@ the agent. Direct mentions and subscribed threads always wake it.
 | QUALITY_AGENT_CONVERSATION_WAKE_POLICY_ALL | 1 |  |
 | QUALITY_AGENT_CONVERSATION_WAKE_POLICY_OWNER_ALL | 2 |  |
 | QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY | 3 |  |
-
-
-
-<a name="metaxisdata-store-QualityAgentExternalIdentityStatus"></a>
-
-### QualityAgentExternalIdentityStatus
-QualityAgentExternalIdentityStatus is whether an external identity still maps
-to a product user.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED | 0 |  |
-| QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE | 1 |  |
-| QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED | 2 |  |
 
 
 
@@ -4332,6 +4218,114 @@ LIST, HASH (https://www.postgresql.org/docs/current/ddl-partitioning.html)
 
 
 
+<a name="store_external_identity-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## store/external_identity.proto
+
+
+ 
+
+
+<a name="metaxisdata-store-ExternalAccountStatus"></a>
+
+### ExternalAccountStatus
+ExternalAccountStatus is whether an external account still maps to a product
+user.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_ACCOUNT_STATUS_UNSPECIFIED | 0 |  |
+| EXTERNAL_ACCOUNT_STATUS_ACTIVE | 1 |  |
+| EXTERNAL_ACCOUNT_STATUS_REVOKED | 2 |  |
+
+
+
+<a name="metaxisdata-store-ExternalIdentifierOrigin"></a>
+
+### ExternalIdentifierOrigin
+ExternalIdentifierOrigin says how an app- or channel-scoped identifier was
+learned.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_IDENTIFIER_ORIGIN_UNSPECIFIED | 0 |  |
+| EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_LOGIN | 1 |  |
+| EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_CLAIM | 2 |  |
+| EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_BIND | 3 |  |
+| EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_CONNECT | 4 |  |
+| EXTERNAL_IDENTIFIER_ORIGIN_LINK_CODE | 5 |  |
+| EXTERNAL_IDENTIFIER_ORIGIN_OBSERVED | 6 |  |
+
+
+
+<a name="metaxisdata-store-ExternalIdentityConflictKind"></a>
+
+### ExternalIdentityConflictKind
+ExternalIdentityConflictKind names what produced a stored identity conflict.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_IDENTITY_CONFLICT_KIND_UNSPECIFIED | 0 |  |
+| EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_ISSUER_MISMATCH | 1 |  |
+| EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH | 2 |  |
+| EXTERNAL_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT | 3 |  |
+
+
+
+<a name="metaxisdata-store-ExternalLoginSource"></a>
+
+### ExternalLoginSource
+ExternalLoginSource is how an external account&#39;s sign-in capability was
+established.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_LOGIN_SOURCE_UNSPECIFIED | 0 |  |
+| EXTERNAL_LOGIN_SOURCE_OAUTH_LOGIN | 1 |  |
+| EXTERNAL_LOGIN_SOURCE_OAUTH_CLAIM | 2 |  |
+| EXTERNAL_LOGIN_SOURCE_OAUTH_BIND | 3 |  |
+| EXTERNAL_LOGIN_SOURCE_OAUTH_CONNECT | 4 |  |
+
+
+
+<a name="metaxisdata-store-ExternalProvider"></a>
+
+### ExternalProvider
+ExternalProvider identifies the platform that issued an external account.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_PROVIDER_UNSPECIFIED | 0 |  |
+| EXTERNAL_PROVIDER_FEISHU | 1 |  |
+| EXTERNAL_PROVIDER_IDP | 2 |  |
+
+
+
+<a name="metaxisdata-store-ExternalRecognitionSource"></a>
+
+### ExternalRecognitionSource
+ExternalRecognitionSource is how an external account&#39;s Agent recognition
+capability was established.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_RECOGNITION_SOURCE_UNSPECIFIED | 0 |  |
+| EXTERNAL_RECOGNITION_SOURCE_OAUTH_LOGIN | 1 |  |
+| EXTERNAL_RECOGNITION_SOURCE_OAUTH_CLAIM | 2 |  |
+| EXTERNAL_RECOGNITION_SOURCE_OAUTH_BIND | 3 |  |
+| EXTERNAL_RECOGNITION_SOURCE_OAUTH_CONNECT | 4 |  |
+| EXTERNAL_RECOGNITION_SOURCE_LINK_CODE | 5 |  |
+
+
+ 
+
+ 
+
+ 
+
+
+
 <a name="store_group-proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -4401,6 +4395,27 @@ Format: users/{userUID}. |
 
 
 
+<a name="metaxisdata-store-FeishuIdentityProviderConfig"></a>
+
+### FeishuIdentityProviderConfig
+FeishuIdentityProviderConfig is a Feishu self-built application used for web
+OAuth sign-in. app_secret is encrypted in place by the store before it reaches
+the JSONB column.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| app_id | [string](#string) |  |  |
+| app_secret | [string](#string) |  |  |
+| oauth_domain | [string](#string) |  |  |
+| base_domain | [string](#string) |  |  |
+| scopes | [string](#string) | repeated |  |
+
+
+
+
+
+
 <a name="metaxisdata-store-FieldMapping"></a>
 
 ### FieldMapping
@@ -4433,6 +4448,7 @@ Required unless the workspace has turned on the email-identity switch (allow_sso
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | oauth2_config | [OAuth2IdentityProviderConfig](#metaxisdata-store-OAuth2IdentityProviderConfig) |  |  |
+| feishu_config | [FeishuIdentityProviderConfig](#metaxisdata-store-FeishuIdentityProviderConfig) |  |  |
 
 
 
@@ -4495,6 +4511,7 @@ IdentityProviderService creates nothing else.
 | ---- | ------ | ----------- |
 | IDENTITY_PROVIDER_TYPE_UNSPECIFIED | 0 |  |
 | OAUTH2 | 1 |  |
+| FEISHU | 2 |  |
 
 
 
@@ -5797,11 +5814,6 @@ QuietWindow is one recurring weekly quiet window.
 | openlineage_retention_days | [int32](#int32) |  | openlineage_retention_days bounds how long persisted OpenLineage runs are kept. Zero (the default) keeps them forever: they are audit data. |
 | allowed_llm_provider_models | [LlmProviderModelRef](#metaxisdata-store-LlmProviderModelRef) | repeated | The LLM provider models Explain SQL may use, as exact profile &#43; model pairs. Empty means every enabled model is allowed. The data quality analyses and the quality agents choose their model in their own settings, so this list does not restrict them. |
 | mcp_enabled | [bool](#bool) |  | Whether the MCP endpoint and its OAuth 2.1 authorization server are served. Off by default: the surface is new, and enabling it requires a configured external_url, which is where its issuer and resource identifiers come from. |
-| sso_email_identity_idps | [string](#string) | repeated | The identity providers whose email claim may stand in for a subject, by the resource id that idps/{idp} names. The settings page picks them from IdentityProviderService.ListIdentityProviders.
-
-For those providers — and only those, because one workspace can configure several, trusted to different degrees — an SSO login may be identified by the address claim instead of a stable subject, and may make an existing account with that address reachable through the provider. An account that had no provider binding is adopted by doing so: its password is replaced with a random one.
-
-Empty (the default) turns the feature off everywhere. The address claim is mutable, so listing a provider asserts that it verifies addresses — an unverified claim lets whoever can set it sign in as the account it names — and that its configuration, which only an administrator can write, is trusted. For a listed provider, field_mapping.subject becomes optional and falls back to the identifier claim. |
 | data_quality | [DataQualitySetting](#metaxisdata-store-DataQualitySetting) |  | Data quality settings. Every zero value means the server&#39;s default, so the reader resolves defaults rather than trusting the stored value. |
 
 

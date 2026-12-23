@@ -263,6 +263,11 @@ message User {
   // never chosen, and server-side prose then falls back to en-US.
   string language = 16;
 
+  // Whether the address is a non-deliverable placeholder generated for an OAuth
+  // account that did not return a usable email claim. The user may replace it
+  // with a real address; placeholder addresses are skipped by outbound email.
+  bool email_generated = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+
   reserved 11;
   reserved "recovery_codes";
 }

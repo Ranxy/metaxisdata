@@ -6,27 +6,13 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import type { Message } from "@bufbuild/protobuf";
 import type { User } from "./user_service_pb";
 import type { EmptySchema, Timestamp } from "@bufbuild/protobuf/wkt";
+import type { ExternalAccount, ExternalProvider } from "./external_account_service_pb";
+import type { IdentityProviderUserInfo } from "./identity_types_pb";
 
 /**
  * Describes the file v1/auth_service.proto.
  */
 export declare const file_v1_auth_service: GenFile;
-
-/**
- * @generated from message metaxisdata.v1.CreateSSOStateResponse
- */
-export declare type CreateSSOStateResponse = Message<"metaxisdata.v1.CreateSSOStateResponse"> & {
-  /**
-   * @generated from field: string state = 1;
-   */
-  state: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.CreateSSOStateResponse.
- * Use `create(CreateSSOStateResponseSchema)` to create a new message.
- */
-export declare const CreateSSOStateResponseSchema: GenMessage<CreateSSOStateResponse>;
 
 /**
  * @generated from message metaxisdata.v1.LoginRequest
@@ -49,21 +35,6 @@ export declare type LoginRequest = Message<"metaxisdata.v1.LoginRequest"> & {
    * @generated from field: bool web = 3;
    */
   web: boolean;
-
-  /**
-   * The name of the identity provider.
-   * Format: idps/{idp}
-   *
-   * @generated from field: string idp_name = 4;
-   */
-  idpName: string;
-
-  /**
-   * The idp_context is using to get the user information from identity provider.
-   *
-   * @generated from field: metaxisdata.v1.IdentityProviderContext idp_context = 5;
-   */
-  idpContext?: IdentityProviderContext;
 };
 
 /**
@@ -71,60 +42,6 @@ export declare type LoginRequest = Message<"metaxisdata.v1.LoginRequest"> & {
  * Use `create(LoginRequestSchema)` to create a new message.
  */
 export declare const LoginRequestSchema: GenMessage<LoginRequest>;
-
-/**
- * @generated from message metaxisdata.v1.IdentityProviderContext
- */
-export declare type IdentityProviderContext = Message<"metaxisdata.v1.IdentityProviderContext"> & {
-  /**
-   * @generated from oneof metaxisdata.v1.IdentityProviderContext.context
-   */
-  context: {
-    /**
-     * @generated from field: metaxisdata.v1.OAuth2IdentityProviderContext oauth2_context = 1;
-     */
-    value: OAuth2IdentityProviderContext;
-    case: "oauth2Context";
-  } | { case: undefined; value?: undefined };
-};
-
-/**
- * Describes the message metaxisdata.v1.IdentityProviderContext.
- * Use `create(IdentityProviderContextSchema)` to create a new message.
- */
-export declare const IdentityProviderContextSchema: GenMessage<IdentityProviderContext>;
-
-/**
- * @generated from message metaxisdata.v1.OAuth2IdentityProviderContext
- */
-export declare type OAuth2IdentityProviderContext = Message<"metaxisdata.v1.OAuth2IdentityProviderContext"> & {
-  /**
-   * @generated from field: string code = 1;
-   */
-  code: string;
-
-  /**
-   * The state issued by CreateSSOState. Required: the server rejects a login
-   * whose state is missing, unknown or already used.
-   *
-   * @generated from field: string state = 2;
-   */
-  state: string;
-
-  /**
-   * code_verifier is the PKCE verifier matching the code_challenge sent to the
-   * identity provider. Optional; providers that do not use PKCE ignore it.
-   *
-   * @generated from field: string code_verifier = 3;
-   */
-  codeVerifier: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.OAuth2IdentityProviderContext.
- * Use `create(OAuth2IdentityProviderContextSchema)` to create a new message.
- */
-export declare const OAuth2IdentityProviderContextSchema: GenMessage<OAuth2IdentityProviderContext>;
 
 /**
  * @generated from message metaxisdata.v1.LoginResponse
@@ -153,18 +70,6 @@ export declare type LoginResponse = Message<"metaxisdata.v1.LoginResponse"> & {
    * @generated from field: metaxisdata.v1.User user = 4;
    */
   user?: User;
-
-  /**
-   * Set when this SSO login adopted an existing account that already carried the
-   * identity provider's address: the account's password was replaced with a
-   * random one and every session minted before that was retired, so the client
-   * has to tell the user to sign in through the identity provider from now on.
-   * Always false for a password login. The name avoids the audit redaction's
-   * "password" marker so the adoption is visible in the ledger.
-   *
-   * @generated from field: bool account_adopted = 5;
-   */
-  accountAdopted: boolean;
 };
 
 /**
@@ -172,6 +77,371 @@ export declare type LoginResponse = Message<"metaxisdata.v1.LoginResponse"> & {
  * Use `create(LoginResponseSchema)` to create a new message.
  */
 export declare const LoginResponseSchema: GenMessage<LoginResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.StartOAuthRequest
+ */
+export declare type StartOAuthRequest = Message<"metaxisdata.v1.StartOAuthRequest"> & {
+  /**
+   * The identity provider to use. Format: idps/{idp}.
+   *
+   * @generated from field: string idp_name = 1;
+   */
+  idpName: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.OAuthIntent intent = 2;
+   */
+  intent: OAuthIntent;
+
+  /**
+   * A same-origin path to land on after a successful login or connect. Ignored
+   * for CONNECT; rejected when it is not a safe local target.
+   *
+   * @generated from field: string redirect = 3;
+   */
+  redirect: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.StartOAuthRequest.
+ * Use `create(StartOAuthRequestSchema)` to create a new message.
+ */
+export declare const StartOAuthRequestSchema: GenMessage<StartOAuthRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.StartOAuthResponse
+ */
+export declare type StartOAuthResponse = Message<"metaxisdata.v1.StartOAuthResponse"> & {
+  /**
+   * The provider authorization endpoint with every query parameter set.
+   *
+   * @generated from field: string authorization_url = 1;
+   */
+  authorizationUrl: string;
+
+  /**
+   * When the server-side flow state expires.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 2;
+   */
+  expiresAt?: Timestamp;
+};
+
+/**
+ * Describes the message metaxisdata.v1.StartOAuthResponse.
+ * Use `create(StartOAuthResponseSchema)` to create a new message.
+ */
+export declare const StartOAuthResponseSchema: GenMessage<StartOAuthResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.CompleteOAuthRequest
+ */
+export declare type CompleteOAuthRequest = Message<"metaxisdata.v1.CompleteOAuthRequest"> & {
+  /**
+   * The authorization code returned by the provider.
+   *
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * The state echoed back by the provider; it must match a live server-side flow
+   * and the browser-bound cookie.
+   *
+   * @generated from field: string state = 2;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.CompleteOAuthRequest.
+ * Use `create(CompleteOAuthRequestSchema)` to create a new message.
+ */
+export declare const CompleteOAuthRequestSchema: GenMessage<CompleteOAuthRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.CompleteOAuthResponse
+ */
+export declare type CompleteOAuthResponse = Message<"metaxisdata.v1.CompleteOAuthResponse"> & {
+  /**
+   * @generated from oneof metaxisdata.v1.CompleteOAuthResponse.outcome
+   */
+  outcome: {
+    /**
+     * @generated from field: metaxisdata.v1.OAuthLoginOutcome login = 1;
+     */
+    value: OAuthLoginOutcome;
+    case: "login";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.OAuthConnectOutcome connect = 2;
+     */
+    value: OAuthConnectOutcome;
+    case: "connect";
+  } | {
+    /**
+     * @generated from field: metaxisdata.v1.OAuthTestOutcome test = 3;
+     */
+    value: OAuthTestOutcome;
+    case: "test";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message metaxisdata.v1.CompleteOAuthResponse.
+ * Use `create(CompleteOAuthResponseSchema)` to create a new message.
+ */
+export declare const CompleteOAuthResponseSchema: GenMessage<CompleteOAuthResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.OAuthLoginOutcome
+ */
+export declare type OAuthLoginOutcome = Message<"metaxisdata.v1.OAuthLoginOutcome"> & {
+  /**
+   * The signed-in user. Empty when account_choice is set.
+   *
+   * @generated from field: metaxisdata.v1.User user = 1;
+   */
+  user?: User;
+
+  /**
+   * True when the login attached the external identity to an existing account
+   * found by the provider email claim. The account's password and sessions were
+   * left untouched.
+   *
+   * @generated from field: bool account_claimed = 2;
+   */
+  accountClaimed: boolean;
+
+  /**
+   * Where to land after the session is established.
+   *
+   * @generated from field: string redirect = 3;
+   */
+  redirect: string;
+
+  /**
+   * Set when no external account and no active account matched by email: the
+   * client must send the visitor to the account choice page. No session is
+   * established in this case.
+   *
+   * @generated from field: metaxisdata.v1.OAuthAccountChoice account_choice = 4;
+   */
+  accountChoice?: OAuthAccountChoice;
+};
+
+/**
+ * Describes the message metaxisdata.v1.OAuthLoginOutcome.
+ * Use `create(OAuthLoginOutcomeSchema)` to create a new message.
+ */
+export declare const OAuthLoginOutcomeSchema: GenMessage<OAuthLoginOutcome>;
+
+/**
+ * @generated from message metaxisdata.v1.OAuthConnectOutcome
+ */
+export declare type OAuthConnectOutcome = Message<"metaxisdata.v1.OAuthConnectOutcome"> & {
+  /**
+   * @generated from field: metaxisdata.v1.ExternalAccount external_account = 1;
+   */
+  externalAccount?: ExternalAccount;
+
+  /**
+   * @generated from field: string redirect = 2;
+   */
+  redirect: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.OAuthConnectOutcome.
+ * Use `create(OAuthConnectOutcomeSchema)` to create a new message.
+ */
+export declare const OAuthConnectOutcomeSchema: GenMessage<OAuthConnectOutcome>;
+
+/**
+ * @generated from message metaxisdata.v1.OAuthTestOutcome
+ */
+export declare type OAuthTestOutcome = Message<"metaxisdata.v1.OAuthTestOutcome"> & {
+  /**
+   * @generated from field: metaxisdata.v1.IdentityProviderUserInfo user_info = 1;
+   */
+  userInfo?: IdentityProviderUserInfo;
+};
+
+/**
+ * Describes the message metaxisdata.v1.OAuthTestOutcome.
+ * Use `create(OAuthTestOutcomeSchema)` to create a new message.
+ */
+export declare const OAuthTestOutcomeSchema: GenMessage<OAuthTestOutcome>;
+
+/**
+ * OAuthAccountChoice is the pending identity waiting for the visitor to bind it
+ * to an existing account or create a new one.
+ *
+ * @generated from message metaxisdata.v1.OAuthAccountChoice
+ */
+export declare type OAuthAccountChoice = Message<"metaxisdata.v1.OAuthAccountChoice"> & {
+  /**
+   * Opaque single-use choice token. The browser-bound oauth_choice cookie is
+   * required alongside it.
+   *
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * @generated from field: metaxisdata.v1.ExternalProvider provider = 2;
+   */
+  provider: ExternalProvider;
+
+  /**
+   * The provider's display title for the choice page.
+   *
+   * @generated from field: string provider_title = 3;
+   */
+  providerTitle: string;
+
+  /**
+   * @generated from field: string display_name = 4;
+   */
+  displayName: string;
+
+  /**
+   * The provider email claim, when the provider returned one. Display only.
+   *
+   * @generated from field: string email = 5;
+   */
+  email: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp expires_at = 6;
+   */
+  expiresAt?: Timestamp;
+
+  /**
+   * Where to land after binding or creating.
+   *
+   * @generated from field: string redirect = 7;
+   */
+  redirect: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.OAuthAccountChoice.
+ * Use `create(OAuthAccountChoiceSchema)` to create a new message.
+ */
+export declare const OAuthAccountChoiceSchema: GenMessage<OAuthAccountChoice>;
+
+/**
+ * @generated from message metaxisdata.v1.GetOAuthAccountChoiceRequest
+ */
+export declare type GetOAuthAccountChoiceRequest = Message<"metaxisdata.v1.GetOAuthAccountChoiceRequest"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetOAuthAccountChoiceRequest.
+ * Use `create(GetOAuthAccountChoiceRequestSchema)` to create a new message.
+ */
+export declare const GetOAuthAccountChoiceRequestSchema: GenMessage<GetOAuthAccountChoiceRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.BindOAuthAccountToExistingRequest
+ */
+export declare type BindOAuthAccountToExistingRequest = Message<"metaxisdata.v1.BindOAuthAccountToExistingRequest"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.BindOAuthAccountToExistingRequest.
+ * Use `create(BindOAuthAccountToExistingRequestSchema)` to create a new message.
+ */
+export declare const BindOAuthAccountToExistingRequestSchema: GenMessage<BindOAuthAccountToExistingRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.BindOAuthAccountToExistingResponse
+ */
+export declare type BindOAuthAccountToExistingResponse = Message<"metaxisdata.v1.BindOAuthAccountToExistingResponse"> & {
+  /**
+   * @generated from field: metaxisdata.v1.ExternalAccount external_account = 1;
+   */
+  externalAccount?: ExternalAccount;
+
+  /**
+   * @generated from field: string redirect = 2;
+   */
+  redirect: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.BindOAuthAccountToExistingResponse.
+ * Use `create(BindOAuthAccountToExistingResponseSchema)` to create a new message.
+ */
+export declare const BindOAuthAccountToExistingResponseSchema: GenMessage<BindOAuthAccountToExistingResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.CreateAccountFromOAuthRequest
+ */
+export declare type CreateAccountFromOAuthRequest = Message<"metaxisdata.v1.CreateAccountFromOAuthRequest"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.CreateAccountFromOAuthRequest.
+ * Use `create(CreateAccountFromOAuthRequestSchema)` to create a new message.
+ */
+export declare const CreateAccountFromOAuthRequestSchema: GenMessage<CreateAccountFromOAuthRequest>;
+
+/**
+ * @generated from message metaxisdata.v1.CreateAccountFromOAuthResponse
+ */
+export declare type CreateAccountFromOAuthResponse = Message<"metaxisdata.v1.CreateAccountFromOAuthResponse"> & {
+  /**
+   * @generated from field: metaxisdata.v1.User user = 1;
+   */
+  user?: User;
+
+  /**
+   * @generated from field: string redirect = 2;
+   */
+  redirect: string;
+
+  /**
+   * @generated from field: bool email_generated = 3;
+   */
+  emailGenerated: boolean;
+};
+
+/**
+ * Describes the message metaxisdata.v1.CreateAccountFromOAuthResponse.
+ * Use `create(CreateAccountFromOAuthResponseSchema)` to create a new message.
+ */
+export declare const CreateAccountFromOAuthResponseSchema: GenMessage<CreateAccountFromOAuthResponse>;
+
+/**
+ * @generated from message metaxisdata.v1.CancelOAuthAccountChoiceRequest
+ */
+export declare type CancelOAuthAccountChoiceRequest = Message<"metaxisdata.v1.CancelOAuthAccountChoiceRequest"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.CancelOAuthAccountChoiceRequest.
+ * Use `create(CancelOAuthAccountChoiceRequestSchema)` to create a new message.
+ */
+export declare const CancelOAuthAccountChoiceRequestSchema: GenMessage<CancelOAuthAccountChoiceRequest>;
 
 /**
  * @generated from message metaxisdata.v1.LogoutRequest
@@ -541,6 +811,38 @@ export declare type ExchangeDeviceLoginResponse = Message<"metaxisdata.v1.Exchan
 export declare const ExchangeDeviceLoginResponseSchema: GenMessage<ExchangeDeviceLoginResponse>;
 
 /**
+ * OAuthIntent says what a started OAuth flow should do on completion.
+ *
+ * @generated from enum metaxisdata.v1.OAuthIntent
+ */
+export enum OAuthIntent {
+  /**
+   * @generated from enum value: OAUTH_INTENT_UNSPECIFIED = 0;
+   */
+  OAUTH_INTENT_UNSPECIFIED = 0,
+
+  /**
+   * Sign in, auto-claim an existing account by email, or ask for an account
+   * choice.
+   *
+   * @generated from enum value: OAUTH_INTENT_LOGIN = 1;
+   */
+  OAUTH_INTENT_LOGIN = 1,
+
+  /**
+   * Attach the external account to the already signed-in caller.
+   *
+   * @generated from enum value: OAUTH_INTENT_CONNECT = 2;
+   */
+  OAUTH_INTENT_CONNECT = 2,
+}
+
+/**
+ * Describes the enum metaxisdata.v1.OAuthIntent.
+ */
+export declare const OAuthIntentSchema: GenEnum<OAuthIntent>;
+
+/**
  * @generated from enum metaxisdata.v1.DeviceLoginState
  */
 export enum DeviceLoginState {
@@ -632,19 +934,86 @@ export declare const AuthService: GenService<{
     output: typeof ExchangeRefreshTokenResponseSchema;
   },
   /**
-   * CreateSSOState issues a one-time OAuth2 state value. A client must fetch it
-   * before redirecting to the identity provider, pass it back to the provider
-   * and then send it with the login request; the server consumes it there.
-   * Without it an attacker can complete an authorization-code flow in a
-   * victim's browser and bind the victim's session to the attacker's identity.
+   * StartOAuth starts an OAuth authorization-code flow for the named identity
+   * provider. The server builds the authorization URL, generates PKCE and the
+   * state, and binds the flow to this browser through an HttpOnly cookie. The
+   * browser only has to navigate to authorization_url.
+   *
+   * LOGIN needs no session. CONNECT requires an authenticated caller and binds
+   * the external account to that caller. The callback is always CompleteOAuth.
+   * Permissions required: None for LOGIN; authentication for CONNECT.
+   *
+   * @generated from rpc metaxisdata.v1.AuthService.StartOAuth
+   */
+  startOAuth: {
+    methodKind: "unary";
+    input: typeof StartOAuthRequestSchema;
+    output: typeof StartOAuthResponseSchema;
+  },
+  /**
+   * CompleteOAuth completes the flow started by StartOAuth or
+   * StartIdentityProviderTest. It consumes the server-side state, validates the
+   * browser-bound cookie, exchanges the code and resolves the external identity.
+   *
+   * A LOGIN outcome either establishes a session or asks for an account choice;
+   * a CONNECT outcome attaches the external account to the current caller; a test
+   * outcome returns the resolved identity without changing the session.
    * Permissions required: None
    *
-   * @generated from rpc metaxisdata.v1.AuthService.CreateSSOState
+   * @generated from rpc metaxisdata.v1.AuthService.CompleteOAuth
    */
-  createSSOState: {
+  completeOAuth: {
     methodKind: "unary";
-    input: typeof EmptySchema;
-    output: typeof CreateSSOStateResponseSchema;
+    input: typeof CompleteOAuthRequestSchema;
+    output: typeof CompleteOAuthResponseSchema;
+  },
+  /**
+   * GetOAuthAccountChoice reads the pending account choice identified by token.
+   * The browser-bound oauth_choice cookie must match.
+   * Permissions required: None
+   *
+   * @generated from rpc metaxisdata.v1.AuthService.GetOAuthAccountChoice
+   */
+  getOAuthAccountChoice: {
+    methodKind: "unary";
+    input: typeof GetOAuthAccountChoiceRequestSchema;
+    output: typeof OAuthAccountChoiceSchema;
+  },
+  /**
+   * BindOAuthAccountToExisting binds the pending OAuth identity to the caller's
+   * existing account. The caller must be signed in and have proved ownership by
+   * signing in; the pending identity is never matched by email here.
+   * Permissions required: authenticated user
+   *
+   * @generated from rpc metaxisdata.v1.AuthService.BindOAuthAccountToExisting
+   */
+  bindOAuthAccountToExisting: {
+    methodKind: "unary";
+    input: typeof BindOAuthAccountToExistingRequestSchema;
+    output: typeof BindOAuthAccountToExistingResponseSchema;
+  },
+  /**
+   * CreateAccountFromOAuth creates a new account for the pending OAuth identity
+   * and signs it in. The caller must not already have a session.
+   * Permissions required: None
+   *
+   * @generated from rpc metaxisdata.v1.AuthService.CreateAccountFromOAuth
+   */
+  createAccountFromOAuth: {
+    methodKind: "unary";
+    input: typeof CreateAccountFromOAuthRequestSchema;
+    output: typeof CreateAccountFromOAuthResponseSchema;
+  },
+  /**
+   * CancelOAuthAccountChoice discards a pending account choice.
+   * Permissions required: None
+   *
+   * @generated from rpc metaxisdata.v1.AuthService.CancelOAuthAccountChoice
+   */
+  cancelOAuthAccountChoice: {
+    methodKind: "unary";
+    input: typeof CancelOAuthAccountChoiceRequestSchema;
+    output: typeof EmptySchema;
   },
   /**
    * CreateDeviceLogin starts a device login (RFC 8628 style). The caller gets a

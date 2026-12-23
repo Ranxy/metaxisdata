@@ -200,34 +200,6 @@
               
               
                 <li>
-                  <a href="#metaxisdata.store.ImAccountAliasOrigin"><span class="badge">E</span>ImAccountAliasOrigin</a>
-                </li>
-              
-                <li>
-                  <a href="#metaxisdata.store.ImAccountAliasStatus"><span class="badge">E</span>ImAccountAliasStatus</a>
-                </li>
-              
-                <li>
-                  <a href="#metaxisdata.store.ImAccountLinkMethod"><span class="badge">E</span>ImAccountLinkMethod</a>
-                </li>
-              
-                <li>
-                  <a href="#metaxisdata.store.ImAccountStatus"><span class="badge">E</span>ImAccountStatus</a>
-                </li>
-              
-                <li>
-                  <a href="#metaxisdata.store.ImAccountSubjectKind"><span class="badge">E</span>ImAccountSubjectKind</a>
-                </li>
-              
-                <li>
-                  <a href="#metaxisdata.store.ImIdentityConflictKind"><span class="badge">E</span>ImIdentityConflictKind</a>
-                </li>
-              
-                <li>
-                  <a href="#metaxisdata.store.ImProvider"><span class="badge">E</span>ImProvider</a>
-                </li>
-              
-                <li>
                   <a href="#metaxisdata.store.QualityAgentActionApprovalStatus"><span class="badge">E</span>QualityAgentActionApprovalStatus</a>
                 </li>
               
@@ -273,10 +245,6 @@
               
                 <li>
                   <a href="#metaxisdata.store.QualityAgentConversationWakePolicy"><span class="badge">E</span>QualityAgentConversationWakePolicy</a>
-                </li>
-              
-                <li>
-                  <a href="#metaxisdata.store.QualityAgentExternalIdentityStatus"><span class="badge">E</span>QualityAgentExternalIdentityStatus</a>
                 </li>
               
                 <li>
@@ -1040,6 +1008,41 @@
         
           
           <li>
+            <a href="#store%2fexternal_identity.proto">store/external_identity.proto</a>
+            <ul>
+              
+              
+                <li>
+                  <a href="#metaxisdata.store.ExternalAccountStatus"><span class="badge">E</span>ExternalAccountStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ExternalIdentifierOrigin"><span class="badge">E</span>ExternalIdentifierOrigin</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ExternalIdentityConflictKind"><span class="badge">E</span>ExternalIdentityConflictKind</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ExternalLoginSource"><span class="badge">E</span>ExternalLoginSource</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ExternalProvider"><span class="badge">E</span>ExternalProvider</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.store.ExternalRecognitionSource"><span class="badge">E</span>ExternalRecognitionSource</a>
+                </li>
+              
+              
+              
+            </ul>
+          </li>
+        
+          
+          <li>
             <a href="#store%2fgroup.proto">store/group.proto</a>
             <ul>
               
@@ -1065,6 +1068,10 @@
           <li>
             <a href="#store%2fidp.proto">store/idp.proto</a>
             <ul>
+              
+                <li>
+                  <a href="#metaxisdata.store.FeishuIdentityProviderConfig"><span class="badge">M</span>FeishuIdentityProviderConfig</a>
+                </li>
               
                 <li>
                   <a href="#metaxisdata.store.FieldMapping"><span class="badge">M</span>FieldMapping</a>
@@ -1897,245 +1904,6 @@
       
 
       
-        <h3 id="metaxisdata.store.ImAccountAliasOrigin">ImAccountAliasOrigin</h3>
-        <p>ImAccountAliasOrigin says how a channel-local alias was learned.</p>
-        <table class="enum-table">
-          <thead>
-            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
-          </thead>
-          <tbody>
-            
-              <tr>
-                <td>IM_ACCOUNT_ALIAS_ORIGIN_UNSPECIFIED</td>
-                <td>0</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_ALIAS_ORIGIN_LINK</td>
-                <td>1</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_ALIAS_ORIGIN_OBSERVED</td>
-                <td>2</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_ALIAS_ORIGIN_MIGRATED</td>
-                <td>3</td>
-                <td><p></p></td>
-              </tr>
-            
-          </tbody>
-        </table>
-      
-        <h3 id="metaxisdata.store.ImAccountAliasStatus">ImAccountAliasStatus</h3>
-        <p>ImAccountAliasStatus is whether a channel-local alias may resolve.</p>
-        <table class="enum-table">
-          <thead>
-            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
-          </thead>
-          <tbody>
-            
-              <tr>
-                <td>IM_ACCOUNT_ALIAS_STATUS_UNSPECIFIED</td>
-                <td>0</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_ALIAS_STATUS_ACTIVE</td>
-                <td>1</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_ALIAS_STATUS_REVOKED</td>
-                <td>2</td>
-                <td><p></p></td>
-              </tr>
-            
-          </tbody>
-        </table>
-      
-        <h3 id="metaxisdata.store.ImAccountLinkMethod">ImAccountLinkMethod</h3>
-        <p>ImAccountLinkMethod is how a user proved control of an IM account.</p>
-        <table class="enum-table">
-          <thead>
-            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
-          </thead>
-          <tbody>
-            
-              <tr>
-                <td>IM_ACCOUNT_LINK_METHOD_UNSPECIFIED</td>
-                <td>0</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_LINK_METHOD_DM_CODE</td>
-                <td>1</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_LINK_METHOD_MIGRATED</td>
-                <td>2</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_LINK_METHOD_OAUTH</td>
-                <td>3</td>
-                <td><p></p></td>
-              </tr>
-            
-          </tbody>
-        </table>
-      
-        <h3 id="metaxisdata.store.ImAccountStatus">ImAccountStatus</h3>
-        <p>ImAccountStatus is whether a linked IM account still maps to a product user.</p>
-        <table class="enum-table">
-          <thead>
-            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
-          </thead>
-          <tbody>
-            
-              <tr>
-                <td>IM_ACCOUNT_STATUS_UNSPECIFIED</td>
-                <td>0</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_STATUS_ACTIVE</td>
-                <td>1</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_STATUS_REVOKED</td>
-                <td>2</td>
-                <td><p></p></td>
-              </tr>
-            
-          </tbody>
-        </table>
-      
-        <h3 id="metaxisdata.store.ImAccountSubjectKind">ImAccountSubjectKind</h3>
-        <p>ImAccountSubjectKind says how stable an IM account's subject key is. A</p><p>STABLE key can resolve across applications of one issuer; OPEN_ID_FALLBACK is</p><p>scoped to one application and only resolves through a channel alias.</p>
-        <table class="enum-table">
-          <thead>
-            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
-          </thead>
-          <tbody>
-            
-              <tr>
-                <td>IM_ACCOUNT_SUBJECT_KIND_UNSPECIFIED</td>
-                <td>0</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_SUBJECT_KIND_STABLE</td>
-                <td>1</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_ACCOUNT_SUBJECT_KIND_OPEN_ID_FALLBACK</td>
-                <td>2</td>
-                <td><p></p></td>
-              </tr>
-            
-          </tbody>
-        </table>
-      
-        <h3 id="metaxisdata.store.ImIdentityConflictKind">ImIdentityConflictKind</h3>
-        <p>ImIdentityConflictKind names what produced a stored identity conflict.</p>
-        <table class="enum-table">
-          <thead>
-            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
-          </thead>
-          <tbody>
-            
-              <tr>
-                <td>IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED</td>
-                <td>0</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL</td>
-                <td>1</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH</td>
-                <td>2</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT</td>
-                <td>3</td>
-                <td><p></p></td>
-              </tr>
-            
-          </tbody>
-        </table>
-      
-        <h3 id="metaxisdata.store.ImProvider">ImProvider</h3>
-        <p>ImProvider is the instant-messaging platform that owns a user's linked IM</p><p>account. It is independent of QualityAgentChannelProvider so a future provider</p><p>can add user accounts before it gains a channel runtime.</p>
-        <table class="enum-table">
-          <thead>
-            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
-          </thead>
-          <tbody>
-            
-              <tr>
-                <td>IM_PROVIDER_UNSPECIFIED</td>
-                <td>0</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_PROVIDER_FEISHU</td>
-                <td>1</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_PROVIDER_DINGTALK</td>
-                <td>2</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_PROVIDER_WECOM</td>
-                <td>3</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_PROVIDER_SLACK</td>
-                <td>4</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>IM_PROVIDER_MSTEAMS</td>
-                <td>5</td>
-                <td><p></p></td>
-              </tr>
-            
-          </tbody>
-        </table>
-      
         <h3 id="metaxisdata.store.QualityAgentActionApprovalStatus">QualityAgentActionApprovalStatus</h3>
         <p>QualityAgentActionApprovalStatus is the action approval lifecycle. PENDING</p><p>can become APPROVED, DENIED, EXPIRED or CANCELLED; APPROVED becomes EXECUTING,</p><p>and EXECUTING ends EXECUTED, FAILED or STALE. EXECUTED/FAILED/STALE/DENIED/</p><p>EXPIRED/CANCELLED are terminal.</p>
         <table class="enum-table">
@@ -2562,35 +2330,6 @@
               <tr>
                 <td>QUALITY_AGENT_CONVERSATION_WAKE_POLICY_MENTION_ONLY</td>
                 <td>3</td>
-                <td><p></p></td>
-              </tr>
-            
-          </tbody>
-        </table>
-      
-        <h3 id="metaxisdata.store.QualityAgentExternalIdentityStatus">QualityAgentExternalIdentityStatus</h3>
-        <p>QualityAgentExternalIdentityStatus is whether an external identity still maps</p><p>to a product user.</p>
-        <table class="enum-table">
-          <thead>
-            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
-          </thead>
-          <tbody>
-            
-              <tr>
-                <td>QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_UNSPECIFIED</td>
-                <td>0</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_ACTIVE</td>
-                <td>1</td>
-                <td><p></p></td>
-              </tr>
-            
-              <tr>
-                <td>QUALITY_AGENT_EXTERNAL_IDENTITY_STATUS_REVOKED</td>
-                <td>2</td>
                 <td><p></p></td>
               </tr>
             
@@ -12662,6 +12401,254 @@ in syntax [SUB]PARTITION {number}. </p></td>
     
       
       <div class="file-heading">
+        <h2 id="store/external_identity.proto">store/external_identity.proto</h2><a href="#title">Top</a>
+      </div>
+      <p></p>
+
+      
+
+      
+        <h3 id="metaxisdata.store.ExternalAccountStatus">ExternalAccountStatus</h3>
+        <p>ExternalAccountStatus is whether an external account still maps to a product</p><p>user.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>EXTERNAL_ACCOUNT_STATUS_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_ACCOUNT_STATUS_ACTIVE</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_ACCOUNT_STATUS_REVOKED</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ExternalIdentifierOrigin">ExternalIdentifierOrigin</h3>
+        <p>ExternalIdentifierOrigin says how an app- or channel-scoped identifier was</p><p>learned.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>EXTERNAL_IDENTIFIER_ORIGIN_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_LOGIN</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_CLAIM</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_BIND</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_CONNECT</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTIFIER_ORIGIN_LINK_CODE</td>
+                <td>5</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTIFIER_ORIGIN_OBSERVED</td>
+                <td>6</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ExternalIdentityConflictKind">ExternalIdentityConflictKind</h3>
+        <p>ExternalIdentityConflictKind names what produced a stored identity conflict.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>EXTERNAL_IDENTITY_CONFLICT_KIND_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_ISSUER_MISMATCH</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ExternalLoginSource">ExternalLoginSource</h3>
+        <p>ExternalLoginSource is how an external account's sign-in capability was</p><p>established.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>EXTERNAL_LOGIN_SOURCE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_LOGIN_SOURCE_OAUTH_LOGIN</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_LOGIN_SOURCE_OAUTH_CLAIM</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_LOGIN_SOURCE_OAUTH_BIND</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_LOGIN_SOURCE_OAUTH_CONNECT</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ExternalProvider">ExternalProvider</h3>
+        <p>ExternalProvider identifies the platform that issued an external account.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>EXTERNAL_PROVIDER_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_PROVIDER_FEISHU</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_PROVIDER_IDP</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+        <h3 id="metaxisdata.store.ExternalRecognitionSource">ExternalRecognitionSource</h3>
+        <p>ExternalRecognitionSource is how an external account's Agent recognition</p><p>capability was established.</p>
+        <table class="enum-table">
+          <thead>
+            <tr><td>Name</td><td>Number</td><td>Description</td></tr>
+          </thead>
+          <tbody>
+            
+              <tr>
+                <td>EXTERNAL_RECOGNITION_SOURCE_UNSPECIFIED</td>
+                <td>0</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_RECOGNITION_SOURCE_OAUTH_LOGIN</td>
+                <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_RECOGNITION_SOURCE_OAUTH_CLAIM</td>
+                <td>2</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_RECOGNITION_SOURCE_OAUTH_BIND</td>
+                <td>3</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_RECOGNITION_SOURCE_OAUTH_CONNECT</td>
+                <td>4</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>EXTERNAL_RECOGNITION_SOURCE_LINK_CODE</td>
+                <td>5</td>
+                <td><p></p></td>
+              </tr>
+            
+          </tbody>
+        </table>
+      
+
+      
+
+      
+    
+      
+      <div class="file-heading">
         <h2 id="store/group.proto">store/group.proto</h2><a href="#title">Top</a>
       </div>
       <p></p>
@@ -12767,6 +12754,58 @@ Format: users/{userUID}. </p></td>
       <p></p>
 
       
+        <h3 id="metaxisdata.store.FeishuIdentityProviderConfig">FeishuIdentityProviderConfig</h3>
+        <p>FeishuIdentityProviderConfig is a Feishu self-built application used for web</p><p>OAuth sign-in. app_secret is encrypted in place by the store before it reaches</p><p>the JSONB column.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>app_id</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>app_secret</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>oauth_domain</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>base_domain</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>scopes</td>
+                  <td><a href="#string">string</a></td>
+                  <td>repeated</td>
+                  <td><p> </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.store.FieldMapping">FieldMapping</h3>
         <p>FieldMapping maps the field names of the identity provider user info response</p><p>onto the user info consumed at login time. Nothing is persisted: the raw</p><p>response and the mapped values only live for the duration of a login.</p>
 
@@ -12840,6 +12879,13 @@ Mainly used for OIDC: https://developer.okta.com/docs/guides/customize-tokens-gr
                 <tr>
                   <td>oauth2_config</td>
                   <td><a href="#metaxisdata.store.OAuth2IdentityProviderConfig">OAuth2IdentityProviderConfig</a></td>
+                  <td></td>
+                  <td><p> </p></td>
+                </tr>
+              
+                <tr>
+                  <td>feishu_config</td>
+                  <td><a href="#metaxisdata.store.FeishuIdentityProviderConfig">FeishuIdentityProviderConfig</a></td>
                   <td></td>
                   <td><p> </p></td>
                 </tr>
@@ -13012,6 +13058,12 @@ Mainly used for OIDC: https://developer.okta.com/docs/guides/customize-tokens-gr
               <tr>
                 <td>OAUTH2</td>
                 <td>1</td>
+                <td><p></p></td>
+              </tr>
+            
+              <tr>
+                <td>FEISHU</td>
+                <td>2</td>
                 <td><p></p></td>
               </tr>
             
@@ -16545,29 +16597,6 @@ so this list does not restrict them. </p></td>
                   <td><p>Whether the MCP endpoint and its OAuth 2.1 authorization server are served.
 Off by default: the surface is new, and enabling it requires a configured
 external_url, which is where its issuer and resource identifiers come from. </p></td>
-                </tr>
-              
-                <tr>
-                  <td>sso_email_identity_idps</td>
-                  <td><a href="#string">string</a></td>
-                  <td>repeated</td>
-                  <td><p>The identity providers whose email claim may stand in for a subject, by the
-resource id that idps/{idp} names. The settings page picks them from
-IdentityProviderService.ListIdentityProviders.
-
-For those providers — and only those, because one workspace can configure
-several, trusted to different degrees — an SSO login may be identified by the
-address claim instead of a stable subject, and may make an existing account
-with that address reachable through the provider. An account that had no
-provider binding is adopted by doing so: its password is replaced with a
-random one.
-
-Empty (the default) turns the feature off everywhere. The address claim is
-mutable, so listing a provider asserts that it verifies addresses — an
-unverified claim lets whoever can set it sign in as the account it names —
-and that its configuration, which only an administrator can write, is
-trusted. For a listed provider, field_mapping.subject becomes optional and
-falls back to the identifier claim. </p></td>
                 </tr>
               
                 <tr>
