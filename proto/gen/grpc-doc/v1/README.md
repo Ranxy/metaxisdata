@@ -731,6 +731,25 @@
   
     - [IdentityProviderService](#metaxisdata-v1-IdentityProviderService)
   
+- [v1/im_account_service.proto](#v1_im_account_service-proto)
+    - [CreateImLinkCodeRequest](#metaxisdata-v1-CreateImLinkCodeRequest)
+    - [ImAccount](#metaxisdata-v1-ImAccount)
+    - [ImAccountChannel](#metaxisdata-v1-ImAccountChannel)
+    - [ImIdentityConflict](#metaxisdata-v1-ImIdentityConflict)
+    - [ImLinkCode](#metaxisdata-v1-ImLinkCode)
+    - [ListImAccountsRequest](#metaxisdata-v1-ListImAccountsRequest)
+    - [ListImAccountsResponse](#metaxisdata-v1-ListImAccountsResponse)
+    - [ListImIdentityConflictsRequest](#metaxisdata-v1-ListImIdentityConflictsRequest)
+    - [ListImIdentityConflictsResponse](#metaxisdata-v1-ListImIdentityConflictsResponse)
+    - [UnlinkImAccountRequest](#metaxisdata-v1-UnlinkImAccountRequest)
+  
+    - [ImAccountLinkMethod](#metaxisdata-v1-ImAccountLinkMethod)
+    - [ImAccountStatus](#metaxisdata-v1-ImAccountStatus)
+    - [ImIdentityConflictKind](#metaxisdata-v1-ImIdentityConflictKind)
+    - [ImProvider](#metaxisdata-v1-ImProvider)
+  
+    - [ImAccountService](#metaxisdata-v1-ImAccountService)
+  
 - [v1/lineage_service.proto](#v1_lineage_service-proto)
     - [AnalysisScope](#metaxisdata-v1-AnalysisScope)
     - [AnalyzeSQLDiagnostic](#metaxisdata-v1-AnalyzeSQLDiagnostic)
@@ -1138,8 +1157,8 @@ QualityAgentChannel is one external application configured for the workspace.
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | last_error | [string](#string) |  | The last credential or connection failure recorded for this channel. |
-| caller_linked | [bool](#bool) |  | Whether the calling user has linked a Feishu identity to this channel. |
-| caller_display_name | [string](#string) |  | The linked Feishu display name of the calling user, when known. |
+| caller_linked | [bool](#bool) |  | Deprecated compatibility field: whether the calling user has an active alias on this channel. New clients read ImAccountService.ListImAccounts; a user linked on another agent&#39;s channel is still recognized there under D1 even when this per-channel field is false. |
+| caller_display_name | [string](#string) |  | Deprecated compatibility field: the calling user&#39;s current display name when caller_linked is true. |
 
 
 
@@ -1438,8 +1457,8 @@ owner can then use the bot&#39;s direct-message conversation.
 | TestQualityAgentChannel | [TestQualityAgentChannelRequest](#metaxisdata-v1-TestQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Test the channel&#39;s credentials by reading the bot identity from Feishu and recording it on the channel. A failed test is recorded in last_error and returned as an error. Administrator only. |
 | BindQualityAgentChannel | [BindQualityAgentChannelRequest](#metaxisdata-v1-BindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Bind a channel to an agent. The agent&#39;s owner or an administrator may bind; V1 allows one active channel per agent and one agent per channel. |
 | UnbindQualityAgentChannel | [UnbindQualityAgentChannelRequest](#metaxisdata-v1-UnbindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Unbind the channel from its agent. Revokes the channel&#39;s conversation bindings and cancels pending outbound messages. The agent&#39;s owner or an administrator may unbind. |
-| CreateQualityAgentLinkCode | [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest) | [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode) | Create a one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to the channel bot in a Feishu direct message; the adapter then binds that Feishu identity to the caller. Offline OAuth is out of scope for V1. |
-| UnlinkQualityAgentIdentity | [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Unlink the caller&#39;s own Feishu identity from a channel. If the caller is the agent owner, the direct-message binding is revoked too. |
+| CreateQualityAgentLinkCode | [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest) | [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode) | Deprecated: use ImAccountService.CreateImLinkCode. This compatibility wrapper creates a provider-level code narrowed to this channel and issuer. The caller sends &#34;link &lt;code&gt;&#34; to the channel bot in a direct message. |
+| UnlinkQualityAgentIdentity | [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Deprecated: use ImAccountService.UnlinkImAccount. The revoke is account-level: it removes every channel alias of the caller&#39;s account recognized on this channel, so other channels lose recognition too. |
 | ListQualityAgentGroupBindings | [ListQualityAgentGroupBindingsRequest](#metaxisdata-v1-ListQualityAgentGroupBindingsRequest) | [ListQualityAgentGroupBindingsResponse](#metaxisdata-v1-ListQualityAgentGroupBindingsResponse) | List the group chats bound to one agent. The owner or an administrator may list; pending bindings never process messages. |
 | GetQualityAgentGroupBinding | [GetQualityAgentGroupBindingRequest](#metaxisdata-v1-GetQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Read one group chat binding. The owner or an administrator may read. |
 | ApproveQualityAgentGroupBinding | [ApproveQualityAgentGroupBindingRequest](#metaxisdata-v1-ApproveQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Approve a pending group binding, or resume a suspended one. The owner, or an administrator when the agent has no active owner, may approve. |
@@ -13563,6 +13582,288 @@ A binding is what a login resolves against, so this is the read an administrator
 The account loses that way in but keeps every other one; nothing else about it changes. Deleting the last binding of an account whose password was replaced on adoption leaves it reachable only by an administrator resetting the password, so the caller is expected to confirm before doing it.
 
 It is gated by `update`, not `delete`, and the settings page hides the button behind the same permission: this edits a provider&#39;s configuration, and `delete` is reserved for removing a provider outright. |
+
+ 
+
+
+
+<a name="v1_im_account_service-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## v1/im_account_service.proto
+
+
+
+<a name="metaxisdata-v1-CreateImLinkCodeRequest"></a>
+
+### CreateImLinkCodeRequest
+CreateImLinkCodeRequest asks for a one-time provider-level link code.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: users/{user}. Must be the caller. |
+| provider | [ImProvider](#metaxisdata-v1-ImProvider) |  | The provider whose agent bots may redeem the code. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ImAccount"></a>
+
+### ImAccount
+ImAccount is one product-user IM account. It exposes no issuer, subject, open
+id or other platform identifier; those stay server-side.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: users/{user}/imAccounts/{account} |
+| provider | [ImProvider](#metaxisdata-v1-ImProvider) |  | The provider that issued the account. |
+| display_name | [string](#string) |  | The product display name snapshot for the account. It is display text only; recognition never matches on a name. |
+| link_method | [ImAccountLinkMethod](#metaxisdata-v1-ImAccountLinkMethod) |  | How the user proved control of the account. |
+| status | [ImAccountStatus](#metaxisdata-v1-ImAccountStatus) |  | Whether the account is active. Only active accounts are listed. |
+| linked_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the account was linked. |
+| recognized_channels | [ImAccountChannel](#metaxisdata-v1-ImAccountChannel) | repeated | The agent channels that currently recognize this account. Labels are for display; they carry no platform identifiers. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ImAccountChannel"></a>
+
+### ImAccountChannel
+ImAccountChannel is one agent channel whose bot recognizes an IM account. The
+label fields are display text and may be empty when a channel has no bound
+agent or bot name.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+| channel_display_name | [string](#string) |  |  |
+| bot_name | [string](#string) |  |  |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}; empty when unbound. |
+| agent_display_name | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ImIdentityConflict"></a>
+
+### ImIdentityConflict
+ImIdentityConflict is one identity conflict for an administrator to inspect.
+Migration rows carry the legacy row&#39;s resource id and the conflicting account
+identifiers; runtime rows carry the channel and no raw user identifiers.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| kind | [ImIdentityConflictKind](#metaxisdata-v1-ImIdentityConflictKind) |  |  |
+| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+| principal | [string](#string) |  | Format: users/{user}; set when the conflict names one product user. |
+| legacy_identity | [string](#string) |  | The resource id of the legacy quality_agent_external_identity row for a migration conflict; empty for a runtime conflict. |
+| tenant_key | [string](#string) |  | The legacy tenant key for a migration conflict; empty for a runtime conflict. |
+| union_id | [string](#string) |  | The legacy union id for a migration conflict; empty for a runtime conflict. |
+| reason | [string](#string) |  | A short machine-readable reason. |
+| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the conflict was first recorded. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ImLinkCode"></a>
+
+### ImLinkCode
+ImLinkCode is a one-time code shown to the signed-in user. The code and its
+command are credentials until they expire; the permanent audit ledger redacts
+both.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| code | [string](#string) |  | The short code the user sends after the &#34;link&#34; verb. |
+| link_command | [string](#string) |  | The complete direct-message command, e.g. &#34;link ABCD234567&#34;. |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the code stops working. |
+| provider | [ImProvider](#metaxisdata-v1-ImProvider) |  | The provider the code belongs to. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListImAccountsRequest"></a>
+
+### ListImAccountsRequest
+ListImAccountsRequest lists a user&#39;s active IM accounts.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: users/{user}. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListImAccountsResponse"></a>
+
+### ListImAccountsResponse
+ListImAccountsResponse is the account list and the redeemable providers.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| im_accounts | [ImAccount](#metaxisdata-v1-ImAccount) | repeated |  |
+| available_providers | [ImProvider](#metaxisdata-v1-ImProvider) | repeated | Providers with at least one enabled channel bound to an agent, i.e. the providers a link code can currently be redeemed on. Empty when the workspace has no usable agent channel. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListImIdentityConflictsRequest"></a>
+
+### ListImIdentityConflictsRequest
+ListImIdentityConflictsRequest lists identity conflicts.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. |
+| page_size | [int32](#int32) |  | The maximum number of conflicts to return. If unspecified, at most 50 are returned. The maximum value is 500; values above 500 are coerced to 500. |
+| page_token | [string](#string) |  | A page token, received from a previous ListImIdentityConflicts call. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListImIdentityConflictsResponse"></a>
+
+### ListImIdentityConflictsResponse
+ListImIdentityConflictsResponse is one page of conflicts.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| conflicts | [ImIdentityConflict](#metaxisdata-v1-ImIdentityConflict) | repeated |  |
+| next_page_token | [string](#string) |  | A token, which can be sent as page_token to retrieve the next page. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-UnlinkImAccountRequest"></a>
+
+### UnlinkImAccountRequest
+UnlinkImAccountRequest unlinks one IM account.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: users/{user}/imAccounts/{account} |
+| reason | [string](#string) |  | Why an administrator unlinked another user&#39;s account. Required when the caller is not the account&#39;s user; optional for self-service. |
+
+
+
+
+
+ 
+
+
+<a name="metaxisdata-v1-ImAccountLinkMethod"></a>
+
+### ImAccountLinkMethod
+ImAccountLinkMethod is how the user proved control of the IM account.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_ACCOUNT_LINK_METHOD_UNSPECIFIED | 0 |  |
+| IM_ACCOUNT_LINK_METHOD_DM_CODE | 1 |  |
+| IM_ACCOUNT_LINK_METHOD_MIGRATED | 2 |  |
+| IM_ACCOUNT_LINK_METHOD_OAUTH | 3 |  |
+
+
+
+<a name="metaxisdata-v1-ImAccountStatus"></a>
+
+### ImAccountStatus
+ImAccountStatus is whether the linked account is active.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_ACCOUNT_STATUS_UNSPECIFIED | 0 |  |
+| IM_ACCOUNT_STATUS_ACTIVE | 1 |  |
+| IM_ACCOUNT_STATUS_REVOKED | 2 |  |
+
+
+
+<a name="metaxisdata-v1-ImIdentityConflictKind"></a>
+
+### ImIdentityConflictKind
+ImIdentityConflictKind names what produced a conflict.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED | 0 |  |
+| IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL | 1 | Two legacy per-channel links on the same IM account belonged to different product users. The migration kept both as fallback accounts and left this row for an administrator to resolve. |
+| IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH | 2 | A channel alias and the stable account key resolved to different accounts. The resolver failed closed and kept this row for inspection. |
+| IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT | 3 | A stable account would have received a second alias in a channel where the same principal already has another active alias. The resolver did not create it automatically. |
+
+
+
+<a name="metaxisdata-v1-ImProvider"></a>
+
+### ImProvider
+ImProvider is the instant-messaging platform a linked account belongs to.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| IM_PROVIDER_UNSPECIFIED | 0 |  |
+| IM_PROVIDER_FEISHU | 1 |  |
+| IM_PROVIDER_DINGTALK | 2 |  |
+| IM_PROVIDER_WECOM | 3 |  |
+| IM_PROVIDER_SLACK | 4 |  |
+| IM_PROVIDER_MSTEAMS | 5 |  |
+
+
+ 
+
+ 
+
+
+<a name="metaxisdata-v1-ImAccountService"></a>
+
+### ImAccountService
+ImAccountService manages the IM accounts a product user has linked to their
+account. Linking is optional: it never grants product permissions, owner
+authority or a login, and product features keep working without any link.
+
+One linked account is an IM platform account within an issuer (for Feishu, a
+tenant/developer scope); channel-local identifiers are aliases. A user may
+link several accounts and unlink one without touching the others.
+
+No method carries a (metaxisdata.v1.permission) annotation except the admin
+conflict read: the same call serves a user managing their own account and an
+administrator acting for another user, so each handler scopes its query and
+authorizes the widen itself. The widen checks use metaxisdata.users.get or
+metaxisdata.users.update for reading another user&#39;s accounts and
+metaxisdata.users.update for unlinking them.
+
+| Method Name | Request Type | Response Type | Description |
+| ----------- | ------------ | ------------- | ------------|
+| ListImAccounts | [ListImAccountsRequest](#metaxisdata-v1-ListImAccountsRequest) | [ListImAccountsResponse](#metaxisdata-v1-ListImAccountsResponse) | List a user&#39;s active linked IM accounts. The caller may read their own accounts; reading another user&#39;s accounts requires metaxisdata.users.get or metaxisdata.users.update. The response also names the providers the workspace can currently redeem, i.e. providers with an enabled channel bound to an agent. |
+| CreateImLinkCode | [CreateImLinkCodeRequest](#metaxisdata-v1-CreateImLinkCodeRequest) | [ImLinkCode](#metaxisdata-v1-ImLinkCode) | Create a provider-level one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to any agent bot of that provider in a direct message. Only the user may create a code for their own account; an administrator cannot bind an account on someone else&#39;s behalf. |
+| UnlinkImAccount | [UnlinkImAccountRequest](#metaxisdata-v1-UnlinkImAccountRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Unlink one of a user&#39;s IM accounts, revoking every channel alias it owns. The caller may unlink their own account; unlinking another user&#39;s account requires metaxisdata.users.update and a reason. The account&#39;s owner DM bindings are revoked; group rooms and history stay. |
+| ListImIdentityConflicts | [ListImIdentityConflictsRequest](#metaxisdata-v1-ListImIdentityConflictsRequest) | [ListImIdentityConflictsResponse](#metaxisdata-v1-ListImIdentityConflictsResponse) | List the identity conflicts found while migrating legacy per-channel links and while resolving messages. Administrator only. A migration conflict is one legacy link for an IM account that was linked to more than one product user; the resolver keeps each row on its original channel as a fallback account and records the conflict for manual correction. |
 
  
 

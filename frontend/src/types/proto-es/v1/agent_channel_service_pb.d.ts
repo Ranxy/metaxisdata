@@ -113,14 +113,18 @@ export declare type QualityAgentChannel = Message<"metaxisdata.v1.QualityAgentCh
   lastError: string;
 
   /**
-   * Whether the calling user has linked a Feishu identity to this channel.
+   * Deprecated compatibility field: whether the calling user has an active
+   * alias on this channel. New clients read ImAccountService.ListImAccounts;
+   * a user linked on another agent's channel is still recognized there under
+   * D1 even when this per-channel field is false.
    *
    * @generated from field: bool caller_linked = 17;
    */
   callerLinked: boolean;
 
   /**
-   * The linked Feishu display name of the calling user, when known.
+   * Deprecated compatibility field: the calling user's current display name
+   * when caller_linked is true.
    *
    * @generated from field: string caller_display_name = 18;
    */
@@ -1018,12 +1022,12 @@ export declare const AgentChannelService: GenService<{
     output: typeof QualityAgentChannelSchema;
   },
   /**
-   * Create a one-time link code for the caller. The caller sends
-   * "link <code>" to the channel bot in a Feishu direct message; the adapter
-   * then binds that Feishu identity to the caller. Offline OAuth is out of
-   * scope for V1.
+   * Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+   * wrapper creates a provider-level code narrowed to this channel and issuer.
+   * The caller sends "link <code>" to the channel bot in a direct message.
    *
    * @generated from rpc metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode
+   * @deprecated
    */
   createQualityAgentLinkCode: {
     methodKind: "unary";
@@ -1031,10 +1035,12 @@ export declare const AgentChannelService: GenService<{
     output: typeof QualityAgentLinkCodeSchema;
   },
   /**
-   * Unlink the caller's own Feishu identity from a channel. If the caller is the
-   * agent owner, the direct-message binding is revoked too.
+   * Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+   * account-level: it removes every channel alias of the caller's account
+   * recognized on this channel, so other channels lose recognition too.
    *
    * @generated from rpc metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity
+   * @deprecated
    */
   unlinkQualityAgentIdentity: {
     methodKind: "unary";

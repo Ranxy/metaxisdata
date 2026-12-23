@@ -1550,6 +1550,9 @@ message QualityAgentMessage {
   // The external platform sender identifier (open_id) for a guest/external row;
   // empty when the sender has a principal.
   string sender_external_id = 28;
+  // Product principal who spoke this owner-lane ASK/CHANNEL human row; zero for
+  // model/runner/subagent rows and rows whose speaker was not recorded.
+  int32 sender_principal_id = 29;
 }
 
 // QualityMemoryKind is what a memory records. Only deterministic asset facts are

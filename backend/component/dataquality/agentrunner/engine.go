@@ -85,6 +85,9 @@ type Store interface {
 	UpdateQualityAgentSystemMessage(ctx context.Context, sessionID int64, content string) (bool, error)
 	GetUserByID(ctx context.Context, id int) (*store.UserMessage, error)
 	GetQualityAgentByID(ctx context.Context, id int64) (*store.QualityAgentMessage, error)
+	ListQualityAgentDatabases(ctx context.Context, agentID int64) ([]string, error)
+	CountQualityRules(ctx context.Context, find *store.FindQualityRuleMessage) (int, error)
+	ListQualityAgents(ctx context.Context) ([]*store.QualityAgentMessage, error)
 	QualityAgentEnrollmentSummary(ctx context.Context, workspaceID string, agentID int64) ([]*store.QualityAgentDatabaseEnrollmentSummary, error)
 	ListQualityAgentEnrollments(ctx context.Context, find *store.FindQualityAgentEnrollmentMessage) ([]*store.QualityAgentEnrollmentMessage, error)
 	ListQualitySuggestions(ctx context.Context, find *store.FindQualitySuggestionMessage) ([]*store.QualitySuggestionMessage, error)
@@ -496,11 +499,21 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	cases := e.openCases(ctx, session)
 	requests := e.openRequests(ctx, session)
 	instruction := wakePrompt(session, wake, pending, agent, cases, requests, e.participation(ctx, session), e.now())
+	var speakers []ownerSpeaker
+	if isLeadSession(session) {
+		speakers, err = e.resolveOwnerSpeakers(ctx, agent, pending)
+		if err != nil {
+			return Outcome{}, err
+		}
+	}
 	if systemChanged {
 		// The stored system prompt was rewritten on this wake. The notice is part of
 		// the wake message, so the transcript stays append-only and the model is told
 		// once that earlier statements about its abilities may be stale.
 		instruction = configurationChangeNotice(agent) + "\n\n" + instruction
+	}
+	if block := renderOwnerSpeakers(speakers); block != "" {
+		instruction = instruction + "\n\n" + block
 	}
 	wakeRow, err := e.appendMessage(ctx, session, &store.QualityAgentTranscriptMessage{
 		Wake:           wake,
@@ -512,7 +525,7 @@ func (e *Engine) Wake(ctx context.Context, session *store.QualityAgentSessionMes
 	if err != nil {
 		return Outcome{}, err
 	}
-	outcome, err := e.runWake(ctx, session, agent, wake, system, pending, wakeStartedAt, options)
+	outcome, err := e.runWake(ctx, session, agent, wake, system, pending, speakers, wakeStartedAt, options)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -585,7 +598,7 @@ func (e *Engine) collabWake(ctx context.Context, session *store.QualityAgentSess
 		return Outcome{}, err
 	}
 	e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeStarted)
-	outcome, wakeErr := e.modelWake(ctx, session, agent, wake, system, nil, config, options)
+	outcome, wakeErr := e.modelWake(ctx, session, agent, wake, system, nil, nil, config, options)
 	if wakeErr != nil {
 		e.metrics.CountAgentCollabWake(metrics.AgentCollabWakeFailed)
 		return Outcome{}, wakeErr
@@ -750,11 +763,11 @@ func earliestCaseAction(cases []*store.QualityAgentCaseMessage, now time.Time) *
 }
 
 // runWake selects the model wake or the deterministic survey.
-func (e *Engine) runWake(ctx context.Context, session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, wake int32, system *store.QualityAgentTranscriptMessage, pending []*store.QualityAgentTranscriptMessage, wakeStartedAt time.Time, options Options) (Outcome, error) {
+func (e *Engine) runWake(ctx context.Context, session *store.QualityAgentSessionMessage, agent *store.QualityAgentMessage, wake int32, system *store.QualityAgentTranscriptMessage, pending []*store.QualityAgentTranscriptMessage, speakers []ownerSpeaker, wakeStartedAt time.Time, options Options) (Outcome, error) {
 	if e.resolveModel != nil && e.chat != nil {
 		config, ok, err := e.resolveModel(ctx, agent)
 		if err == nil && ok {
-			outcome, wakeErr := e.modelWake(ctx, session, agent, wake, system, pending, config, options)
+			outcome, wakeErr := e.modelWake(ctx, session, agent, wake, system, pending, speakers, config, options)
 			// Automatic adoption follows any target wake that queued a draft, not just a triage
 			// wake: a monitoring wake drafts only when its check cannot express the intent, and
 			// the same guardrails (mode, confidence, allowlist, critical switch, scope, daily
@@ -801,6 +814,7 @@ func (e *Engine) modelWake(
 	wake int32,
 	system *store.QualityAgentTranscriptMessage,
 	pending []*store.QualityAgentTranscriptMessage,
+	speakers []ownerSpeaker,
 	config llm.ResolvedConfig,
 	options Options,
 ) (Outcome, error) {
@@ -851,11 +865,12 @@ func (e *Engine) modelWake(
 	// The control tools write this state; the wake applies it once, after the loop.
 	askedByOwner := ownerAsked(pending)
 	control := &wakeControl{
-		wake:         wake,
-		ownerAsked:   askedByOwner,
-		fileDelivery: options.SandboxEnabled,
-		fileLimits:   options.FileLimits,
-		reportLimits: options.ReportLimits,
+		wake:          wake,
+		ownerAsked:    askedByOwner,
+		ownerSpeakers: speakers,
+		fileDelivery:  options.SandboxEnabled,
+		fileLimits:    options.FileLimits,
+		reportLimits:  options.ReportLimits,
 	}
 	set, err := e.toolSet(session, sessionAgent, control, options)
 	if err != nil {

@@ -118,16 +118,17 @@ func TestQualityAgentOutboxEligibilitySkipsFeishuOriginAndInternalRows(t *testin
 	}))
 }
 
-func TestNewQualityAgentLinkCodeUsesTheUnambiguousAlphabet(t *testing.T) {
+func TestNewImLinkCodeUsesTheUnambiguousAlphabet(t *testing.T) {
 	t.Parallel()
 
 	seen := map[string]bool{}
 	for range 20 {
-		code, err := newQualityAgentLinkCode()
+		code, err := newImLinkCode()
 		require.NoError(t, err)
-		require.Len(t, code, QualityAgentLinkCodeLength)
+		require.Len(t, code, ImLinkCodeLength)
+		require.Equal(t, 10, ImLinkCodeLength, "the provider-level code carries 50 bits")
 		for _, char := range code {
-			require.Contains(t, QualityAgentLinkCodeAlphabet, string(char))
+			require.Contains(t, ImLinkCodeAlphabet, string(char))
 		}
 		require.False(t, seen[code], "codes must be unique enough to be single-use")
 		seen[code] = true

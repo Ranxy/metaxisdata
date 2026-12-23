@@ -7,6 +7,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
+	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
@@ -56,14 +57,25 @@ func (s *DataQualityService) HandleCardAction(ctx context.Context, channel *stor
 	if binding == nil || binding.ChannelID != channel.ID {
 		return agentim.EventOutcome{Ignored: true, Reason: "the approval belongs to another channel"}, nil
 	}
-	identity, err := s.store.GetQualityAgentExternalIdentity(ctx, channel.ID, action.OperatorOpenID)
+	resolution, err := s.store.ResolveImIdentity(ctx, &store.ImResolveInput{
+		Channel: channel,
+		Sender: imidentity.Sender{
+			Key: imidentity.IdentityKey{
+				Provider: imidentity.ProviderFromChannel(channel.Provider),
+				Issuer:   channel.TenantKey,
+				Subject:  action.OperatorUnionID,
+			},
+			AliasKind: imidentity.AliasKindOpenID,
+			Alias:     action.OperatorOpenID,
+		},
+	})
 	if err != nil {
 		return agentim.EventOutcome{}, err
 	}
-	if identity == nil {
-		return agentim.EventOutcome{Ignored: true, Reason: "the operator is not linked to a product account"}, nil
+	if resolution.Status != imidentity.StatusLinked {
+		return agentim.EventOutcome{Ignored: true, Reason: "the operator is not a verified linked product user"}, nil
 	}
-	operator, err := s.store.GetUserByID(ctx, int(identity.PrincipalID))
+	operator, err := s.store.GetUserByID(ctx, int(resolution.PrincipalID))
 	if err != nil {
 		return agentim.EventOutcome{}, err
 	}

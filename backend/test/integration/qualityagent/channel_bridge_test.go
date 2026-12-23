@@ -216,20 +216,30 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	// A one-time code sent to the bot links a new Feishu identity, updates the
 	// owner DM's p2p binding and confirms by direct message.
 	ownerID := int32(fixture.owner.ID)
-	code, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, fixture.agent.env.workspaceID, fixture.channel.ID, ownerID)
+	code, err := testEnv.Store.CreateImLinkCode(ctx, &store.CreateImLinkCodeInput{
+		WorkspaceID:     fixture.agent.env.workspaceID,
+		PrincipalID:     ownerID,
+		Provider:        storepb.ImProvider_IM_PROVIDER_FEISHU,
+		TargetChannelID: &fixture.channel.ID,
+		TargetIssuer:    "tenant_it",
+	})
 	require.NoError(t, err)
 	const (
 		p2pOpenID = "ou_it_bridge_owner"
 		p2pChatID = "oc_it_bridge_p2p"
 	)
 	linkEvent := p2pEvent(fixture.channel, p2pOpenID, p2pChatID, "om_it_bridge_link", "link "+code.Code)
+	linkEvent.Message.SenderUnionID = fixture.ownerUnionID
 	outcome, err := bridge.Process(ctx, fixture.channel, linkEvent, nil)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "the link command was ignored: %s", outcome.Reason)
-	linked, err := testEnv.Store.GetQualityAgentExternalIdentity(ctx, fixture.channel.ID, p2pOpenID)
+	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, ownerID)
 	require.NoError(t, err)
-	require.NotNil(t, linked)
-	require.Equal(t, ownerID, linked.PrincipalID)
+	require.Contains(t, links, fixture.channel.ID)
+	require.Equal(t, ownerID, links[fixture.channel.ID].PrincipalID)
+	accounts, err := testEnv.Store.ListImAccountsByPrincipal(ctx, ownerID)
+	require.NoError(t, err)
+	require.Len(t, accounts, 1, "linking the same stable account adds an alias, not a second account")
 	binding, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
 	require.NoError(t, err)
 	require.NotNil(t, binding)
@@ -240,6 +250,7 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	require.Equal(t, p2pChatID, sent[0].chatID)
 	require.Equal(t, "post", sent[0].kind)
 	require.Contains(t, sent[0].text, "linked")
+	require.Contains(t, sent[0].text, "Channel Owner", "the receipt names the linked product account")
 
 	// An owner question enters the LEAD conversation with origin CHANNEL and the
 	// pre-inserted room link; no echo is queued.

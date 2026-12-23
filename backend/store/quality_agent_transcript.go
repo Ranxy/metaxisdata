@@ -43,6 +43,9 @@ type QualityAgentTranscriptMessage struct {
 	RoomMessageID *int64
 	// SenderExternalID is the platform identity of an external sender.
 	SenderExternalID string
+	// SenderPrincipalID is the product principal who spoke this owner-lane ASK or
+	// CHANNEL row; nil for model/runner rows and rows recorded before the column.
+	SenderPrincipalID *int32
 	// Attachments are the files this row delivers, in render order. Only an
 	// ASSISTANT/OWNER row may carry them; the append validates it.
 	Attachments []*QualityAgentFile
@@ -55,7 +58,7 @@ type QualityAgentTranscriptMessage struct {
 const qualityAgentTranscriptColumns = `id, session_id, workspace_id, seq, wake, turn, role,
 	origin, content, reasoning, tool_calls, tool_call_id, tool_name, reference, tokens, error,
 	truncated, idempotency_key, sender_session_id, sender_name, intent, audience, reply_to,
-	room_message_id, sender_external_id, created_at`
+	room_message_id, sender_external_id, sender_principal_id, created_at`
 
 // GetQualityAgentTranscriptMessageByKey returns the row a retried write already
 // appended. The API uses it to make an answer or dismissal idempotent before the
@@ -204,17 +207,17 @@ func (s *Store) appendQualityAgentTranscriptTx(ctx context.Context, tx *sql.Tx, 
 			(session_id, workspace_id, seq, wake, turn, role, origin, content, reasoning,
 			 tool_calls, tool_call_id, tool_name, reference, tokens, error, truncated, idempotency_key,
 			 sender_session_id, sender_name, intent, audience, reply_to,
-			 room_message_id, sender_external_id)
+			 room_message_id, sender_external_id, sender_principal_id)
 		VALUES ($1, $2,
 			(SELECT COALESCE(MAX(seq), 0) + 1 FROM quality_agent_message WHERE session_id = $1),
-			$3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+			$3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
 		RETURNING `+qualityAgentTranscriptColumns,
 		input.SessionID, input.WorkspaceID, input.Wake, input.Turn, int16(input.Role),
 		int16(input.Origin), input.Content, input.Reasoning, toolCalls, input.ToolCallID,
 		input.ToolName, input.Reference, input.Tokens, input.Error, input.Truncated,
 		input.IdempotencyKey, input.SenderSessionID, input.SenderName,
 		int16(input.Intent), int16(input.Audience), input.ReplyTo,
-		input.RoomMessageID, input.SenderExternalID))
+		input.RoomMessageID, input.SenderExternalID, input.SenderPrincipalID))
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to append the session message")
 	}
@@ -468,6 +471,7 @@ func scanQualityAgentTranscript(scanner rowScanner) (*QualityAgentTranscriptMess
 		intent    int16
 		audience  int16
 		roomID    sql.NullInt64
+		speakerID sql.NullInt32
 	)
 	if err := scanner.Scan(
 		&message.ID, &message.SessionID, &message.WorkspaceID, &message.Seq, &message.Wake,
@@ -475,7 +479,7 @@ func scanQualityAgentTranscript(scanner rowScanner) (*QualityAgentTranscriptMess
 		&message.ToolCallID, &message.ToolName, &message.Reference, &message.Tokens,
 		&message.Error, &message.Truncated, &message.IdempotencyKey, &senderID,
 		&message.SenderName, &intent, &audience, &message.ReplyTo,
-		&roomID, &message.SenderExternalID, &message.CreatedAt,
+		&roomID, &message.SenderExternalID, &speakerID, &message.CreatedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -490,6 +494,10 @@ func scanQualityAgentTranscript(scanner rowScanner) (*QualityAgentTranscriptMess
 	if roomID.Valid {
 		value := roomID.Int64
 		message.RoomMessageID = &value
+	}
+	if speakerID.Valid {
+		value := speakerID.Int32
+		message.SenderPrincipalID = &value
 	}
 	toolCallList := &storepb.QualityToolCallList{}
 	if len(toolCalls) > 0 && string(toolCalls) != "{}" {

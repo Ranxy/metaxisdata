@@ -144,10 +144,8 @@ func TestQualityAgentGroupMessageBridgeEndToEnd(t *testing.T) {
 	conversationID := fixture.conversation.ID
 	member := fixture.addMember(t, "bridge-member")
 	memberOpenID := fmt.Sprintf("ou_it_group_member_%d", fixtureSequence.Add(1))
-	memberLink, err := testEnv.Store.CreateQualityAgentLinkCode(ctx, fixture.agent.env.workspaceID, channel.ID, int32(member.ID))
-	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeQualityAgentLinkCode(ctx, channel.ID, memberLink.Code, memberOpenID, "on_it_group_member", "tenant_it", "Group Member")
-	require.NoError(t, err)
+	memberUnionID := fmt.Sprintf("on_it_group_member_%d", fixtureSequence.Add(1))
+	linkChannelAccount(t, channel, int32(member.ID), memberOpenID, memberUnionID)
 
 	unread := func(includeGuests bool) []*store.QualityAgentRoomMessage {
 		messages, listErr := testEnv.Store.ListQualityAgentUnreadGroupMessages(ctx, agentID, conversationID, 0, includeGuests, 100)

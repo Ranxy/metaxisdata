@@ -46,17 +46,17 @@
       >
         <Card>
           <CardHeader>
-            <CardTitle>{{ t("qualityAgentChannels.channelCardTitle") }}</CardTitle>
-            <CardDescription>{{ t("qualityAgentChannels.channelCardHint") }}</CardDescription>
+            <CardTitle>{{ t("qualityAgentChannels.channelCardTitle", { provider: channelProviderLabel }) }}</CardTitle>
+            <CardDescription>{{ t("qualityAgentChannels.channelCardHint", { provider: channelProviderLabel }) }}</CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
             <div
               v-if="!boundChannel"
               class="rounded-lg border border-dashed p-6 text-center"
             >
-              <p class="font-medium">{{ t("qualityAgentChannels.unboundTitle") }}</p>
+              <p class="font-medium">{{ t("qualityAgentChannels.unboundTitle", { provider: channelProviderLabel }) }}</p>
               <p class="mt-1 text-sm text-muted-foreground">
-                {{ t("qualityAgentChannels.unboundHint") }}
+                {{ t("qualityAgentChannels.unboundHint", { provider: channelProviderLabel }) }}
               </p>
               <Button
                 v-if="canManageChannels"
@@ -114,24 +114,29 @@
           </CardHeader>
           <CardContent class="space-y-3">
             <div
-              v-if="boundChannel.callerLinked"
+              v-if="linkedAccounts.length > 0"
               class="flex flex-wrap items-center justify-between gap-3"
             >
-              <div class="flex items-center gap-2">
-                <Badge variant="default">
-                  <Check class="mr-1 h-3 w-3" />
-                  {{ t("qualityAgentChannels.linked") }}
-                </Badge>
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">{{ channelProviderLabel }}</Badge>
                 <span class="text-sm">
-                  {{ boundChannel.callerDisplayName || t("qualityAgentChannels.linkedFallback") }}
+                  {{ t("linkedImAccounts.linkedAs", { name: linkedAccountName }) }}
+                  <span
+                    v-if="additionalAccountCount > 0"
+                    class="text-muted-foreground"
+                  >
+                    · {{ t("linkedImAccounts.moreAccounts", { count: additionalAccountCount }) }}
+                  </span>
                 </span>
               </div>
               <Button
                 variant="outline"
                 size="sm"
-                @click="unlinkOpen = true"
+                as-child
               >
-                {{ t("qualityAgentChannels.unlink") }}
+                <RouterLink :to="{ name: 'LinkedImAccounts' }">
+                  {{ t("qualityAgentChannels.identityManage") }}
+                </RouterLink>
               </Button>
             </div>
             <div
@@ -139,17 +144,18 @@
               class="flex flex-wrap items-center justify-between gap-3"
             >
               <div class="flex items-center gap-2">
-                <Badge variant="secondary">{{ t("qualityAgentChannels.notLinked") }}</Badge>
+                <Badge variant="secondary">{{ t("linkedImAccounts.notLinked") }}</Badge>
                 <span class="text-sm text-muted-foreground">
-                  {{ t("qualityAgentChannels.notLinkedHint") }}
+                  {{ t("qualityAgentChannels.identityNotLinkedHint") }}
                 </span>
               </div>
               <Button
                 size="sm"
-                @click="openLinkDialog"
+                as-child
               >
-                <Link2 class="mr-2 h-4 w-4" />
-                {{ t("qualityAgentChannels.connect") }}
+                <RouterLink :to="{ name: 'LinkedImAccounts' }">
+                  {{ t("qualityAgentChannels.identityManage") }}
+                </RouterLink>
               </Button>
             </div>
             <p class="text-xs text-muted-foreground">
@@ -408,93 +414,6 @@
     </PageState>
 
     <Dialog
-      :open="linkOpen"
-      @update:open="linkOpen = $event"
-    >
-      <DialogContent class="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{{ t("qualityAgentChannels.linkCodeTitle") }}</DialogTitle>
-          <DialogDescription>{{ t("qualityAgentChannels.linkCodeDescription") }}</DialogDescription>
-        </DialogHeader>
-        <div class="space-y-4">
-          <div
-            v-if="!linkCode"
-            class="flex justify-end"
-          >
-            <Button
-              :disabled="linkCodeLoading"
-              @click="generateLinkCode"
-            >
-              {{ t("qualityAgentChannels.generateCode") }}
-            </Button>
-          </div>
-          <template v-else>
-            <div class="space-y-1">
-              <Label>{{ t("qualityAgentChannels.sendCommand") }}</Label>
-              <div class="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
-                <code class="min-w-0 flex-1 truncate font-mono text-sm">{{ linkCode.linkCommand }}</code>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  @click="copyCommand"
-                >
-                  <Copy class="mr-1 h-3.5 w-3.5" />
-                  {{ copied ? t("common.copied") : t("common.copy") }}
-                </Button>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                {{ t("qualityAgentChannels.codeExpires", { time: formatDateTime(linkCode.expiresAt, locale) }) }}
-              </p>
-            </div>
-            <Alert v-if="linkError">
-              <AlertTriangle class="h-4 w-4" />
-              <AlertDescription>{{ linkError }}</AlertDescription>
-            </Alert>
-            <div class="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                :disabled="linkChecking"
-                @click="checkLinkStatus"
-              >
-                {{ linkChecking ? t("common.loading") : t("qualityAgentChannels.checkStatus") }}
-              </Button>
-              <Button @click="linkOpen = false">
-                {{ t("common.close") }}
-              </Button>
-            </div>
-          </template>
-        </div>
-      </DialogContent>
-    </Dialog>
-
-    <Dialog
-      :open="unlinkOpen"
-      @update:open="unlinkOpen = $event"
-    >
-      <DialogContent class="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{{ t("qualityAgentChannels.unlinkTitle") }}</DialogTitle>
-          <DialogDescription>{{ t("qualityAgentChannels.unlinkDescription") }}</DialogDescription>
-        </DialogHeader>
-        <div class="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            @click="unlinkOpen = false"
-          >
-            {{ t("common.cancel") }}
-          </Button>
-          <Button
-            variant="destructive"
-            :disabled="unlinking"
-            @click="unlink"
-          >
-            {{ t("qualityAgentChannels.unlink") }}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-
-    <Dialog
       :open="transferOpen"
       @update:open="transferOpen = $event"
     >
@@ -566,13 +485,12 @@
 
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
-import { AlertTriangle, Check, Copy, Link2, RefreshCcw } from "lucide-vue-next";
+import { AlertTriangle, RefreshCcw } from "lucide-vue-next";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import {
   approveQualityAgentGroupBinding,
-  createQualityAgentLinkCode,
   listQualityAgentChannels,
   listQualityAgentGroupBindings,
   QualityAgentChannelStatus,
@@ -583,13 +501,13 @@ import {
   QualityAgentGroupBindingSchema,
   revokeQualityAgentGroupBinding,
   suspendQualityAgentGroupBinding,
-  unlinkQualityAgentIdentity,
   updateQualityAgentGroupBinding,
 } from "@/api/agent-channel";
 import {
   getQualityAgent,
   transferQualityAgentOwnership,
 } from "@/api/data-quality";
+import { listImAccounts } from "@/api/im-account";
 import { listAllUsers } from "@/api/user";
 import PageState from "@/components/common/PageState.vue";
 import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
@@ -621,13 +539,19 @@ import {
 } from "@/components/ui/select";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { notify } from "@/lib/notify";
-import type {
-  QualityAgentGroupBinding,
-  QualityAgentLinkCode,
-} from "@/types/proto-es/v1/agent_channel_service_pb";
+import { useAuthStore } from "@/store/modules/auth";
+import type { QualityAgentGroupBinding } from "@/types/proto-es/v1/agent_channel_service_pb";
 import type { QualityAgent } from "@/types/proto-es/v1/data_quality_service_pb";
+import {
+  type ImAccount,
+  ImAccountStatus,
+  ImProvider,
+} from "@/types/proto-es/v1/im_account_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
-import { formatDateTime } from "@/utils/datetime";
+import {
+  imProviderFromChannelProvider,
+  imProviderLabelKey,
+} from "@/utils/imAccount";
 import {
   qualityAgentGroupBindingStatusKey,
   qualityAgentGroupBindingStatusVariant,
@@ -636,10 +560,11 @@ import {
   qualityAgentWakePolicyKey,
 } from "@/utils/qualityAgent";
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const { formatError } = useErrorMessage();
+const authStore = useAuthStore();
 
 const agentId = computed(() => String(route.params.agentId));
 const agentName = computed(() =>
@@ -650,6 +575,7 @@ const loading = ref(true);
 const error = ref("");
 const agent = ref<QualityAgent>();
 const channels = ref<Awaited<ReturnType<typeof listQualityAgentChannels>>>([]);
+const myAccounts = ref<ImAccount[]>([]);
 const users = ref<User[]>([]);
 const usersLoading = ref(false);
 const groupBindings = ref<QualityAgentGroupBinding[]>([]);
@@ -657,6 +583,34 @@ const busyGroupBinding = ref("");
 
 const boundChannel = computed(() =>
   channels.value.find((channel) => channel.agent === agentName.value)
+);
+const channelProviderLabel = computed(() =>
+  boundChannel.value
+    ? t(
+        imProviderLabelKey(
+          imProviderFromChannelProvider(boundChannel.value.provider)
+        )
+      )
+    : t("imAccount.provider.unknown")
+);
+const linkedProvider = computed<ImProvider>(() =>
+  boundChannel.value
+    ? imProviderFromChannelProvider(boundChannel.value.provider)
+    : ImProvider.UNSPECIFIED
+);
+const linkedAccounts = computed(() =>
+  myAccounts.value.filter(
+    (account) =>
+      account.provider === linkedProvider.value &&
+      account.status === ImAccountStatus.ACTIVE
+  )
+);
+const linkedAccountName = computed(() => {
+  const first = linkedAccounts.value[0];
+  return first ? first.displayName || t("linkedImAccounts.unnamedAccount") : "";
+});
+const additionalAccountCount = computed(() =>
+  Math.max(linkedAccounts.value.length - 1, 0)
 );
 const canManageChannels = computed(
   () => agent.value?.viewerPermissions?.canManageChannels ?? false
@@ -708,14 +662,6 @@ const transferOwnerLabel = computed(() => {
   return user?.title || user?.email || transferOwner.value;
 });
 
-const linkOpen = ref(false);
-const linkCode = ref<QualityAgentLinkCode>();
-const linkCodeLoading = ref(false);
-const linkChecking = ref(false);
-const linkError = ref("");
-const copied = ref(false);
-const unlinkOpen = ref(false);
-const unlinking = ref(false);
 const transferOpen = ref(false);
 const transferring = ref(false);
 const transferError = ref("");
@@ -730,24 +676,27 @@ const revokeChatLabel = computed(() => {
   }
   return target.chatTitle || target.chatId || target.name;
 });
-let copiedTimer: number | undefined;
-
 async function load() {
   loading.value = true;
   error.value = "";
   try {
     const nextAgent = await getQualityAgent(agentName.value);
-    const [nextChannels, nextGroupBindings] = await Promise.all([
+    const currentUser = authStore.user?.name ?? "";
+    const [nextChannels, nextGroupBindings, nextAccounts] = await Promise.all([
       listQualityAgentChannels(),
       nextAgent.viewerPermissions?.canReadConversation
         ? listQualityAgentGroupBindings(nextAgent.name, {
             includeInactive: true,
           })
         : Promise.resolve([]),
+      currentUser
+        ? listImAccounts(currentUser)
+        : Promise.resolve({ imAccounts: [], availableProviders: [] }),
     ]);
     agent.value = nextAgent;
     channels.value = nextChannels;
     groupBindings.value = nextGroupBindings;
+    myAccounts.value = nextAccounts.imAccounts;
     if (nextAgent.viewerPermissions?.canTransferOwnership) {
       usersLoading.value = true;
       try {
@@ -895,76 +844,6 @@ async function confirmRevokeGroup() {
     revokeError.value = formatError(err);
   } finally {
     revoking.value = false;
-  }
-}
-
-async function openLinkDialog() {
-  linkOpen.value = true;
-  linkCode.value = undefined;
-  linkError.value = "";
-  copied.value = false;
-}
-
-async function generateLinkCode() {
-  if (!boundChannel.value) {
-    return;
-  }
-  linkCodeLoading.value = true;
-  linkError.value = "";
-  try {
-    linkCode.value = await createQualityAgentLinkCode(boundChannel.value.name);
-  } catch (err) {
-    linkError.value = formatError(err);
-  } finally {
-    linkCodeLoading.value = false;
-  }
-}
-
-async function copyCommand() {
-  if (!linkCode.value) {
-    return;
-  }
-  await navigator.clipboard.writeText(linkCode.value.linkCommand);
-  copied.value = true;
-  window.clearTimeout(copiedTimer);
-  copiedTimer = window.setTimeout(() => {
-    copied.value = false;
-  }, 2000);
-}
-
-async function checkLinkStatus() {
-  linkChecking.value = true;
-  linkError.value = "";
-  try {
-    const nextChannels = await listQualityAgentChannels();
-    channels.value = nextChannels;
-    if (boundChannel.value?.callerLinked) {
-      linkOpen.value = false;
-      notify.success(t("qualityAgentChannels.linkedSuccess"));
-    } else {
-      linkError.value = t("qualityAgentChannels.linkNotYet");
-    }
-  } catch (err) {
-    linkError.value = formatError(err);
-  } finally {
-    linkChecking.value = false;
-  }
-}
-
-async function unlink() {
-  if (!boundChannel.value) {
-    return;
-  }
-  unlinking.value = true;
-  try {
-    await unlinkQualityAgentIdentity(boundChannel.value.name);
-    unlinkOpen.value = false;
-    notify.success(t("qualityAgentChannels.unlinkedSuccess"));
-    await load();
-  } catch (err) {
-    notify.error(formatError(err));
-  } finally {
-    unlinking.value = false;
   }
 }
 

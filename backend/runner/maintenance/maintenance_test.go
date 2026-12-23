@@ -179,6 +179,10 @@ func (f *fakeStore) DeleteExpiredDataQualityLLMCache(ctx context.Context, cutoff
 	return f.delete(ctx, "data_quality_llm_cache", cutoff)
 }
 
+func (f *fakeStore) DeleteExpiredImLinkCodes(ctx context.Context, cutoff time.Time) (int64, error) {
+	return f.delete(ctx, "im_link_codes", cutoff)
+}
+
 func (f *fakeStore) PruneNotificationDeliveries(ctx context.Context, before time.Time) (int64, error) {
 	return f.delete(ctx, "notification_deliveries", before)
 }
@@ -596,6 +600,19 @@ func TestRunOncePrunesDataQualityRetention(t *testing.T) {
 	require.Equal(t, passTime.Add(-qualityProfileRetention), stores.cutoff("column_profiles"))
 	require.Equal(t, passTime.Add(-qualityLLMCacheRetention), stores.cutoff("data_quality_llm_cache"))
 	require.Equal(t, passTime.Add(-qualitySuggestionRetention), stores.cutoff("quality_suggestions"))
+}
+
+func TestRunOncePrunesImLinkCodes(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.deleted["im_link_codes"] = 4
+
+	summary := newTestRunner(stores, &fakeRevalidator{}).runOnce(context.Background())
+
+	require.Empty(t, summary.failed)
+	require.Equal(t, int64(4), summary.counts["im_link_codes"])
+	require.Equal(t, passTime.Add(-imLinkCodeRetention), stores.cutoff("im_link_codes"))
 }
 
 // One pass records one pass counter and one deleted-rows entry per item; the

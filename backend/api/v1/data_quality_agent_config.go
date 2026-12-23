@@ -337,8 +337,12 @@ func (s *DataQualityService) qualityAgentViewerPermissions(ctx context.Context, 
 		}
 	}
 	ownerlessAdmin := !ownerActive && admin
+	// An owner pointer that exists but points at a deleted account is read-only:
+	// the admin may read the conversation but must not speak as the owner. Only
+	// an actually empty owner pointer falls back to administrators for sends.
+	canSendOwnerDM := isOwner || (admin && agent != nil && agent.OwnerPrincipalID == nil)
 	return &v1pb.QualityAgentViewerPermissions{
-		CanSendOwnerDm:            isOwner || ownerlessAdmin,
+		CanSendOwnerDm:            canSendOwnerDM,
 		CanReadConversation:       isOwner || admin,
 		CanStartOrPause:           isOwner || admin,
 		CanManageAdoption:         isOwner || admin,

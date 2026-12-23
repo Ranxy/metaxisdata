@@ -104,6 +104,19 @@ func internalMeta() tool.Meta {
 	}
 }
 
+// whoamiMeta is the owner-conversation identity read: product-only and scoped
+// to the verified speaker of the current wake, with no workspace permission.
+func whoamiMeta() tool.Meta {
+	return tool.Meta{
+		Group:          "agent",
+		Scope:          tool.ScopeProductOnly,
+		Authz:          tool.AuthzInternal,
+		ReadOnly:       true,
+		ParallelSafe:   true,
+		MaxResultBytes: maxToolResultBytes,
+	}
+}
+
 // askOptionParameters is the selectable-choice schema shared by an owner ask and a
 // subagent's QUESTION.
 func askOptionParameters() map[string]any {
@@ -210,7 +223,7 @@ func targetToolSpecs() []toolSpec {
 		},
 		{
 			name:        "get_target_summary",
-			description: "Read the target's plan state, criticality, rule count, adoption status, pending drafts and uncovered declared properties.",
+			description: "Read the target's plan state, criticality, rule count, check owners (users/{id}), adoption status, pending drafts and uncovered declared properties.",
 			parameters:  emptyParameters(),
 			meta:        readMeta(),
 		},
@@ -223,7 +236,7 @@ func targetToolSpecs() []toolSpec {
 		{
 			name: "inspect_check",
 			description: "Read one check's definition — type, revision, severity and the rest of its config — together with that check's own recent executions and failure evidence. " +
-				"Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator. Naming no check inspects the newest failing one.",
+				"Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator; `rule.owner` is its owner as users/{id} when assigned. Naming no check inspects the newest failing one.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"rule": map[string]any{
 					"type":        "string",
@@ -438,6 +451,13 @@ func withdrawDraftSpec() toolSpec {
 func conversationToolSpecs() []toolSpec {
 	return []toolSpec{
 		{
+			name: "whoami",
+			description: "Read the verified speaker of this wake from server-side identity: their relation to the agent, the capabilities they hold, the checks they own inside this agent's database scope, the quality-management scopes they hold, and how many agents they own. " +
+				"It takes no user id and returns no principal id, contact data, IAM groups or raw grants. Use it when the owner asks who they are, which checks are theirs, or what they can do.",
+			parameters: emptyParameters(),
+			meta:       whoamiMeta(),
+		},
+		{
 			name:        "get_scope_summary",
 			description: "Read the agent's scope health: databases, discovered/monitored/dormant targets and the queue split.",
 			parameters:  emptyParameters(),
@@ -451,7 +471,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "get_target_summary",
-			description: "Read one target's plan state, criticality, rule count, adoption status, pending drafts and uncovered declared properties.",
+			description: "Read one target's plan state, criticality, rule count, check owners (users/{id}), adoption status, pending drafts and uncovered declared properties.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target": map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
 			}, "required": []string{"target"}},
@@ -467,7 +487,7 @@ func conversationToolSpecs() []toolSpec {
 		},
 		{
 			name:        "inspect_check",
-			description: "Read one check's definition and its own recent executions for a target. Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator. Naming no check inspects the newest failing one.",
+			description: "Read one check's definition and its own recent executions for a target. Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator; `rule.owner` is its owner as users/{id} when assigned. Naming no check inspects the newest failing one.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target":     map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
 				"rule":       map[string]any{"type": "string", "description": "optional check resource name"},
@@ -831,7 +851,7 @@ func collabToolSpecs() []toolSpec {
 		},
 		{
 			name:        "get_target_summary",
-			description: "Read one target's plan state, criticality, rule count, adoption status, pending drafts and uncovered declared properties.",
+			description: "Read one target's plan state, criticality, rule count, check owners (users/{id}), adoption status, pending drafts and uncovered declared properties.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target": map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
 			}, "required": []string{"target"}},
@@ -847,7 +867,7 @@ func collabToolSpecs() []toolSpec {
 		},
 		{
 			name:        "inspect_check",
-			description: "Read one check's definition and its own recent executions for a target. Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator. Naming no check inspects the newest failing one.",
+			description: "Read one check's definition and its own recent executions for a target. Each execution carries `number`, the citation to write as #<number>; the check is the `rule` object, so cite `rule.number` as #<number> and treat `rule.name` only as a locator; `rule.owner` is its owner as users/{id} when assigned. Naming no check inspects the newest failing one.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"target":     map[string]any{"type": "string", "description": "subagent name, target GUID or session resource name"},
 				"rule":       map[string]any{"type": "string", "description": "optional check resource name"},
@@ -868,6 +888,16 @@ func collabToolSpecs() []toolSpec {
 				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20},
 			}, "required": []string{"target"}},
 			meta: issuesMeta(),
+		},
+		{
+			name: "whoami",
+			description: "Read the verified sender of one group request message: their relation to the agent, current display name, and the checks they own inside this agent's database scope. " +
+				"Pass room_message as the full roomMessage resource name the request came from (or a message that mentions the bot). Only the verified request message that triggered this wake is accepted: a mention, an unread subscribed-thread reply, or an unread top-level message admitted by the room's wake policy. " +
+				"It takes no user id and returns no principal id, contact data, IAM quality-management scopes, owned agents or raw grants.",
+			parameters: map[string]any{"type": "object", "properties": map[string]any{
+				"room_message": map[string]any{"type": "string", "description": "the full roomMessage resource name (workspaces/{workspace}/qualityAgents/{agent}/conversations/{room}/roomMessages/{id}) that asked the question or mentioned the bot"},
+			}, "required": []string{"room_message"}},
+			meta: collabRoomReadMeta(),
 		},
 		{
 			name:        "list_open_cases",

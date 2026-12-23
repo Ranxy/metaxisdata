@@ -86,3 +86,16 @@ func TestBuildExecutionEvidenceTruncatesTheMessage(t *testing.T) {
 	require.Len(t, evidence, 1)
 	require.LessOrEqual(t, len(evidence[0].ErrorMessage), maxEvidenceErrorMessageBytes)
 }
+
+// The check definition exposes the check's owner as the product resource name a
+// person sees (users/{id}); an unassigned check omits it.
+func TestBuildCheckDefinitionCarriesTheOwner(t *testing.T) {
+	t.Parallel()
+
+	ownerID := int32(7)
+	rule := &store.QualityRuleMessage{ResourceID: "r1", Title: "orders must have rows", OwnerID: &ownerID}
+	require.Equal(t, "users/7", BuildCheckDefinition(rule).Owner)
+
+	rule.OwnerID = nil
+	require.Empty(t, BuildCheckDefinition(rule).Owner)
+}

@@ -66,6 +66,7 @@ const (
 	groupGuidanceSuspended  = "suspended"
 	groupGuidanceUnlinked   = "unlinked"
 	groupGuidanceInactive   = "inactive"
+	groupGuidanceConflict   = "conflict"
 	groupGuidancePaused     = "paused"
 	groupGuidanceDisabled   = "disabled"
 )
@@ -281,9 +282,11 @@ func groupGuidanceText(kind string) string {
 	case groupGuidanceSuspended:
 		return "This group is paused. I will answer again once it is resumed."
 	case groupGuidanceUnlinked:
-		return "Link your Feishu account to metaxisdata first. Open metaxisdata, generate a link code for this channel, and send `link <code>` to the bot in a direct message."
+		return "Link your IM account to metaxisdata first. Open metaxisdata, go to Linked IM accounts, generate a link code, and send `link <code>` to the bot in a direct message."
 	case groupGuidanceInactive:
 		return "Your linked metaxisdata account is no longer active. Contact an administrator."
+	case groupGuidanceConflict:
+		return "I could not verify your linked account in this group. Ask an administrator to review the identity conflict in metaxisdata, then try again."
 	case groupGuidancePaused:
 		return "This agent is paused and cannot answer right now."
 	case groupGuidanceDisabled:

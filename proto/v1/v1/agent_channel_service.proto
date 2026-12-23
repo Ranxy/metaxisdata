@@ -101,11 +101,11 @@ service AgentChannelService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
-  // Create a one-time link code for the caller. The caller sends
-  // "link <code>" to the channel bot in a Feishu direct message; the adapter
-  // then binds that Feishu identity to the caller. Offline OAuth is out of
-  // scope for V1.
+  // Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+  // wrapper creates a provider-level code narrowed to this channel and issuer.
+  // The caller sends "link <code>" to the channel bot in a direct message.
   rpc CreateQualityAgentLinkCode(CreateQualityAgentLinkCodeRequest) returns (QualityAgentLinkCode) {
+    option deprecated = true;
     option (google.api.http) = {
       post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:createLinkCode"
       body: "*"
@@ -114,9 +114,11 @@ service AgentChannelService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
-  // Unlink the caller's own Feishu identity from a channel. If the caller is the
-  // agent owner, the direct-message binding is revoked too.
+  // Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+  // account-level: it removes every channel alias of the caller's account
+  // recognized on this channel, so other channels lose recognition too.
   rpc UnlinkQualityAgentIdentity(UnlinkQualityAgentIdentityRequest) returns (google.protobuf.Empty) {
+    option deprecated = true;
     option (google.api.http) = {
       post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:unlinkIdentity"
       body: "*"
@@ -225,9 +227,13 @@ message QualityAgentChannel {
   google.protobuf.Timestamp update_time = 15;
   // The last credential or connection failure recorded for this channel.
   string last_error = 16;
-  // Whether the calling user has linked a Feishu identity to this channel.
+  // Deprecated compatibility field: whether the calling user has an active
+  // alias on this channel. New clients read ImAccountService.ListImAccounts;
+  // a user linked on another agent's channel is still recognized there under
+  // D1 even when this per-channel field is false.
   bool caller_linked = 17;
-  // The linked Feishu display name of the calling user, when known.
+  // Deprecated compatibility field: the calling user's current display name
+  // when caller_linked is true.
   string caller_display_name = 18;
 }
 

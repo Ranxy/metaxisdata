@@ -102,24 +102,32 @@ func (e *Engine) collabThreadRoot(ctx context.Context, room *store.QualityAgentC
 }
 
 // collabMessageRows projects room messages for a tool result. The keys stay
-// stable across batches and tool results; optional keys are omitted.
-func (e *Engine) collabMessageRows(ctx context.Context, roomName string, messages []*store.QualityAgentRoomMessage, rootNames map[int64]string) ([]map[string]any, error) {
-	if rootNames == nil {
-		rootNames = map[int64]string{}
+// stable across batches and tool results; optional keys are omitted. Sender
+// names are refreshed from the current product principal and the owner mark is
+// computed for this read, never cached on the room.
+func (e *Engine) collabMessageRows(ctx context.Context, agent *store.QualityAgentMessage, roomName string, messages []*store.QualityAgentRoomMessage) ([]map[string]any, error) {
+	rootNames := map[int64]string{}
+	speakers, err := e.resolveCollabSpeakers(ctx, agent, messages)
+	if err != nil {
+		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(messages))
 	for _, message := range messages {
 		if message == nil {
 			continue
 		}
+		kind, senderName, fromOwner := speakers.view(message)
 		row := map[string]any{
 			"message":     collabRoomMessageName(roomName, message.ResourceID),
 			"version":     message.RoomVersion,
-			"sender_kind": collabSenderKindLabel(message.SenderKind),
+			"sender_kind": kind,
 			"content":     truncateRunes(message.Content, collabToolContentRunes),
 		}
-		if name := strings.TrimSpace(message.SenderName); name != "" {
-			row["sender_name"] = name
+		if senderName = strings.TrimSpace(senderName); senderName != "" {
+			row["sender_name"] = senderName
+		}
+		if fromOwner {
+			row["from_agent_owner"] = true
 		}
 		if message.MentionedBot {
 			row["mentioned_bot"] = true
@@ -224,7 +232,7 @@ func (e *Engine) readCollabRoomMessages(ctx context.Context, session *store.Qual
 		// No cursor row means the agent starts caught up to the room's creation.
 		processed = room.Version
 	}
-	rows, err := e.collabMessageRows(ctx, roomName, messages, nil)
+	rows, err := e.collabMessageRows(ctx, agent, roomName, messages)
 	if err != nil {
 		return "", err
 	}
@@ -332,7 +340,7 @@ func (e *Engine) readCollabThreadMessages(ctx context.Context, session *store.Qu
 		messages = messages[:limit]
 	}
 	roomName := collabRoomNameFor(collabAgentName(session.WorkspaceID, agent), room)
-	rows, err := e.collabMessageRows(ctx, roomName, messages, nil)
+	rows, err := e.collabMessageRows(ctx, agent, roomName, messages)
 	if err != nil {
 		return "", err
 	}
@@ -439,7 +447,7 @@ func (e *Engine) replyCollabRoom(ctx context.Context, session *store.QualityAgen
 		if cleanupFile != nil {
 			cleanupFile()
 		}
-		rows, rowsErr := e.collabMessageRows(ctx, roomName, result.NewMessages, nil)
+		rows, rowsErr := e.collabMessageRows(ctx, agent, roomName, result.NewMessages)
 		if rowsErr != nil {
 			return "", rowsErr
 		}

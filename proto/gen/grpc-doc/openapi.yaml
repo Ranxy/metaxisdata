@@ -4227,6 +4227,112 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/users/{user}/imAccounts:
+        get:
+            tags:
+                - ImAccountService
+            description: |-
+                List a user's active linked IM accounts. The caller may read their own
+                 accounts; reading another user's accounts requires metaxisdata.users.get or
+                 metaxisdata.users.update.
+                 The response also names the providers the workspace can currently redeem,
+                 i.e. providers with an enabled channel bound to an agent.
+            operationId: ImAccountService_ListImAccounts
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListImAccountsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/users/{user}/imAccounts/{imAccount}:unlink:
+        post:
+            tags:
+                - ImAccountService
+            description: |-
+                Unlink one of a user's IM accounts, revoking every channel alias it owns.
+                 The caller may unlink their own account; unlinking another user's account
+                 requires metaxisdata.users.update and a reason. The account's owner DM
+                 bindings are revoked; group rooms and history stay.
+            operationId: ImAccountService_UnlinkImAccount
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+                - name: imAccount
+                  in: path
+                  description: The imAccount id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/UnlinkImAccountRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/users/{user}/imAccounts:createLinkCode:
+        post:
+            tags:
+                - ImAccountService
+            description: |-
+                Create a provider-level one-time link code for the caller. The caller sends
+                 "link <code>" to any agent bot of that provider in a direct message. Only
+                 the user may create a code for their own account; an administrator cannot
+                 bind an account on someone else's behalf.
+            operationId: ImAccountService_CreateImLinkCode
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/CreateImLinkCodeRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ImLinkCode'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/users/{user}:undelete:
         post:
             tags:
@@ -4504,6 +4610,50 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/ProfileColumnsResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
+    /v1/workspaces/{workspace}/imIdentityConflicts:
+        get:
+            tags:
+                - ImAccountService
+            description: |-
+                List the identity conflicts found while migrating legacy per-channel links
+                 and while resolving messages. Administrator only. A migration conflict is
+                 one legacy link for an IM account that was linked to more than one product
+                 user; the resolver keeps each row on its original channel as a fallback
+                 account and records the conflict for manual correction.
+            operationId: ImAccountService_ListImIdentityConflicts
+            parameters:
+                - name: workspace
+                  in: path
+                  description: The workspace id.
+                  required: true
+                  schema:
+                    type: string
+                - name: pageSize
+                  in: query
+                  description: |-
+                    The maximum number of conflicts to return. If unspecified, at most 50 are
+                     returned. The maximum value is 500; values above 500 are coerced to 500.
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageToken
+                  in: query
+                  description: A page token, received from a previous ListImIdentityConflicts call.
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ListImIdentityConflictsResponse'
                 default:
                     description: Default error response
                     content:
@@ -5447,10 +5597,9 @@ paths:
             tags:
                 - AgentChannelService
             description: |-
-                Create a one-time link code for the caller. The caller sends
-                 "link <code>" to the channel bot in a Feishu direct message; the adapter
-                 then binds that Feishu identity to the caller. Offline OAuth is out of
-                 scope for V1.
+                Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
+                 wrapper creates a provider-level code narrowed to this channel and issuer.
+                 The caller sends "link <code>" to the channel bot in a direct message.
             operationId: AgentChannelService_CreateQualityAgentLinkCode
             parameters:
                 - name: workspace
@@ -5571,8 +5720,9 @@ paths:
             tags:
                 - AgentChannelService
             description: |-
-                Unlink the caller's own Feishu identity from a channel. If the caller is the
-                 agent owner, the direct-message binding is revoked too.
+                Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
+                 account-level: it removes every channel alias of the caller's account
+                 recognized on this channel, so other channels lose recognition too.
             operationId: AgentChannelService_UnlinkQualityAgentIdentity
             parameters:
                 - name: workspace
@@ -12237,6 +12387,27 @@ components:
                     type: integer
                     description: The minimum polling interval in seconds.
                     format: int32
+        CreateImLinkCodeRequest:
+            required:
+                - parent
+                - provider
+            type: object
+            properties:
+                parent:
+                    type: string
+                    description: 'Format: users/{user}. Must be the caller.'
+                provider:
+                    enum:
+                        - IM_PROVIDER_UNSPECIFIED
+                        - IM_PROVIDER_FEISHU
+                        - IM_PROVIDER_DINGTALK
+                        - IM_PROVIDER_WECOM
+                        - IM_PROVIDER_SLACK
+                        - IM_PROVIDER_MSTEAMS
+                    type: string
+                    description: The provider whose agent bots may redeem the code.
+                    format: enum
+            description: CreateImLinkCodeRequest asks for a one-time provider-level link code.
         CreateQualityAgentChannelRequest:
             required:
                 - parent
@@ -14201,6 +14372,147 @@ components:
                          groups" from "groups not configured", so an empty list does not clear a
                          membership.
             description: IdentityProviderUserInfo is the identity a login resolved from the claims.
+        ImAccount:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: users/{user}/imAccounts/{account}'
+                provider:
+                    enum:
+                        - IM_PROVIDER_UNSPECIFIED
+                        - IM_PROVIDER_FEISHU
+                        - IM_PROVIDER_DINGTALK
+                        - IM_PROVIDER_WECOM
+                        - IM_PROVIDER_SLACK
+                        - IM_PROVIDER_MSTEAMS
+                    type: string
+                    description: The provider that issued the account.
+                    format: enum
+                displayName:
+                    type: string
+                    description: |-
+                        The product display name snapshot for the account. It is display text only;
+                         recognition never matches on a name.
+                linkMethod:
+                    enum:
+                        - IM_ACCOUNT_LINK_METHOD_UNSPECIFIED
+                        - IM_ACCOUNT_LINK_METHOD_DM_CODE
+                        - IM_ACCOUNT_LINK_METHOD_MIGRATED
+                        - IM_ACCOUNT_LINK_METHOD_OAUTH
+                    type: string
+                    description: How the user proved control of the account.
+                    format: enum
+                status:
+                    enum:
+                        - IM_ACCOUNT_STATUS_UNSPECIFIED
+                        - IM_ACCOUNT_STATUS_ACTIVE
+                        - IM_ACCOUNT_STATUS_REVOKED
+                    type: string
+                    description: Whether the account is active. Only active accounts are listed.
+                    format: enum
+                linkedAt:
+                    type: string
+                    description: When the account was linked.
+                    format: date-time
+                recognizedChannels:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ImAccountChannel'
+                    description: |-
+                        The agent channels that currently recognize this account. Labels are for
+                         display; they carry no platform identifiers.
+            description: |-
+                ImAccount is one product-user IM account. It exposes no issuer, subject, open
+                 id or other platform identifier; those stay server-side.
+        ImAccountChannel:
+            type: object
+            properties:
+                channel:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+                channelDisplayName:
+                    type: string
+                botName:
+                    type: string
+                agent:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgents/{agent}; empty when unbound.'
+                agentDisplayName:
+                    type: string
+            description: |-
+                ImAccountChannel is one agent channel whose bot recognizes an IM account. The
+                 label fields are display text and may be empty when a channel has no bound
+                 agent or bot name.
+        ImIdentityConflict:
+            type: object
+            properties:
+                kind:
+                    enum:
+                        - IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED
+                        - IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL
+                        - IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH
+                        - IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT
+                    type: string
+                    format: enum
+                channel:
+                    type: string
+                    description: 'Format: workspaces/{workspace}/qualityAgentChannels/{channel}'
+                principal:
+                    type: string
+                    description: 'Format: users/{user}; set when the conflict names one product user.'
+                legacyIdentity:
+                    type: string
+                    description: |-
+                        The resource id of the legacy quality_agent_external_identity row for a
+                         migration conflict; empty for a runtime conflict.
+                tenantKey:
+                    type: string
+                    description: |-
+                        The legacy tenant key for a migration conflict; empty for a runtime
+                         conflict.
+                unionId:
+                    type: string
+                    description: The legacy union id for a migration conflict; empty for a runtime conflict.
+                reason:
+                    type: string
+                    description: A short machine-readable reason.
+                createTime:
+                    type: string
+                    description: When the conflict was first recorded.
+                    format: date-time
+            description: |-
+                ImIdentityConflict is one identity conflict for an administrator to inspect.
+                 Migration rows carry the legacy row's resource id and the conflicting account
+                 identifiers; runtime rows carry the channel and no raw user identifiers.
+        ImLinkCode:
+            type: object
+            properties:
+                code:
+                    type: string
+                    description: The short code the user sends after the "link" verb.
+                linkCommand:
+                    type: string
+                    description: The complete direct-message command, e.g. "link ABCD234567".
+                expiresAt:
+                    type: string
+                    description: When the code stops working.
+                    format: date-time
+                provider:
+                    enum:
+                        - IM_PROVIDER_UNSPECIFIED
+                        - IM_PROVIDER_FEISHU
+                        - IM_PROVIDER_DINGTALK
+                        - IM_PROVIDER_WECOM
+                        - IM_PROVIDER_SLACK
+                        - IM_PROVIDER_MSTEAMS
+                    type: string
+                    description: The provider the code belongs to.
+                    format: enum
+            description: |-
+                ImLinkCode is a one-time code shown to the signed-in user. The code and its
+                 command are credentials until they expire; the permanent audit ledger redacts
+                 both.
         IndexMetadata:
             type: object
             properties:
@@ -14669,6 +14981,41 @@ components:
                     description: |-
                         A token, which can be sent as page_token to retrieve the next page. If this
                          field is omitted, there are no subsequent pages.
+        ListImAccountsResponse:
+            type: object
+            properties:
+                imAccounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ImAccount'
+                availableProviders:
+                    type: array
+                    items:
+                        enum:
+                            - IM_PROVIDER_UNSPECIFIED
+                            - IM_PROVIDER_FEISHU
+                            - IM_PROVIDER_DINGTALK
+                            - IM_PROVIDER_WECOM
+                            - IM_PROVIDER_SLACK
+                            - IM_PROVIDER_MSTEAMS
+                        type: string
+                        format: enum
+                    description: |-
+                        Providers with at least one enabled channel bound to an agent, i.e. the
+                         providers a link code can currently be redeemed on. Empty when the
+                         workspace has no usable agent channel.
+            description: ListImAccountsResponse is the account list and the redeemable providers.
+        ListImIdentityConflictsResponse:
+            type: object
+            properties:
+                conflicts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/ImIdentityConflict'
+                nextPageToken:
+                    type: string
+                    description: A token, which can be sent as page_token to retrieve the next page.
+            description: ListImIdentityConflictsResponse is one page of conflicts.
         ListInstancesResponse:
             type: object
             properties:
@@ -17508,10 +17855,16 @@ components:
                     description: The last credential or connection failure recorded for this channel.
                 callerLinked:
                     type: boolean
-                    description: Whether the calling user has linked a Feishu identity to this channel.
+                    description: |-
+                        Deprecated compatibility field: whether the calling user has an active
+                         alias on this channel. New clients read ImAccountService.ListImAccounts;
+                         a user linked on another agent's channel is still recognized there under
+                         D1 even when this per-channel field is false.
                 callerDisplayName:
                     type: string
-                    description: The linked Feishu display name of the calling user, when known.
+                    description: |-
+                        Deprecated compatibility field: the calling user's current display name
+                         when caller_linked is true.
             description: QualityAgentChannel is one external application configured for the workspace.
         QualityAgentCheckRef:
             type: object
@@ -23393,6 +23746,20 @@ components:
             description: |-
                 UniqueConfig counts duplicated non-NULL values in one column. The threshold is
                  measured per threshold_metric; the default fail threshold is zero.
+        UnlinkImAccountRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: users/{user}/imAccounts/{account}'
+                reason:
+                    type: string
+                    description: |-
+                        Why an administrator unlinked another user's account. Required when the
+                         caller is not the account's user; optional for self-service.
+            description: UnlinkImAccountRequest unlinks one IM account.
         UnlinkQualityAgentIdentityRequest:
             required:
                 - name
@@ -23992,6 +24359,22 @@ tags:
          page renders one button per configured provider before the visitor has a
          session. It never returns a secret, so a provider's non-secret half (auth URL,
          client id, scopes, mapping) is what an anonymous caller can see.
+    - name: ImAccountService
+      description: |-
+        ImAccountService manages the IM accounts a product user has linked to their
+         account. Linking is optional: it never grants product permissions, owner
+         authority or a login, and product features keep working without any link.
+
+         One linked account is an IM platform account within an issuer (for Feishu, a
+         tenant/developer scope); channel-local identifiers are aliases. A user may
+         link several accounts and unlink one without touching the others.
+
+         No method carries a (metaxisdata.v1.permission) annotation except the admin
+         conflict read: the same call serves a user managing their own account and an
+         administrator acting for another user, so each handler scopes its query and
+         authorizes the widen itself. The widen checks use metaxisdata.users.get or
+         metaxisdata.users.update for reading another user's accounts and
+         metaxisdata.users.update for unlinking them.
     - name: InstanceService
     - name: LLMService
     - name: LineageService

@@ -123,6 +123,10 @@ func TestSpecsDifferOnlyInDeclaration(t *testing.T) {
 	require.Contains(t, collabTools, "ack_room")
 	require.Contains(t, collabTools, "draft_checks")
 	require.Contains(t, collabTools, "adopt_pending_drafts")
+	require.Contains(t, conversationTools, "whoami")
+	require.NotContains(t, monitorTools, "whoami", "a target session does not answer whoami")
+	require.NotContains(t, triageTools, "whoami", "a triage session does not answer whoami")
+	require.Contains(t, collabTools, "whoami")
 	for _, session := range []*store.QualityAgentSessionMessage{
 		{Role: storepb.QualityAgentSessionRole_QUALITY_AGENT_SESSION_ROLE_COLLAB},
 		{Kind: 3},
@@ -222,6 +226,11 @@ func TestCapabilityMatrix(t *testing.T) {
 				"the workspace tools belong to the owner conversation only")
 			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, exposed("publish_report"))
 			require.Equal(t, has(agentcapability.Workspace) && spec.Name == conversationProduct.Name, strings.Contains(prompt, "Workspace and reports:"))
+			require.Equal(t, spec.Name == conversationProduct.Name || spec.Name == collabProduct.Name, exposed("whoami"),
+				"whoami belongs to the owner conversation and the group lane, never a target session")
+			if spec.Name == conversationProduct.Name || spec.Name == collabProduct.Name {
+				require.Contains(t, prompt, "whoami")
+			}
 			if spec.Name == collabProduct.Name {
 				require.True(t, exposed("draft_checks"), "the group lane's request tools are part of its base spec")
 				require.True(t, exposed("run_check"))

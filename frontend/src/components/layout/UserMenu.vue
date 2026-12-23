@@ -102,12 +102,17 @@
 
       <DropdownMenuSeparator />
 
-      <!-- An account control, not a product destination: the clients and CLI
-           sessions this person authorized are theirs alone, so the entry sits
-           with language and theme rather than in the sidebar. -->
+      <!-- Account controls, not product destinations: the clients and CLI
+           sessions this person authorized, and the IM accounts they linked, are
+           theirs alone, so the entries sit with language and theme rather than
+           in the sidebar. -->
       <DropdownMenuItem @click="router.push({ name: 'ConnectedApps' })">
         <Link2 class="mr-2 h-4 w-4" />
         {{ t("menu.connectedApps") }}
+      </DropdownMenuItem>
+      <DropdownMenuItem @click="router.push({ name: 'LinkedImAccounts' })">
+        <AtSign class="mr-2 h-4 w-4" />
+        {{ t("menu.linkedImAccounts") }}
       </DropdownMenuItem>
 
       <DropdownMenuSeparator />
@@ -146,6 +151,7 @@
 
 <script setup lang="ts">
 import {
+  AtSign,
   Check,
   ChevronUp,
   Languages,

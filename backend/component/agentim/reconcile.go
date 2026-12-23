@@ -180,7 +180,7 @@ func (r *Reconciler) promoteOwnerPendingBinding(ctx context.Context, channel *st
 	if err != nil || agent == nil {
 		return nil, err
 	}
-	owner, err := qualityAgentLinkIsOwner(ctx, r.store, channel.ID, chatOwnerOpenID, agent)
+	owner, err := qualityAgentLinkIsOwner(ctx, r.store, channel, chatOwnerOpenID, "", channel.TenantKey, agent)
 	if err != nil || !owner {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func (r *Reconciler) createBindingForChat(ctx context.Context, channel *store.Qu
 	if err != nil || agent == nil {
 		return err
 	}
-	chatOwnerOwner, err := qualityAgentLinkIsOwner(ctx, r.store, channel.ID, chat.OwnerID, agent)
+	chatOwnerOwner, err := qualityAgentLinkIsOwner(ctx, r.store, channel, chat.OwnerID, "", channel.TenantKey, agent)
 	if err != nil {
 		return err
 	}

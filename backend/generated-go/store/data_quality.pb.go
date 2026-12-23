@@ -8569,8 +8569,11 @@ type QualityAgentMessage struct {
 	// The external platform sender identifier (open_id) for a guest/external row;
 	// empty when the sender has a principal.
 	SenderExternalId string `protobuf:"bytes,28,opt,name=sender_external_id,json=senderExternalId,proto3" json:"sender_external_id,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Product principal who spoke this owner-lane ASK/CHANNEL human row; zero for
+	// model/runner/subagent rows and rows whose speaker was not recorded.
+	SenderPrincipalId int32 `protobuf:"varint,29,opt,name=sender_principal_id,json=senderPrincipalId,proto3" json:"sender_principal_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *QualityAgentMessage) Reset() {
@@ -8783,6 +8786,13 @@ func (x *QualityAgentMessage) GetSenderExternalId() string {
 		return x.SenderExternalId
 	}
 	return ""
+}
+
+func (x *QualityAgentMessage) GetSenderPrincipalId() int32 {
+	if x != nil {
+		return x.SenderPrincipalId
+	}
+	return 0
 }
 
 // QualityMemoryEvidence is one deterministic reference behind an asset fact: an
@@ -10175,7 +10185,7 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\targuments\x18\x03 \x01(\tR\targuments\"X\n" +
 	"\x13QualityToolCallList\x12A\n" +
 	"\n" +
-	"tool_calls\x18\x01 \x03(\v2\".metaxisdata.store.QualityToolCallR\ttoolCalls\"\xb1\b\n" +
+	"tool_calls\x18\x01 \x03(\v2\".metaxisdata.store.QualityToolCallR\ttoolCalls\"\xe1\b\n" +
 	"\x13QualityAgentMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
@@ -10208,7 +10218,8 @@ const file_store_data_quality_proto_rawDesc = "" +
 	"\baudience\x18\x19 \x01(\x0e2..metaxisdata.store.QualityAgentMessageAudienceR\baudience\x12\x19\n" +
 	"\breply_to\x18\x1a \x01(\tR\areplyTo\x12&\n" +
 	"\x0froom_message_id\x18\x1b \x01(\x03R\rroomMessageId\x12,\n" +
-	"\x12sender_external_id\x18\x1c \x01(\tR\x10senderExternalIdJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10R\rprompt_tokensR\x11completion_tokens\"]\n" +
+	"\x12sender_external_id\x18\x1c \x01(\tR\x10senderExternalId\x12.\n" +
+	"\x13sender_principal_id\x18\x1d \x01(\x05R\x11senderPrincipalIdJ\x04\b\x0e\x10\x0fJ\x04\b\x0f\x10\x10R\rprompt_tokensR\x11completion_tokens\"]\n" +
 	"\x15QualityMemoryEvidence\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n" +
 	"\treference\x18\x02 \x01(\tR\treference\x12\x12\n" +

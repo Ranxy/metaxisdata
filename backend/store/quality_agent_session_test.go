@@ -274,7 +274,7 @@ func messageScanValues(toolCalls []byte) []any {
 		int16(storepb.QualityAgentMessageOrigin_QUALITY_AGENT_MESSAGE_ORIGIN_MODEL),
 		"the answer", "the reasoning", toolCalls, "call-1", "get_target_summary", "", int32(120),
 		"", false, "wake:2:turn:1", sql.NullInt64{}, "", int16(1), int16(1), "",
-		sql.NullInt64{}, "",
+		sql.NullInt64{}, "", sql.NullInt32{},
 		time.Unix(4000, 0).UTC(),
 	}
 }
@@ -304,6 +304,19 @@ func TestScanQualityAgentTranscriptAcceptsEmptyJSONB(t *testing.T) {
 		require.NotNil(t, message.ToolCalls)
 		require.Empty(t, message.ToolCalls.GetToolCalls())
 	}
+}
+
+// The transcript row keeps the product principal who spoke an owner-lane
+// ASK/CHANNEL row; rows without one scan as nil.
+func TestScanQualityAgentTranscriptReadsTheSpeakerPrincipal(t *testing.T) {
+	t.Parallel()
+
+	values := messageScanValues(nil)
+	values[25] = sql.NullInt32{Int32: 7, Valid: true}
+	message, err := scanQualityAgentTranscript(&fakeScanner{values: values})
+	require.NoError(t, err)
+	require.NotNil(t, message.SenderPrincipalID)
+	require.Equal(t, int32(7), *message.SenderPrincipalID)
 }
 
 // A message to the lead coalesces by a minute so parallel subagent reports land in

@@ -15,6 +15,7 @@ import (
 type fakeAgentStore struct {
 	suggestions []*store.QualitySuggestionMessage
 	status      *store.QualityAgentAdoptionStatusMessage
+	rules       []*store.QualityRuleMessage
 }
 
 type fakeAgentEvidence struct {
@@ -38,8 +39,8 @@ func (f *fakeAgentEvidence) ReadCheckEvidence(_ context.Context, principalID int
 	return f.check, f.err
 }
 
-func (*fakeAgentStore) ListQualityRules(context.Context, *store.FindQualityRuleMessage) ([]*store.QualityRuleMessage, error) {
-	return nil, nil
+func (f *fakeAgentStore) ListQualityRules(context.Context, *store.FindQualityRuleMessage) ([]*store.QualityRuleMessage, error) {
+	return f.rules, nil
 }
 
 func (*fakeAgentStore) GetQualityContract(context.Context, string, storepb.MetaType) (*store.QualityContractMessage, error) {
@@ -107,6 +108,34 @@ func TestGetTargetSummaryCarriesAdoptionAndPendingDrafts(t *testing.T) {
 	require.Contains(t, result, `"id":"workspaces/ws/qualitySuggestions/s1"`)
 	require.Contains(t, result, `"ruleType":"UNIQUE"`)
 	require.Contains(t, result, `"title":"id must be unique"`)
+}
+
+// The target summary names who owns the target's checks, using the same
+// users/{id} product resource the check inspection and MCP surface use. An
+// unassigned check is not attributed to anyone.
+func TestGetTargetSummaryCarriesCheckOwners(t *testing.T) {
+	t.Parallel()
+
+	ownerA, ownerB := int32(7), int32(8)
+	store := &fakeAgentStore{
+		status: &store.QualityAgentAdoptionStatusMessage{},
+		rules: []*store.QualityRuleMessage{
+			{ResourceID: "r1", Number: 1, Title: "A", TargetGUID: "target-1", OwnerID: &ownerA},
+			{ResourceID: "r2", Number: 2, Title: "B", TargetGUID: "target-1", OwnerID: &ownerA},
+			{ResourceID: "r3", Number: 3, Title: "C", TargetGUID: "target-1", OwnerID: &ownerB},
+			{ResourceID: "r4", Number: 4, Title: "D", TargetGUID: "target-1"},
+		},
+	}
+	tools := NewAgentTools(AgentDeps{Store: store})
+	result, err := tools.GetTargetSummary(context.Background(), AgentSession{
+		WorkspaceID: "ws",
+		AgentID:     1,
+		TargetGUID:  "target-1",
+		TargetType:  storepb.MetaType_TABLE,
+	})
+	require.NoError(t, err)
+	require.Contains(t, result, `"ruleOwners":[{"owner":"users/7","count":2},{"owner":"users/8","count":1}]`)
+	require.NotContains(t, result, `"count":0`)
 }
 
 // The summary's failure block is the last 24 hours, so a failure from before that

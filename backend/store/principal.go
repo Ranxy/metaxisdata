@@ -574,6 +574,16 @@ func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch 
 		}
 		return nil, err
 	}
+	// A soft-deleted account must not leave a live IM binding behind: Undelete
+	// restores the principal (and its owner pointer) but never the IM accounts,
+	// aliases, unused link codes or owner direct-message bindings. Doing this in
+	// the same transaction means a failed revocation cannot commit a delete that
+	// Undelete would turn back into a live link.
+	if patch.Delete != nil && *patch.Delete {
+		if err := RevokeImAccountsForPrincipalTx(ctx, tx, int32(currentUser.ID), time.Now().UTC()); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err

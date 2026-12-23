@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
@@ -80,7 +81,7 @@ func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.Quality
 	default:
 		return b.groupRefusal(ctx, channel, message, groupGuidancePaused)
 	}
-	sender, err := b.resolveGroupSender(ctx, channel, binding, message)
+	sender, err := b.resolveGroupSender(ctx, channel, binding, message, event.TenantKey)
 	if err != nil {
 		return EventOutcome{}, err
 	}
@@ -134,33 +135,41 @@ func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.Quality
 // resolveGroupSender resolves the Feishu sender against the channel's identity
 // links and the binding's guest switches. The workspace guest switch is only
 // read when the sender is unlinked and the binding allows guests.
-func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, message *feishu.MessageEvent) (groupSender, error) {
-	identity, err := b.store.GetQualityAgentExternalIdentity(ctx, channel.ID, message.SenderOpenID)
+func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, message *feishu.MessageEvent, issuer string) (groupSender, error) {
+	resolution, err := b.store.ResolveImIdentity(ctx, &store.ImResolveInput{
+		Channel: channel,
+		Sender:  imSenderForMessage(channel, message, issuer),
+	})
 	if err != nil {
 		return groupSender{}, err
 	}
-	if identity == nil {
-		guestReadOnly := false
-		if binding.AllowGuests {
-			settings, settingsErr := b.loadSettings(ctx)
-			if settingsErr != nil {
-				return groupSender{}, settingsErr
-			}
-			guestReadOnly = settings.FeishuGuestReadOnly
+	switch resolution.Status {
+	case imidentity.StatusLinked:
+		principalID := resolution.PrincipalID
+		return classifyGroupSender(true, &principalID, resolution.DisplayName, true, binding.AllowGuests, false), nil
+	case imidentity.StatusInactive:
+		principalID := resolution.PrincipalID
+		return classifyGroupSender(true, &principalID, resolution.DisplayName, false, binding.AllowGuests, false), nil
+	case imidentity.StatusConflict:
+		// A conflict must never fall through to the guest switch: the sender
+		// may already be a linked member and the keys disagree.
+		b.metrics.CountAgentChannelEvent(metrics.AgentChannelEventIdentityConflict)
+		return groupSender{
+			Kind:     storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL,
+			Guidance: groupGuidanceConflict,
+		}, nil
+	case imidentity.StatusUnlinked:
+	default:
+	}
+	guestReadOnly := false
+	if binding.AllowGuests {
+		settings, settingsErr := b.loadSettings(ctx)
+		if settingsErr != nil {
+			return groupSender{}, settingsErr
 		}
-		return classifyGroupSender(false, nil, "", false, binding.AllowGuests, guestReadOnly), nil
+		guestReadOnly = settings.FeishuGuestReadOnly
 	}
-	user, err := b.store.GetUserByID(ctx, int(identity.PrincipalID))
-	if err != nil {
-		return groupSender{}, err
-	}
-	memberActive := user != nil && !user.MemberDeleted && user.Type == storepb.PrincipalType_END_USER
-	displayName := strings.TrimSpace(identity.DisplayName)
-	if displayName == "" && user != nil {
-		displayName = strings.TrimSpace(user.Name)
-	}
-	principalID := identity.PrincipalID
-	return classifyGroupSender(true, &principalID, displayName, memberActive, binding.AllowGuests, false), nil
+	return classifyGroupSender(false, nil, "", false, binding.AllowGuests, guestReadOnly), nil
 }
 
 // resolveGroupThreadRoot maps a reply onto the canonical thread root room

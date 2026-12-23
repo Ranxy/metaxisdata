@@ -57,4 +57,14 @@ func (c *ScopedPermissionChecker) CheckResource(ctx context.Context, perm permis
 	return c.authorizer.Check(ctx, principal, perm, ref)
 }
 
+// Scopes reports every scope where the principal holds perm. The in-process agent
+// reads it for a speaker's own quality-management scopes without running tools as
+// that person.
+func (c *ScopedPermissionChecker) Scopes(ctx context.Context, principal *store.UserMessage, perm permission.Permission) (resource.ScopeSet, error) {
+	if principal == nil {
+		return resource.ScopeSet{}, nil
+	}
+	return c.authorizer.Scopes(ctx, principal, perm)
+}
+
 var _ PermissionChecker = (*ScopedPermissionChecker)(nil)

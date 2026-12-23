@@ -771,6 +771,15 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, layout: "default" },
   },
   {
+    // Reached from the avatar menu beside Connected apps: a member's linked IM
+    // accounts are an account control too. No permission — every signed-in
+    // user manages the accounts they linked themselves.
+    path: "/linked-im-accounts",
+    name: "LinkedImAccounts",
+    component: () => import("@/pages/LinkedImAccountsPage.vue"),
+    meta: { requiresAuth: true, layout: "default" },
+  },
+  {
     // Reached from the sidebar's notification bell, not from a nav entry: the
     // bell is the permanent affordance, and this page is where it expands to.
     path: "/notifications",

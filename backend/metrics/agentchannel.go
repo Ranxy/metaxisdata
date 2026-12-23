@@ -11,6 +11,9 @@ const (
 	AgentChannelEventMalformed   = "malformed"
 	AgentChannelEventFailed      = "failed"
 	AgentChannelEventAcceptError = "accept_error"
+	// AgentChannelEventIdentityConflict counts a rejected event whose issuer,
+	// provider or linked identity disagreed with the channel's frozen facts.
+	AgentChannelEventIdentityConflict = "identity_conflict"
 )
 
 // Agent-channel outbound outcome and kind labels.
@@ -216,7 +219,8 @@ func agentActionApprovalLabel(event string) string {
 func agentChannelEventLabel(result string) string {
 	switch value := strings.ToLower(strings.TrimSpace(result)); value {
 	case AgentChannelEventReceived, AgentChannelEventDuplicate, AgentChannelEventProcessed,
-		AgentChannelEventIgnored, AgentChannelEventMalformed, AgentChannelEventFailed, AgentChannelEventAcceptError:
+		AgentChannelEventIgnored, AgentChannelEventMalformed, AgentChannelEventFailed,
+		AgentChannelEventAcceptError, AgentChannelEventIdentityConflict:
 		return value
 	default:
 		return "other"

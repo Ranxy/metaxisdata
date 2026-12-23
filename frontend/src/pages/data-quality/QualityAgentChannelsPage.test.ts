@@ -7,7 +7,9 @@ import { nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { Select, SelectTrigger } from "@/components/ui/select";
 import { i18n } from "@/locales";
+import { useAuthStore } from "@/store/modules/auth";
 import {
+  QualityAgentChannelProvider,
   QualityAgentChannelSchema,
   QualityAgentChannelStatus,
   QualityAgentConversationBindingStatus,
@@ -16,13 +18,19 @@ import {
   QualityAgentConversationWakePolicy,
   type QualityAgentGroupBinding,
   QualityAgentGroupBindingSchema,
-  QualityAgentLinkCodeSchema,
 } from "@/types/proto-es/v1/agent_channel_service_pb";
 import {
   QualityAgentSchema,
   QualityAgentState,
   QualityAgentViewerPermissionsSchema,
 } from "@/types/proto-es/v1/data_quality_service_pb";
+import {
+  type ImAccount,
+  ImAccountLinkMethod,
+  ImAccountSchema,
+  ImAccountStatus,
+  ImProvider,
+} from "@/types/proto-es/v1/im_account_service_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import QualityAgentChannelsPage from "./QualityAgentChannelsPage.vue";
 
@@ -33,27 +41,24 @@ enableAutoUnmount(afterEach);
 
 const mocks = vi.hoisted(() => ({
   approveQualityAgentGroupBinding: vi.fn(),
-  createQualityAgentLinkCode: vi.fn(),
   listQualityAgentChannels: vi.fn(),
   listQualityAgentGroupBindings: vi.fn(),
   revokeQualityAgentGroupBinding: vi.fn(),
   suspendQualityAgentGroupBinding: vi.fn(),
-  unlinkQualityAgentIdentity: vi.fn(),
   updateQualityAgentGroupBinding: vi.fn(),
   getQualityAgent: vi.fn(),
   transferQualityAgentOwnership: vi.fn(),
   listAllUsers: vi.fn(),
+  listImAccounts: vi.fn(),
 }));
 
 vi.mock("@/api/agent-channel", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agent-channel")>()),
   approveQualityAgentGroupBinding: mocks.approveQualityAgentGroupBinding,
-  createQualityAgentLinkCode: mocks.createQualityAgentLinkCode,
   listQualityAgentChannels: mocks.listQualityAgentChannels,
   listQualityAgentGroupBindings: mocks.listQualityAgentGroupBindings,
   revokeQualityAgentGroupBinding: mocks.revokeQualityAgentGroupBinding,
   suspendQualityAgentGroupBinding: mocks.suspendQualityAgentGroupBinding,
-  unlinkQualityAgentIdentity: mocks.unlinkQualityAgentIdentity,
   updateQualityAgentGroupBinding: mocks.updateQualityAgentGroupBinding,
 }));
 
@@ -63,6 +68,9 @@ vi.mock("@/api/data-quality", async (importOriginal) => ({
   transferQualityAgentOwnership: mocks.transferQualityAgentOwnership,
 }));
 
+vi.mock("@/api/im-account", () => ({
+  listImAccounts: mocks.listImAccounts,
+}));
 vi.mock("@/api/user", () => ({ listAllUsers: mocks.listAllUsers }));
 vi.mock("@/lib/notify", () => ({
   notify: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -125,17 +133,31 @@ function groupBindingFixture(
   });
 }
 
-function channelFixture(linked = false) {
+function channelFixture() {
   return create(QualityAgentChannelSchema, {
     name: "workspaces/ws/qualityAgentChannels/ch-1",
+    provider: QualityAgentChannelProvider.FEISHU,
     displayName: "Feishu app",
     appId: "cli_1",
     botName: "Orders bot",
     botOpenId: "ou_bot",
     status: QualityAgentChannelStatus.ENABLED,
     agent: AGENT,
-    callerLinked: linked,
-    callerDisplayName: linked ? "Owner Person" : "",
+  });
+}
+
+function linkedAccountFixture(
+  displayName = "Owner Person",
+  id = "acct-1",
+  provider = ImProvider.FEISHU
+): ImAccount {
+  return create(ImAccountSchema, {
+    name: `users/u-owner/imAccounts/${id}`,
+    provider,
+    displayName,
+    linkMethod: ImAccountLinkMethod.DM_CODE,
+    status: ImAccountStatus.ACTIVE,
+    linkedAt: timestampFromDate(new Date("2026-12-20T10:00:00Z")),
   });
 }
 
@@ -189,6 +211,11 @@ function mountOptions() {
         name: "QualityAgentDebug",
         component: Dummy,
       },
+      {
+        path: "/linked-im-accounts",
+        name: "LinkedImAccounts",
+        component: Dummy,
+      },
     ],
   });
   return router;
@@ -200,6 +227,7 @@ async function mountPage(
     admin?: boolean;
     channel?: boolean;
     linked?: boolean;
+    accounts?: ImAccount[];
     readConversation?: boolean;
     manageGroups?: boolean;
     approveGroups?: boolean;
@@ -211,8 +239,13 @@ async function mountPage(
   await router.isReady();
   mocks.getQualityAgent.mockResolvedValue(agentFixture(options));
   mocks.listQualityAgentChannels.mockResolvedValue(
-    options.channel === false ? [] : [channelFixture(options.linked)]
+    options.channel === false ? [] : [channelFixture()]
   );
+  mocks.listImAccounts.mockResolvedValue({
+    imAccounts:
+      options.accounts ?? (options.linked ? [linkedAccountFixture()] : []),
+    availableProviders: [ImProvider.FEISHU],
+  });
   mocks.listQualityAgentGroupBindings.mockResolvedValue(
     options.groupBindings ?? []
   );
@@ -228,8 +261,15 @@ async function mountPage(
       email: "new@example.com",
     }),
   ]);
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useAuthStore().user = create(UserSchema, {
+    name: "users/u-owner",
+    title: "Owner Person",
+    email: "owner@example.com",
+  });
   const wrapper = mount(QualityAgentChannelsPage, {
-    global: { plugins: [router, i18n, createPinia()] },
+    global: { plugins: [router, i18n, pinia] },
   });
   await flushPromises();
   return { wrapper, router };
@@ -279,9 +319,7 @@ beforeEach(() => {
 describe("QualityAgentChannelsPage", () => {
   it("shows the unbound state instead of a connection control", async () => {
     const { wrapper } = await mountPage({ channel: false });
-    expect(wrapper.text()).toContain(
-      "No Feishu app is bound to this agent yet."
-    );
+    expect(wrapper.text()).toContain("No IM app is bound to this agent yet.");
     expect(
       wrapper
         .findAll("button")
@@ -289,45 +327,54 @@ describe("QualityAgentChannelsPage", () => {
     ).toBe(false);
   });
 
-  it("links a Feishu account with a one-time code and unlinks it", async () => {
-    const { wrapper } = await mountPage({ linked: false });
-    const connect = wrapper
-      .findAll("button")
-      .find((button) => button.text().includes("Connect Feishu"));
-    expect(connect).toBeDefined();
-    await connect?.trigger("click");
-    await flushPromises();
-    mocks.createQualityAgentLinkCode.mockResolvedValue(
-      create(QualityAgentLinkCodeSchema, {
-        channel: "workspaces/ws/qualityAgentChannels/ch-1",
-        code: "ABCD2345",
-        linkCommand: "link ABCD2345",
-        expiresAt: timestampFromDate(new Date("2026-12-20T10:00:00Z")),
-      })
-    );
-    buttonByText("Generate link code")?.click();
-    await flushPromises();
-    expect(mocks.createQualityAgentLinkCode).toHaveBeenCalledWith(
-      "workspaces/ws/qualityAgentChannels/ch-1"
-    );
-    expect(document.body.textContent).toContain("link ABCD2345");
+  it("shows the caller's linked IM account provider-wide and opens the personal page", async () => {
+    const { wrapper } = await mountPage({ linked: true });
 
-    mocks.listQualityAgentChannels.mockResolvedValue([channelFixture(true)]);
-    buttonByText("Check link status")?.click();
-    await flushPromises();
-    expect(wrapper.text()).toContain("Linked");
-    mocks.unlinkQualityAgentIdentity.mockResolvedValue(undefined);
-    mocks.listQualityAgentChannels.mockResolvedValue([channelFixture(false)]);
-    const unlink = wrapper
-      .findAll("button")
-      .find((button) => button.text() === "Unlink");
-    await unlink?.trigger("click");
-    await flushPromises();
-    dialogButtonByText("Unlink")?.click();
-    await flushPromises();
-    expect(mocks.unlinkQualityAgentIdentity).toHaveBeenCalledWith(
-      "workspaces/ws/qualityAgentChannels/ch-1"
+    expect(mocks.listImAccounts).toHaveBeenCalledWith("users/u-owner");
+    expect(wrapper.text()).toContain("Linked as Owner Person");
+    expect(wrapper.text()).not.toContain("Not linked");
+    expect(wrapper.text()).toContain("Owner Person");
+    expect(wrapper.text()).toContain("Feishu");
+    const manage = wrapper.find('a[href="/linked-im-accounts"]');
+    expect(manage.exists()).toBe(true);
+    expect(manage.text()).toContain("Open Linked IM accounts");
+    expect(
+      wrapper
+        .findAll("button")
+        .some((button) => button.text().includes("Connect Feishu"))
+    ).toBe(false);
+  });
+
+  it("shows the unlinked state and routes to the personal page", async () => {
+    const { wrapper } = await mountPage({ linked: false });
+
+    expect(wrapper.text()).toContain("Not linked");
+    expect(wrapper.text()).toContain(
+      "Link an IM account to talk to the agent bot."
     );
+    expect(wrapper.find('a[href="/linked-im-accounts"]').exists()).toBe(true);
+  });
+
+  it("collapses multiple linked accounts on the same provider", async () => {
+    const { wrapper } = await mountPage({
+      accounts: [
+        linkedAccountFixture("Owner Person", "acct-1"),
+        linkedAccountFixture("Owner Person Alt", "acct-2"),
+      ],
+    });
+
+    expect(wrapper.text()).toContain("Owner Person");
+    expect(wrapper.text()).toContain("+1 more");
+  });
+
+  it("ignores a linked account for another provider", async () => {
+    const { wrapper } = await mountPage({
+      accounts: [
+        linkedAccountFixture("Slack Person", "acct-slack", ImProvider.SLACK),
+      ],
+    });
+
+    expect(wrapper.text()).toContain("Not linked");
   });
 
   it("transfers ownership and leaves the page when the caller is not an administrator", async () => {
