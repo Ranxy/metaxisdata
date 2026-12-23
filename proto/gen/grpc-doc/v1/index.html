@@ -8059,6 +8059,16 @@ account that did not return a usable email claim. The user may replace it
 with a real address; placeholder addresses are skipped by outbound email. </p></td>
                 </tr>
               
+                <tr>
+                  <td>password_set</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the account has a usable password. FALSE for an OAuth-created
+account that has not set its first password yet: its password may then be
+set without presenting the current one, and the last-login guard does not
+count a password as a remaining sign-in method. </p></td>
+                </tr>
+              
             </tbody>
           </table>
 
@@ -9257,8 +9267,9 @@ established in this case. </p></td>
                   <td>redirect</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>A same-origin path to land on after a successful login or connect. Ignored
-for CONNECT; rejected when it is not a safe local target. </p></td>
+                  <td><p>A same-origin path to land on after a successful login or connect. For
+CONNECT, empty lets the client fall back to the Linked accounts page.
+Rejected when it is not a safe local target. </p></td>
                 </tr>
               
             </tbody>

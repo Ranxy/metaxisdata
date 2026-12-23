@@ -198,11 +198,21 @@ var unannotatedMethods = map[string]bool{
 	// the body is the credential, and the handler scopes everything to the session
 	// that token names. A permission cannot express that.
 	"metaxisdata.v1.AuthService.ExchangeRefreshToken": true,
-	"metaxisdata.v1.AuthService.CreateSSOState":       true,
-	"metaxisdata.v1.AuthService.CreateDeviceLogin":    true,
-	"metaxisdata.v1.AuthService.GetDeviceLogin":       true,
-	"metaxisdata.v1.AuthService.ApproveDeviceLogin":   true,
-	"metaxisdata.v1.AuthService.ExchangeDeviceLogin":  true,
+	// The OAuth sign-in flow: StartOAuth is anonymous for LOGIN and checks the
+	// session itself for CONNECT; CompleteOAuth is the provider callback; the
+	// account-choice RPCs act on a pending choice bound to the browser cookie (the
+	// bind one also requires a session). No single catalog permission expresses
+	// those rules.
+	"metaxisdata.v1.AuthService.StartOAuth":                 true,
+	"metaxisdata.v1.AuthService.CompleteOAuth":              true,
+	"metaxisdata.v1.AuthService.GetOAuthAccountChoice":      true,
+	"metaxisdata.v1.AuthService.BindOAuthAccountToExisting": true,
+	"metaxisdata.v1.AuthService.CreateAccountFromOAuth":     true,
+	"metaxisdata.v1.AuthService.CancelOAuthAccountChoice":   true,
+	"metaxisdata.v1.AuthService.CreateDeviceLogin":          true,
+	"metaxisdata.v1.AuthService.GetDeviceLogin":             true,
+	"metaxisdata.v1.AuthService.ApproveDeviceLogin":         true,
+	"metaxisdata.v1.AuthService.ExchangeDeviceLogin":        true,
 	// The consent page is a self-service path: a signed-in user decides whether
 	// to grant a client access to their own identity, so no permission expresses
 	// it. The protocol endpoints (/oauth/*) are plain HTTP and never reach this
@@ -234,15 +244,16 @@ var unannotatedMethods = map[string]bool{
 	// becoming the default.
 	"metaxisdata.v1.ConnectedAppService.ListConnectedApps":  true,
 	"metaxisdata.v1.ConnectedAppService.RevokeConnectedApp": true,
-	// Linked IM accounts have the same cross-audience shape: a user manages their
-	// own accounts and an administrator reads/unlinks another user's. The handlers
-	// scope to the caller and widen only after users.get / users.update resolves,
-	// so no single permission annotation can express the rule. The admin conflict
-	// list is the one method in the service that is admin-only and carries the
-	// users.update annotation instead.
-	"metaxisdata.v1.ImAccountService.ListImAccounts":   true,
-	"metaxisdata.v1.ImAccountService.CreateImLinkCode": true,
-	"metaxisdata.v1.ImAccountService.UnlinkImAccount":  true,
+	// External accounts have the same cross-audience shape: a user manages their
+	// own accounts and an administrator reads/updates/deletes another user's. The
+	// handlers scope to the caller and widen only after users.get / users.update
+	// resolves, so no single permission annotation can express the rule. The admin
+	// conflict list is the one method in the service that is admin-only and carries
+	// the users.update annotation instead.
+	"metaxisdata.v1.ExternalAccountService.ListExternalAccounts":  true,
+	"metaxisdata.v1.ExternalAccountService.UpdateExternalAccount": true,
+	"metaxisdata.v1.ExternalAccountService.DeleteExternalAccount": true,
+	"metaxisdata.v1.ExternalAccountService.CreateLinkCode":        true,
 	// A citation number can point at four entity kinds with different read rules,
 	// so no single catalog permission expresses it: the handler resolves the
 	// number, then applies the kind's own gate (the read baseline for an issue, a

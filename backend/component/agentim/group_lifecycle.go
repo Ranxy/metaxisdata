@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
+	"github.com/Ranxy/metaxisdata/backend/component/externalidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
@@ -22,14 +22,14 @@ func qualityAgentLinkIsOwner(ctx context.Context, stores *store.Store, channel *
 	if stores == nil || channel == nil || agent == nil || agent.OwnerPrincipalID == nil || strings.TrimSpace(openID) == "" {
 		return false, nil
 	}
-	resolution, err := stores.ResolveImIdentity(ctx, &store.ImResolveInput{
+	resolution, err := stores.ResolveExternalIdentity(ctx, &store.ExternalResolveInput{
 		Channel: channel,
 		Sender:  imSenderForOpenID(channel, openID, unionID, firstNonEmptyString(issuer, channel.TenantKey)),
 	})
 	if err != nil || resolution == nil {
 		return false, err
 	}
-	return resolution.Status == imidentity.StatusLinked && resolution.PrincipalID == *agent.OwnerPrincipalID, nil
+	return resolution.Status == externalidentity.StatusLinked && resolution.PrincipalID == *agent.OwnerPrincipalID, nil
 }
 
 // notifyBinding tells the agent's owner that a binding changed state. The

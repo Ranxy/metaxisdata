@@ -60,9 +60,9 @@ func TestQualityAgentPauseStartAndDisableCascadeIntoGroupBindings(t *testing.T) 
 	conversation, err := testEnv.Store.GetQualityAgentConversationByID(ctx, f.conversation.ID)
 	require.NoError(t, err)
 	require.NotNil(t, conversation.ArchivedAt)
-	accounts, err := testEnv.Store.ListImAccountsByPrincipal(ctx, int32(f.owner.ID))
+	accounts, err := testEnv.Store.ListExternalAccountsByPrincipal(ctx, int32(f.owner.ID))
 	require.NoError(t, err)
-	require.NotEmpty(t, accounts, "disabling an agent must keep the user's IM accounts")
+	require.NotEmpty(t, accounts, "disabling an agent must keep the user's external accounts")
 }
 
 // Unbinding a channel revokes its group bindings and archives the rooms.
@@ -76,7 +76,7 @@ func TestQualityAgentChannelUnbindArchivesGroupRooms(t *testing.T) {
 	conversation, err := testEnv.Store.GetQualityAgentConversationByID(ctx, f.conversation.ID)
 	require.NoError(t, err)
 	require.NotNil(t, conversation.ArchivedAt)
-	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, int32(f.owner.ID))
+	links, err := testEnv.Store.ListExternalChannelLinksByPrincipal(ctx, int32(f.owner.ID))
 	require.NoError(t, err)
 	require.Contains(t, links, f.channel.ID, "unbinding a channel keeps its account aliases")
 }

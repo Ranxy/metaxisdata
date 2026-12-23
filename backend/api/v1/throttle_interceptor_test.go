@@ -24,7 +24,7 @@ import (
 const (
 	testLoginSourceBudget      = 120
 	testCreateUserSourceBudget = 20
-	testSSOStateSourceBudget   = 120
+	testOAuthStartSourceBudget = 120
 )
 
 func newTestThrottleInterceptor(t *testing.T, trustedProxies []string) *ThrottleInterceptor {
@@ -80,29 +80,35 @@ func TestThrottleInterceptorCreateUserBudget(t *testing.T) {
 	requireResourceExhausted(t, interceptor.check(context.Background(), v1connect.UserServiceCreateUserProcedure, http.Header{}, "203.0.113.5:4040", now))
 }
 
-// TestThrottleInterceptorSSOStateBudget pins that the anonymous method which mints
-// SSO state nonces is bounded too: each call writes one nonce into a bounded cache,
-// so without a budget a caller evicts the state of users who are mid-sign-in, and it
-// is the only way to reach the identity provider's token endpoint.
-func TestThrottleInterceptorSSOStateBudget(t *testing.T) {
+// TestThrottleInterceptorOAuthStartBudget pins that the OAuth start methods are
+// bounded too: each call writes one pending flow into a bounded store, so without
+// a budget a caller evicts the flow of users who are mid-sign-in, and it is the
+// only way to reach the identity provider's token endpoint.
+func TestThrottleInterceptorOAuthStartBudget(t *testing.T) {
 	t.Parallel()
 
 	interceptor := newTestThrottleInterceptor(t, nil)
 	now := time.Now()
-	procedure := v1connect.AuthServiceCreateSSOStateProcedure
+	procedure := v1connect.AuthServiceStartOAuthProcedure
 
-	require.NoError(t, allow(t, interceptor, testSSOStateSourceBudget, procedure, http.Header{}, "203.0.113.5:4040", now))
+	require.NoError(t, allow(t, interceptor, testOAuthStartSourceBudget, procedure, http.Header{}, "203.0.113.5:4040", now))
 	requireResourceExhausted(t, interceptor.check(context.Background(), procedure, http.Header{}, "203.0.113.5:4040", now))
 	require.NoError(t, interceptor.check(context.Background(), procedure, http.Header{}, "198.51.100.9:4040", now))
 
 	// It has a budget of its own rather than the Login one. The two carry the same
-	// numbers — one sign-in flow is one state plus one login — so only the identity of
+	// numbers — one sign-in flow is one flow plus one login — so only the identity of
 	// the limiter distinguishes them, and the behavioural assertions above cannot.
-	ssoLimiter, ssoExempt := interceptor.limiterFor(procedure)
-	require.False(t, ssoExempt, "minting a state is never a normal signed-in call")
-	require.Same(t, interceptor.stateCfg.SSOStateRequestLimiter, ssoLimiter)
+	startLimiter, startExempt := interceptor.limiterFor(procedure)
+	require.False(t, startExempt, "starting a flow is never a normal signed-in call")
+	require.Same(t, interceptor.stateCfg.OAuthStartRequestLimiter, startLimiter)
 	loginLimiter, _ := interceptor.limiterFor(v1connect.AuthServiceLoginProcedure)
-	require.NotSame(t, loginLimiter, ssoLimiter, "an SSO login must not spend the budget of the state it was minted with")
+	require.NotSame(t, loginLimiter, startLimiter, "an OAuth login must not spend the budget of the flow it was started with")
+
+	// StartIdentityProviderTest writes into the same pending flow store and shares
+	// its budget.
+	testLimiter, testExempt := interceptor.limiterFor(v1connect.IdentityProviderServiceStartIdentityProviderTestProcedure)
+	require.False(t, testExempt)
+	require.Same(t, interceptor.stateCfg.OAuthStartRequestLimiter, testLimiter)
 }
 
 // TestThrottleInterceptorExemptsAuthenticatedCreateUserButNotLogin pins the one

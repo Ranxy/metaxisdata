@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -182,16 +183,18 @@ func TestQualityAgentChannelAndOwnershipAPI(t *testing.T) {
 	require.True(t, adminView.Msg.GetViewerPermissions().GetCanManageAgent())
 	require.True(t, adminView.Msg.GetViewerPermissions().GetCanManageChannels())
 
-	// Link a Feishu identity through a one-time code; the list reflects it and the
-	// unlink removes it.
-	linkCode, err := channels.CreateQualityAgentLinkCode(ctx, withToken(oldOwnerToken, //nolint:staticcheck // compatibility wrapper coverage
-		&v1pb.CreateQualityAgentLinkCodeRequest{Name: channel.GetName()}))
+	// Link a Feishu identity through a one-time code; the list reflects it and
+	// turning recognition off removes it.
+	linkCode, err := testEnv.Store.CreateExternalLinkCode(ctx, &store.CreateExternalLinkCodeInput{
+		WorkspaceID: agent.env.workspaceID,
+		PrincipalID: oldOwnerID,
+		Provider:    storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
+	})
 	require.NoError(t, err)
-	require.Contains(t, linkCode.Msg.GetLinkCommand(), "link ")
-	linked, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+	linked, err := testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
 		Channel: channelRow,
 		Sender:  channelImSender("ou_it_api_owner", "on_it_api_owner"),
-		Code:    linkCode.Msg.GetCode(),
+		Code:    linkCode.Code,
 	})
 	require.NoError(t, err)
 	require.True(t, linked.LinkedNow)
@@ -206,8 +209,14 @@ func TestQualityAgentChannelAndOwnershipAPI(t *testing.T) {
 		}
 	}
 	require.True(t, foundLinked)
-	_, err = channels.UnlinkQualityAgentIdentity(ctx, withToken(oldOwnerToken, //nolint:staticcheck // compatibility wrapper coverage
-		&v1pb.UnlinkQualityAgentIdentityRequest{Name: channel.GetName()}))
+	accounts, err := testEnv.Store.ListExternalAccountsByPrincipal(ctx, oldOwnerID)
+	require.NoError(t, err)
+	require.Len(t, accounts, 1)
+	_, err = testEnv.Store.SetExternalAccountRecognition(ctx, &store.SetExternalAccountRecognitionInput{
+		PrincipalID: oldOwnerID,
+		ResourceID:  accounts[0].ResourceID,
+		Enabled:     false,
+	})
 	require.NoError(t, err)
 	unlinkedList, err := channels.ListQualityAgentChannels(ctx, withToken(oldOwnerToken,
 		&v1pb.ListQualityAgentChannelsRequest{Parent: common.FormatWorkspace(agent.env.workspaceID)}))

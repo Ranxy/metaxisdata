@@ -46,6 +46,14 @@ const (
 	// token. Like the access token it is HttpOnly, so page JavaScript can never
 	// read either.
 	RefreshTokenCookieName = "refresh-token"
+	// OAuthFlowCookieName carries the browser-bound secret of a started OAuth
+	// sign-in or connection flow. It is HttpOnly and distinct from the choice
+	// cookie, so navigating to the login page from the choice page does not
+	// overwrite the flow that is still completing.
+	OAuthFlowCookieName = "oauth_flow"
+	// OAuthChoiceCookieName carries the browser-bound secret of a pending account
+	// choice. The choice token in the page URL is useless without it.
+	OAuthChoiceCookieName = "oauth_choice"
 )
 
 // APIAuthInterceptor is the auth interceptor for gRPC server.

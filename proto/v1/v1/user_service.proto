@@ -268,6 +268,12 @@ message User {
   // with a real address; placeholder addresses are skipped by outbound email.
   bool email_generated = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
 
+  // Whether the account has a usable password. FALSE for an OAuth-created
+  // account that has not set its first password yet: its password may then be
+  // set without presenting the current one, and the last-login guard does not
+  // count a password as a remaining sign-in method.
+  bool password_set = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+
   reserved 11;
   reserved "recovery_codes";
 }

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
 // Every limiter this package wires spends its own fixed window on the key it is
@@ -28,7 +30,7 @@ func TestRequestLimitersEnforceTheirOwnBudgetsPerKey(t *testing.T) {
 		{"anonymous logout per source", newLogoutRequestLimiter(), logoutRequestSourceLimit},
 		{"mcp call per principal", newMCPCallLimiter(), mcpCallLimit},
 		{"mcp endpoint per address", newMCPSourceCallLimiter(), mcpSourceCallLimit},
-		{"sso state per source", newSSOStateRequestLimiter(), ssoStateSourceLimit},
+		{"oauth start per source", newOAuthStartRequestLimiter(), oauthStartSourceLimit},
 		{"principal request per (principal, procedure)", newPrincipalRequestLimiter(), principalMethodLimit},
 		{"report share candidate per principal", newReportShareCandidateRequestLimiter(), reportShareCandidateLimit},
 		{"anonymous report read per address", newReportShareRequestLimiter(), reportShareSourceLimit},
@@ -105,36 +107,47 @@ func TestDeviceLoginLimiterPrunesAtCapacity(t *testing.T) {
 }
 
 // The flood spends the worst case the counter allows: a full quota one window
-// before the victim mints its nonce (so the next quota lands immediately inside the
-// victim's lifetime), then a fresh quota at every window boundary until the nonce
-// expires. The cache must hold every nonce the budget can admit, or a caller that
-// only mints nonces evicts the state of users who are mid-sign-in — the DoS the
+// before the victim starts its flow (so the next quota lands immediately inside the
+// victim's lifetime), then a fresh quota at every window boundary until the flow
+// expires. The store must hold every flow the budget can admit, or a caller that
+// only starts flows evicts the flow of users who are mid-sign-in — the DoS the
 // budget exists to close, because the capacity, not the request rate, is then the
 // binding constraint.
-func TestSSOStateFloodCannotEvictAValidNonce(t *testing.T) {
+func TestOAuthStartFloodCannotEvictAValidFlow(t *testing.T) {
 	t.Parallel()
 
 	stateCfg, err := New(nil)
 	require.NoError(t, err)
 
 	minted := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	const victim = "victim-nonce"
-	stateCfg.SSOStateCache.Add(victim, minted)
+	victim, victimSecret, err := stateCfg.OAuthFlowStore.Create(OAuthFlowInput{
+		IDPResourceID: "idps/feishu",
+		Provider:      storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
+		Intent:        OAuthIntentLogin,
+		CodeVerifier:  "victim-verifier",
+	}, minted)
+	require.NoError(t, err)
 
-	limiter := stateCfg.SSOStateRequestLimiter
+	limiter := stateCfg.OAuthStartRequestLimiter
 	admitted := 0
-	for quotaTime := minted.Add(-throttleWindow); quotaTime.Before(minted.Add(SSOStateTTL)); quotaTime = quotaTime.Add(throttleWindow) {
+	for quotaTime := minted.Add(-throttleWindow); quotaTime.Before(minted.Add(OAuthFlowTTL)); quotaTime = quotaTime.Add(throttleWindow) {
 		// Distinct sources: the flood is not one client's, and the global budget is
 		// what has to hold.
-		for i := range ssoStateGlobalLimit {
+		for i := range oauthStartGlobalLimit {
 			if !limiter.Allow("198.51.100."+strconv.Itoa(i), quotaTime) {
 				break
 			}
 			admitted++
-			stateCfg.SSOStateCache.Add("flood-"+strconv.Itoa(admitted), quotaTime)
+			if _, _, err := stateCfg.OAuthFlowStore.Create(OAuthFlowInput{
+				IDPResourceID: "idps/feishu",
+				Provider:      storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
+				Intent:        OAuthIntentLogin,
+			}, quotaTime); err != nil {
+				require.NoError(t, err)
+			}
 		}
 	}
-	require.GreaterOrEqual(t, admitted, ssoStateGlobalLimit, "the flood has to be able to spend at least one quota")
-	require.True(t, stateCfg.SSOStateCache.Contains(victim),
-		"a nonce a user just minted must survive the anonymous flood for its whole TTL")
+	require.GreaterOrEqual(t, admitted, oauthStartGlobalLimit, "the flood has to be able to spend at least one quota")
+	_, err = stateCfg.OAuthFlowStore.Consume(victim.State, victimSecret, minted.Add(OAuthFlowTTL-time.Second))
+	require.NoError(t, err, "a flow a user just started must survive the anonymous flood for its whole TTL")
 }

@@ -213,6 +213,9 @@ func (s *NotificationService) TestNotificationChannel(ctx context.Context, req *
 			if !ok || caller == nil {
 				return "", nil
 			}
+			if caller.EmailGenerated {
+				return "", nil
+			}
 			return caller.Email, nil
 		})
 		if err != nil {

@@ -16,7 +16,6 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/notification/outbound"
@@ -125,12 +124,6 @@ func applyWorkspaceProfileUpdate(setting *storepb.WorkspaceProfileSetting, updat
 			setting.AllowedLlmProviderModels = models
 		case "mcp_enabled":
 			setting.McpEnabled = update.GetMcpEnabled()
-		case "sso_email_identity_idps":
-			idps, err := normalizeSSOEmailIdentityIdps(update.GetSsoEmailIdentityIdps())
-			if err != nil {
-				return err
-			}
-			setting.SsoEmailIdentityIdps = idps
 		case "data_quality":
 			normalized, err := normalizeDataQualitySetting(update.GetDataQuality())
 			if err != nil {
@@ -384,44 +377,8 @@ func convertToWorkspaceProfileSetting(setting *storepb.WorkspaceProfileSetting) 
 		EnforceIdentityDomain:    setting.GetEnforceIdentityDomain(),
 		AllowedLlmProviderModels: convertAllowedLLMModels(setting.GetAllowedLlmProviderModels()),
 		McpEnabled:               setting.GetMcpEnabled(),
-		SsoEmailIdentityIdps:     formatIdentityProviderNames(setting.GetSsoEmailIdentityIdps()),
 		DataQuality:              convertDataQualitySetting(resolveDataQualitySetting(setting)),
 	}
-}
-
-// formatIdentityProviderNames turns the stored resource ids into the idps/{idp}
-// names the API works in.
-func formatIdentityProviderNames(idps []string) []string {
-	names := make([]string, 0, len(idps))
-	for _, idp := range idps {
-		names = append(names, common.FormatIdentityProviderUID(idp))
-	}
-	return names
-}
-
-// normalizeSSOEmailIdentityIdps normalizes the identity providers allowed to
-// stand in for a stable subject with their address claim. Entries are resource ids
-// as idps/{idp} names them; a bare id is accepted too, because that is the form a
-// client may hold from before the provider was renamed into a resource name.
-func normalizeSSOEmailIdentityIdps(idps []string) ([]string, error) {
-	result := make([]string, 0, len(idps))
-	for _, idp := range idps {
-		trimmed := strings.TrimSpace(idp)
-		if trimmed == "" {
-			continue
-		}
-		if id, err := common.GetIdentityProviderID(trimmed); err == nil {
-			trimmed = id
-		}
-		if strings.ContainsAny(trimmed, "/:@ ") {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("invalid identity provider %q", idp))
-		}
-		if !slices.Contains(result, trimmed) {
-			result = append(result, trimmed)
-		}
-	}
-	slices.Sort(result)
-	return result, nil
 }
 
 // normalizeIdentityDomains trims and lowercases the entries, drops empties and

@@ -680,9 +680,15 @@ func TestQualityAgentActionApprovalCardCallbackAcrossAgentChannels(t *testing.T)
 	ctx := context.Background()
 	f := newApprovalFixture(t)
 	approval := f.requestRunApproval(t, f.caseRow.ResourceID)
-	unlinked, err := testEnv.Store.UnlinkImAccountForChannel(ctx, f.channel.ID, f.ownerID)
+	ownerAccounts, err := testEnv.Store.ListExternalAccountsByPrincipal(ctx, f.ownerID)
 	require.NoError(t, err)
-	require.True(t, unlinked)
+	require.Len(t, ownerAccounts, 1)
+	_, err = testEnv.Store.SetExternalAccountRecognition(ctx, &store.SetExternalAccountRecognitionInput{
+		PrincipalID: f.ownerID,
+		ResourceID:  ownerAccounts[0].ResourceID,
+		Enabled:     false,
+	})
+	require.NoError(t, err)
 	channelB := newAgentChannelForOwner(t, f.ownerID, "card")
 	const otherOpenID = "ou_it_d1_card_operator"
 	linkChannelAccount(t, channelB, f.ownerID, otherOpenID, f.ownerUnionID)
@@ -700,7 +706,7 @@ func TestQualityAgentActionApprovalCardCallbackAcrossAgentChannels(t *testing.T)
 	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED, denied.Status)
 	require.NotNil(t, denied.DecidedBy)
 	require.Equal(t, f.ownerID, *denied.DecidedBy)
-	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, f.ownerID)
+	links, err := testEnv.Store.ListExternalChannelLinksByPrincipal(ctx, f.ownerID)
 	require.NoError(t, err)
 	require.Contains(t, links, f.channel.ID, "the card operator's account is observed on the approval channel")
 }

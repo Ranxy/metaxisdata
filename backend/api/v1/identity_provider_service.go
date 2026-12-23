@@ -2,20 +2,20 @@ package v1
 
 import (
 	"context"
-	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/component/state"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
-	"github.com/Ranxy/metaxisdata/backend/plugin/idp/oauth2"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -30,12 +30,14 @@ var identityProviderIDMatcher = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-
 // only be configured by hand-written SQL.
 type IdentityProviderService struct {
 	v1connect.UnimplementedIdentityProviderServiceHandler
-	store *store.Store
+	store    *store.Store
+	stateCfg *state.State
 }
 
-// NewIdentityProviderService creates a new IdentityProviderService.
-func NewIdentityProviderService(stores *store.Store) *IdentityProviderService {
-	return &IdentityProviderService{store: stores}
+// NewIdentityProviderService creates a new IdentityProviderService. stateCfg
+// holds the pending OAuth flows StartIdentityProviderTest starts.
+func NewIdentityProviderService(stores *store.Store, stateCfg *state.State) *IdentityProviderService {
+	return &IdentityProviderService{store: stores, stateCfg: stateCfg}
 }
 
 var _ v1connect.IdentityProviderServiceHandler = (*IdentityProviderService)(nil)
@@ -51,7 +53,7 @@ func (s *IdentityProviderService) GetIdentityProvider(ctx context.Context, req *
 
 // ListIdentityProviders lists every configured identity provider. It is public so
 // the login page can render the SSO targets before a session exists; the client
-// secret is never part of the answer.
+// secret and Feishu app secret are never part of the answer.
 func (s *IdentityProviderService) ListIdentityProviders(ctx context.Context, req *connect.Request[v1pb.ListIdentityProvidersRequest]) (*connect.Response[v1pb.ListIdentityProvidersResponse], error) {
 	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultSettingsPageSize)
 	if err != nil {
@@ -134,12 +136,18 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 			patch.Domain = &domain
 		case "config":
 			config := identityProvider.GetConfig()
+			if config == nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("config must be set"))
+			}
 			// The read path never hands the stored secret back, so an update that
 			// does not replace it sends an empty one. An empty secret therefore
 			// means "keep the stored secret", which is the only value a client
 			// that loaded the provider first could have sent.
-			if config != nil && config.GetOauth2Config() != nil && config.GetOauth2Config().GetClientSecret() == "" {
-				config.GetOauth2Config().ClientSecret = current.Config.GetOauth2Config().GetClientSecret()
+			if oauth2Config := config.GetOauth2Config(); oauth2Config != nil && oauth2Config.GetClientSecret() == "" {
+				oauth2Config.ClientSecret = current.Config.GetOauth2Config().GetClientSecret()
+			}
+			if feishuConfig := config.GetFeishuConfig(); feishuConfig != nil && feishuConfig.GetAppSecret() == "" {
+				feishuConfig.AppSecret = current.Config.GetFeishuConfig().GetAppSecret()
 			}
 			if err := validateIdentityProviderConfig(toV1IdentityProviderType(current.Type), config, true); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -158,6 +166,12 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 }
 
 // DeleteIdentityProvider deletes an identity provider.
+//
+// Accounts bound to it keep their external account rows: a generic OAuth2
+// account records the provider resource id as its issuer, so it can no longer
+// sign in until a provider with the same id is configured again. A Feishu
+// account does not depend on the idp row, and an administrator can delete the
+// external account from the linked accounts page.
 func (s *IdentityProviderService) DeleteIdentityProvider(ctx context.Context, req *connect.Request[v1pb.DeleteIdentityProviderRequest]) (*connect.Response[emptypb.Empty], error) {
 	idpID, err := common.GetIdentityProviderID(req.Msg.GetName())
 	if err != nil {
@@ -169,136 +183,35 @@ func (s *IdentityProviderService) DeleteIdentityProvider(ctx context.Context, re
 	return connect.NewResponse(&emptypb.Empty{}), nil
 }
 
-// TestIdentityProvider completes a real authorization-code exchange against a
-// stored provider and reports the identity it resolved.
-//
-// It runs the same preconditions a login runs, including the subject-mapping
-// check, so a provider that would refuse every login is reported here rather than
-// after an administrator tells somebody to try again. The credentials themselves
-// have to be sound for the exchange to get this far.
-func (s *IdentityProviderService) TestIdentityProvider(ctx context.Context, req *connect.Request[v1pb.TestIdentityProviderRequest]) (*connect.Response[v1pb.TestIdentityProviderResponse], error) {
-	message, err := s.getIdentityProviderMessage(ctx, req.Msg.GetName())
+// StartIdentityProviderTest starts a real authorization-code exchange against a
+// stored provider. The callback is the normal CompleteOAuth flow, whose test
+// outcome reports the resolved identity without changing the administrator's
+// session. The stored credentials are used server-side; the browser never sees
+// them. The same `{external_url}/oauth/callback` redirect URI is reused, so no
+// extra callback has to be registered with the provider.
+func (s *IdentityProviderService) StartIdentityProviderTest(ctx context.Context, req *connect.Request[v1pb.StartIdentityProviderTestRequest]) (*connect.Response[v1pb.StartOAuthResponse], error) {
+	caller, ok := GetUserFromContext(ctx)
+	if !ok || caller == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication is required to test an identity provider"))
+	}
+	identityProvider, err := s.getIdentityProviderMessage(ctx, req.Msg.GetName())
 	if err != nil {
 		return nil, err
 	}
-	if message.Type != storepb.IdentityProviderType_OAUTH2 {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("identity provider type %s is not supported", message.Type.String()))
+	if _, err := externalProviderFromIDPType(identityProvider.Type); err != nil {
+		return nil, err
 	}
-	oauth2Context := req.Msg.GetOauth2Context()
-	if oauth2Context == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("oauth2_context must be set"))
-	}
-
 	setting, err := s.store.GetWorkspaceGeneralSetting(ctx)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to get workspace setting"))
 	}
-	// The mapping check mirrors the login path: report the same refusal here, with
-	// the same remedies, instead of letting the exchange succeed and the login
-	// fail afterwards.
-	allowEmailIdentity := false
-	for _, listed := range setting.GetSsoEmailIdentityIdps() {
-		if listed == message.ResourceID {
-			allowEmailIdentity = true
-			break
-		}
-	}
-	if err := validateIDPSubjectMapping(message.Config.GetOauth2Config().GetFieldMapping(), allowEmailIdentity); err != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Wrapf(err, "identity provider %q cannot resolve logins", message.Title))
-	}
-
-	if setting.GetExternalUrl() == "" {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("external URL is not configured: the callback URL cannot be built without it"))
-	}
-	identityProvider, err := oauth2.NewIdentityProvider(message.Config.GetOauth2Config())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.Wrap(err, "failed to build the OAuth2 identity provider"))
-	}
-
-	redirectURL := fmt.Sprintf("%s/oauth/callback", setting.GetExternalUrl())
-	token, err := identityProvider.ExchangeToken(ctx, redirectURL, oauth2Context.GetCode(), oauth2Context.GetCodeVerifier())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to exchange the authorization code"))
-	}
-	userInfo, _, err := identityProvider.UserInfo(ctx, token)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to read the user info"))
-	}
-	if userInfo == nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("identity provider %q returned no user info", message.Title))
-	}
-
-	return connect.NewResponse(&v1pb.TestIdentityProviderResponse{
-		UserInfo: convertIdentityProviderUserInfo(userInfo),
-	}), nil
-}
-
-// ListIdentityProviderBindings lists which account is bound to which provider
-// subject.
-func (s *IdentityProviderService) ListIdentityProviderBindings(ctx context.Context, req *connect.Request[v1pb.ListIdentityProviderBindingsRequest]) (*connect.Response[v1pb.ListIdentityProviderBindingsResponse], error) {
-	find := &store.FindIdentityProviderBindingMessage{}
-	if req.Msg.GetIdp() != "" {
-		idpID, err := common.GetIdentityProviderID(req.Msg.GetIdp())
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "failed to get identity provider ID"))
-		}
-		find.IdpResourceID = &idpID
-	}
-	if req.Msg.GetUser() != "" {
-		userID, err := common.GetUserID(req.Msg.GetUser())
-		if err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "failed to get user ID"))
-		}
-		find.PrincipalID = &userID
-	}
-
-	offset, err := parsePage(req.Msg.GetPageToken(), req.Msg.GetPageSize(), 1000, defaultSettingsPageSize)
+	response, cookie, err := buildOAuthStart(ctx, s.store, s.stateCfg, setting, identityProvider, state.OAuthIntentTest, int32(caller.ID), "", time.Now())
 	if err != nil {
 		return nil, err
 	}
-	limitPlusOne := offset.limit + 1
-	find.Limit = &limitPlusOne
-	find.Offset = &offset.offset
-
-	bindings, err := s.store.ListIdentityProviderBindings(ctx, find)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to list identity provider bindings"))
-	}
-	page, nextPageToken, err := paginate(bindings, offset)
-	if err != nil {
-		return nil, err
-	}
-	response := &v1pb.ListIdentityProviderBindingsResponse{NextPageToken: nextPageToken}
-	for _, binding := range page {
-		response.IdentityProviderBindings = append(response.IdentityProviderBindings, &v1pb.IdentityProviderBinding{
-			User:      common.FormatUserUID(binding.PrincipalID),
-			UserEmail: binding.UserEmail,
-			UserTitle: binding.UserTitle,
-			Idp:       common.FormatIdentityProviderUID(binding.IdpResourceID),
-			Subject:   binding.Subject,
-			CreatedAt: timestamppb.New(binding.CreatedAt),
-		})
-	}
-	return connect.NewResponse(response), nil
-}
-
-// DeleteIdentityProviderBinding unbinds one account from one provider subject.
-func (s *IdentityProviderService) DeleteIdentityProviderBinding(ctx context.Context, req *connect.Request[v1pb.DeleteIdentityProviderBindingRequest]) (*connect.Response[emptypb.Empty], error) {
-	userID, err := common.GetUserID(req.Msg.GetUser())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "failed to get user ID"))
-	}
-	idpID, err := common.GetIdentityProviderID(req.Msg.GetIdp())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.Wrap(err, "failed to get identity provider ID"))
-	}
-	if req.Msg.GetSubject() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("subject must be set"))
-	}
-	if err := s.store.DeleteIdentityProviderBinding(ctx, userID, idpID, req.Msg.GetSubject()); err != nil {
-		return nil, connectErrorFromStore(err, "failed to delete identity provider binding")
-	}
-	return connect.NewResponse(&emptypb.Empty{}), nil
+	resp := connect.NewResponse(response)
+	resp.Header().Add("Set-Cookie", cookie.String())
+	return resp, nil
 }
 
 func (s *IdentityProviderService) getIdentityProviderMessage(ctx context.Context, name string) (*store.IdentityProviderMessage, error) {
@@ -338,8 +251,9 @@ func connectErrorFromStore(err error, message string) error {
 }
 
 // convertToIdentityProvider converts the stored message into the API shape. The
-// client secret is deliberately dropped: the read path never hands it back, which
-// is what makes "an empty secret on update keeps the stored one" meaningful.
+// client secret / app secret is deliberately dropped: the read path never hands
+// it back, which is what makes "an empty secret on update keeps the stored one"
+// meaningful.
 func convertToIdentityProvider(message *store.IdentityProviderMessage) *v1pb.IdentityProvider {
 	if message == nil {
 		return nil
@@ -371,6 +285,19 @@ func convertIdentityProviderConfigFromStore(config *storepb.IdentityProviderConf
 			},
 		}
 	}
+	if feishuConfig := config.GetFeishuConfig(); feishuConfig != nil {
+		return &v1pb.IdentityProviderConfig{
+			Config: &v1pb.IdentityProviderConfig_FeishuConfig{
+				FeishuConfig: &v1pb.FeishuIdentityProviderConfig{
+					AppId:       feishuConfig.GetAppId(),
+					AppSecret:   "",
+					OauthDomain: feishuConfig.GetOauthDomain(),
+					BaseDomain:  feishuConfig.GetBaseDomain(),
+					Scopes:      feishuConfig.GetScopes(),
+				},
+			},
+		}
+	}
 	return nil
 }
 
@@ -388,6 +315,19 @@ func convertIdentityProviderConfigToStore(config *v1pb.IdentityProviderConfig) *
 					FieldMapping:  convertFieldMappingToStore(oauth2Config.GetFieldMapping()),
 					SkipTlsVerify: oauth2Config.GetSkipTlsVerify(),
 					AuthStyle:     storepb.OAuth2AuthStyle(oauth2Config.GetAuthStyle()),
+				},
+			},
+		}
+	}
+	if feishuConfig := config.GetFeishuConfig(); feishuConfig != nil {
+		return &storepb.IdentityProviderConfig{
+			Config: &storepb.IdentityProviderConfig_FeishuConfig{
+				FeishuConfig: &storepb.FeishuIdentityProviderConfig{
+					AppId:       feishuConfig.GetAppId(),
+					AppSecret:   feishuConfig.GetAppSecret(),
+					OauthDomain: feishuConfig.GetOauthDomain(),
+					BaseDomain:  feishuConfig.GetBaseDomain(),
+					Scopes:      feishuConfig.GetScopes(),
 				},
 			},
 		}
@@ -443,6 +383,10 @@ func toV1IdentityProviderType(identityProviderType storepb.IdentityProviderType)
 	switch identityProviderType {
 	case storepb.IdentityProviderType_OAUTH2:
 		return v1pb.IdentityProviderType_OAUTH2
+	case storepb.IdentityProviderType_FEISHU:
+		return v1pb.IdentityProviderType_FEISHU
+	case storepb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED:
+		return v1pb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED
 	default:
 		return v1pb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED
 	}
@@ -452,6 +396,10 @@ func toStoreIdentityProviderType(identityProviderType v1pb.IdentityProviderType)
 	switch identityProviderType {
 	case v1pb.IdentityProviderType_OAUTH2:
 		return storepb.IdentityProviderType_OAUTH2
+	case v1pb.IdentityProviderType_FEISHU:
+		return storepb.IdentityProviderType_FEISHU
+	case v1pb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED:
+		return storepb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED
 	default:
 		return storepb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED
 	}
@@ -477,11 +425,44 @@ func validateIdentityProviderConfig(identityProviderType v1pb.IdentityProviderTy
 		if requireSecret && oauth2Config.GetClientSecret() == "" {
 			return errors.New(`the field "config.oauth2Config.clientSecret" is empty but required`)
 		}
-		if oauth2Config.GetFieldMapping().GetIdentifier() == "" {
+		mapping := oauth2Config.GetFieldMapping()
+		if mapping.GetIdentifier() == "" {
 			return errors.New(`the field "config.oauth2Config.fieldMapping.identifier" is empty but required: it names the claim the account's address comes from`)
 		}
+		if mapping.GetSubject() == "" {
+			return errors.New(`the field "config.oauth2Config.fieldMapping.subject" is empty but required: it names the stable claim an account is bound to`)
+		}
+		if mapping.GetSubject() == mapping.GetIdentifier() {
+			return errors.Errorf(`the field "config.oauth2Config.fieldMapping.subject" has to name a stable claim distinct from "identifier" (%q)`, mapping.GetIdentifier())
+		}
 		return nil
+	case v1pb.IdentityProviderType_FEISHU:
+		feishuConfig := config.GetFeishuConfig()
+		if feishuConfig == nil {
+			return errors.New("the feishu_config must be set for a FEISHU identity provider")
+		}
+		if strings.TrimSpace(feishuConfig.GetAppId()) == "" {
+			return errors.New(`the field "config.feishuConfig.appId" is empty but required`)
+		}
+		if requireSecret && feishuConfig.GetAppSecret() == "" {
+			return errors.New(`the field "config.feishuConfig.appSecret" is empty but required`)
+		}
+		for field, raw := range map[string]string{
+			"config.feishuConfig.oauthDomain": feishuConfig.GetOauthDomain(),
+			"config.feishuConfig.baseDomain":  feishuConfig.GetBaseDomain(),
+		} {
+			if strings.TrimSpace(raw) == "" {
+				continue
+			}
+			parsed, err := url.Parse(strings.TrimSpace(raw))
+			if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+				return errors.Errorf("the field %q must be an absolute http(s) URL", field)
+			}
+		}
+		return nil
+	case v1pb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED:
+		return errors.New("identity provider type must be set: only OAUTH2 and FEISHU are implemented")
 	default:
-		return errors.Errorf("identity provider type %s is not supported: only OAUTH2 is implemented", identityProviderType.String())
+		return errors.Errorf("identity provider type %s is not supported: only OAUTH2 and FEISHU are implemented", identityProviderType.String())
 	}
 }

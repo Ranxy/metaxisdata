@@ -36,28 +36,28 @@ var (
 // ExternalAccountMessage is one product user's external account. Platform
 // identifiers stay server-side and are never exposed by the API.
 type ExternalAccountMessage struct {
-	ID                 int64
-	ResourceID         string
-	PrincipalID        int32
-	Provider           storepb.ExternalProvider
-	Issuer             string
-	Subject            string
-	DisplayName        string
-	Status             storepb.ExternalAccountStatus
-	LoginEnabled       bool
-	LoginSource        storepb.ExternalLoginSource
-	LoginLinkedAt      *time.Time
-	RecognitionEnabled bool
-	RecognitionSource  storepb.ExternalRecognitionSource
+	ID                  int64
+	ResourceID          string
+	PrincipalID         int32
+	Provider            storepb.ExternalProvider
+	Issuer              string
+	Subject             string
+	DisplayName         string
+	Status              storepb.ExternalAccountStatus
+	LoginEnabled        bool
+	LoginSource         storepb.ExternalLoginSource
+	LoginLinkedAt       *time.Time
+	RecognitionEnabled  bool
+	RecognitionSource   storepb.ExternalRecognitionSource
 	RecognitionLinkedAt *time.Time
-	LinkedBy           *int32
-	LinkedAt           time.Time
-	RevokedAt          *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	PrincipalName      string
-	PrincipalActive    bool
-	RecognizedChannels []ExternalAccountChannel
+	LinkedBy            *int32
+	LinkedAt            time.Time
+	RevokedAt           *time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	PrincipalName       string
+	PrincipalActive     bool
+	RecognizedChannels  []ExternalAccountChannel
 }
 
 // ExternalAccountChannel is one agent channel whose bot recognizes an account.
@@ -73,36 +73,36 @@ type ExternalAccountChannel struct {
 
 // ExternalIdentifierMessage is one app- or channel-scoped external identifier.
 type ExternalIdentifierMessage struct {
-	ID           int64
-	AccountID    int64
-	AppID        string
-	ChannelID    *int64
-	AliasKind    string
-	Alias        string
-	DisplayName  string
-	Origin       storepb.ExternalIdentifierOrigin
-	Status       storepb.ExternalAccountStatus
-	FirstSeenAt  time.Time
-	LastSeenAt   time.Time
-	RevokedAt    *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID          int64
+	AccountID   int64
+	AppID       string
+	ChannelID   *int64
+	AliasKind   string
+	Alias       string
+	DisplayName string
+	Origin      storepb.ExternalIdentifierOrigin
+	Status      storepb.ExternalAccountStatus
+	FirstSeenAt time.Time
+	LastSeenAt  time.Time
+	RevokedAt   *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // ExternalLinkCodeMessage is one created provider-level link code.
 type ExternalLinkCodeMessage struct {
-	ID              int64
-	ResourceID      string
-	WorkspaceID     string
-	PrincipalID     int32
-	Provider        storepb.ExternalProvider
-	Code            string
-	ExpiresAt       time.Time
-	UsedAt          *time.Time
-	UsedChannelID   *int64
-	UsedAccountID   *int64
-	SupersededAt    *time.Time
-	CreatedAt       time.Time
+	ID            int64
+	ResourceID    string
+	WorkspaceID   string
+	PrincipalID   int32
+	Provider      storepb.ExternalProvider
+	Code          string
+	ExpiresAt     time.Time
+	UsedAt        *time.Time
+	UsedChannelID *int64
+	UsedAccountID *int64
+	SupersededAt  *time.Time
+	CreatedAt     time.Time
 }
 
 // ExternalIdentityConflictMessage is one stored identity conflict.
@@ -134,15 +134,15 @@ const externalAccountFrom = `external_account a LEFT JOIN principal p ON p.id = 
 
 func scanExternalAccount(scanner rowScanner) (*ExternalAccountMessage, error) {
 	var (
-		message         ExternalAccountMessage
-		provider        int16
-		status          int16
-		loginSource     sql.NullInt16
-		loginLinkedAt   sql.NullTime
-		recognitionSrc  sql.NullInt16
-		recognitionAt   sql.NullTime
-		linkedBy        sql.NullInt32
-		revokedAt       sql.NullTime
+		message        ExternalAccountMessage
+		provider       int16
+		status         int16
+		loginSource    sql.NullInt16
+		loginLinkedAt  sql.NullTime
+		recognitionSrc sql.NullInt16
+		recognitionAt  sql.NullTime
+		linkedBy       sql.NullInt32
+		revokedAt      sql.NullTime
 	)
 	if err := scanner.Scan(
 		&message.ID, &message.ResourceID, &message.PrincipalID, &provider,

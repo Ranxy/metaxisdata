@@ -24,12 +24,12 @@ import (
 // address. Login is the more generous of the two because a person mistyping a
 // password is normal use.
 //
-// CreateSSOState spends no CPU: it writes one nonce into the bounded SSO state
-// cache. Its budget is what keeps one caller from evicting the nonces of users who
-// are mid-sign-in; it mirrors the Login budget because the two are two halves of
-// one sign-in flow. The cache is sized above what that global budget can admit
-// while a nonce is still usable, which is what makes the budget a bound on the cache
-// and not only on the request rate.
+// StartOAuth spends no CPU: it writes one pending flow into the bounded OAuth
+// flow store. Its budget is what keeps one caller from evicting the flows of users
+// who are mid-sign-in; it mirrors the Login budget because the two are two halves
+// of one sign-in flow. The flow store is sized above what that global budget can
+// admit while a flow is still usable, which is what makes the budget a bound on
+// the store and not only on the request rate.
 //
 // The MCP budget is per principal rather than per address: agents behind one
 // address share it, and every call reads the registry and writes a ledger row.
@@ -71,11 +71,11 @@ const (
 	logoutRequestSourceLimit = 120
 	logoutRequestGlobalLimit = 300
 
-	// CreateSSOState also gates the outbound call to the identity provider, which
-	// only a state this server issued can reach. The budget mirrors Login's: a
-	// tighter one would cap the flow below the login budget it feeds.
-	ssoStateSourceLimit = 120
-	ssoStateGlobalLimit = 300
+	// StartOAuth also gates the outbound call to the identity provider, which only
+	// a flow this server started can reach. The budget mirrors Login's: a tighter
+	// one would cap the flow below the login budget it feeds.
+	oauthStartSourceLimit = 120
+	oauthStartGlobalLimit = 300
 
 	mcpCallLimit  = 600
 	mcpCallGlobal = 6000
@@ -217,13 +217,13 @@ func newCreateUserRequestLimiter() *WindowLimiter {
 	return newWindowLimiter(createUserRequestSourceLimit, createUserRequestGlobalLimit)
 }
 
-// newSSOStateRequestLimiter bounds anonymous CreateSSOState requests, each of
-// which inserts one nonce into the bounded state cache. Sizing that cache above
-// what this budget can admit while a nonce is still usable (see ssoStateCapacity)
-// is what keeps a caller that only mints nonces from evicting the state of someone
-// who is halfway through a login.
-func newSSOStateRequestLimiter() *WindowLimiter {
-	return newWindowLimiter(ssoStateSourceLimit, ssoStateGlobalLimit)
+// newOAuthStartRequestLimiter bounds StartOAuth and StartIdentityProviderTest
+// requests, each of which inserts one flow into the bounded OAuth flow store.
+// Sizing that store above what this budget can admit while a flow is still usable
+// (see oauthFlowCapacity) is what keeps a caller that only starts flows from
+// evicting the flow of someone who is halfway through a login.
+func newOAuthStartRequestLimiter() *WindowLimiter {
+	return newWindowLimiter(oauthStartSourceLimit, oauthStartGlobalLimit)
 }
 
 // Allow counts one request from source and reports whether it may proceed.

@@ -22,10 +22,6 @@ const (
 	// (state, PKCE challenge, redirect URI, address), so this count is what
 	// decides the total.
 	oauthAuthorizationRequestCapacity = 10000
-	// oauthAuthorizationCodeLength is the length of the opaque request id and of
-	// the authorization code. The device-login alphabet carries 62 symbols, so
-	// 43 characters hold 256 bits, which is what keeps both unguessable.
-	oauthAuthorizationCodeLength = 43
 )
 
 // OAuthAuthorizationState is where a pending request stands.
@@ -131,7 +127,7 @@ func (s *OAuthAuthorizationRequestStore) Create(request OAuthAuthorizationReques
 	defer s.mu.Unlock()
 
 	for range codeAttempts {
-		requestID, err := randomCode(deviceLoginAlphabet, oauthAuthorizationCodeLength)
+		requestID, err := randomCode()
 		if err != nil {
 			return OAuthAuthorizationRequest{}, err
 		}
@@ -218,7 +214,7 @@ func (s *OAuthAuthorizationRequestStore) Complete(requestID string, userID int, 
 	}
 
 	for range codeAttempts {
-		code, err := randomCode(deviceLoginAlphabet, oauthAuthorizationCodeLength)
+		code, err := randomCode()
 		if err != nil {
 			return OAuthAuthorizationRequest{}, err
 		}

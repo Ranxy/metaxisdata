@@ -16,7 +16,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
-	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
+	"github.com/Ranxy/metaxisdata/backend/component/externalidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
@@ -198,7 +198,7 @@ func (b *Bridge) processDirectMessage(ctx context.Context, channel *store.Qualit
 	if code, ok := parseQualityAgentLinkCommand(text); ok {
 		return b.processLinkCommand(ctx, channel, agent, message, event.Issuer, code)
 	}
-	resolution, err := b.store.ResolveImIdentity(ctx, &store.ImResolveInput{
+	resolution, err := b.store.ResolveExternalIdentity(ctx, &store.ExternalResolveInput{
 		Channel: channel,
 		Sender:  imSenderForMessage(channel, message, event.Issuer),
 	})
@@ -206,17 +206,17 @@ func (b *Bridge) processDirectMessage(ctx context.Context, channel *store.Qualit
 		return EventOutcome{}, err
 	}
 	switch resolution.Status {
-	case imidentity.StatusUnlinked:
+	case externalidentity.StatusUnlinked:
 		return b.guide(ctx, channel, message, "unlinked",
-			"Your IM account is not linked to metaxisdata yet. Open metaxisdata, go to Linked IM accounts, generate a link code, then send `link <code>` here.")
-	case imidentity.StatusInactive:
+			"Your account is not linked to metaxisdata yet. Open metaxisdata, go to Linked accounts, generate a link code, then send `link <code>` here.")
+	case externalidentity.StatusInactive:
 		return b.guide(ctx, channel, message, "inactive",
 			"Your linked metaxisdata account is no longer active. Contact an administrator, or link an active account again.")
-	case imidentity.StatusConflict:
+	case externalidentity.StatusConflict:
 		b.metrics.CountAgentChannelEvent(metrics.AgentChannelEventIdentityConflict)
 		return b.guide(ctx, channel, message, "conflict",
 			"I could not verify your linked account. Ask an administrator to review the identity conflict in metaxisdata, then try again.")
-	case imidentity.StatusLinked:
+	case externalidentity.StatusLinked:
 	default:
 		return EventOutcome{Ignored: true, Reason: "unknown identity status"}, nil
 	}
@@ -239,7 +239,7 @@ func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityA
 		return b.guide(ctx, channel, message, "link-invalid",
 			"To link your account, send `link <code>` with the code from metaxisdata.")
 	}
-	linked, err := b.store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+	linked, err := b.store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
 		Channel: channel,
 		Sender:  imSenderForMessage(channel, message, tenantKey),
 		Code:    code,
@@ -250,13 +250,13 @@ func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityA
 			text         string
 		)
 		switch {
-		case errors.Is(err, store.ErrImLinkCodeExpired):
+		case errors.Is(err, store.ErrExternalLinkCodeExpired):
 			guidanceKind, text = "link-expired",
 				"That link code has expired. Generate a new code in metaxisdata and send `link <code>` again."
-		case errors.Is(err, store.ErrImIdentityConflict):
+		case errors.Is(err, store.ErrExternalIdentityConflict):
 			guidanceKind, text = "link-conflict",
-				"This IM account is already linked to another metaxisdata user. Unlink it there first, or ask an administrator."
-		case errors.Is(err, store.ErrImLinkCodeProviderMismatch), errors.Is(err, store.ErrImLinkCodeInvalid):
+				"This account is already linked to another metaxisdata user. Remove it in Linked accounts first, or ask an administrator."
+		case errors.Is(err, store.ErrExternalLinkCodeProviderMismatch), errors.Is(err, store.ErrExternalLinkCodeInvalid):
 			guidanceKind, text = "link-invalid",
 				"That link code is not valid. Generate a new code in metaxisdata and send `link <code>` again."
 		default:
@@ -288,9 +288,9 @@ func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityA
 		conversationID = &conversationValue
 		bindingID = &bindingValue
 	}
-	provider := imProviderLabel(imidentity.ProviderFromChannel(channel.Provider))
+	provider := imProviderLabel(externalidentity.ProviderFromChannel(channel.Provider))
 	verb := "linked"
-	if linked.Outcome == store.ImLinkConsumeAlreadyLinked {
+	if linked.Outcome == store.ExternalLinkConsumeAlreadyLinked {
 		verb = "already linked"
 	}
 	confirmation := fmt.Sprintf("Your %s account is %s to metaxisdata account %s.",
@@ -312,7 +312,7 @@ func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityA
 				WorkspaceID:       channel.WorkspaceID,
 				PrincipalID:       linked.PrincipalID,
 				AccountResourceID: linked.AccountResourceID,
-				Provider:          imidentity.ProviderFromChannel(channel.Provider),
+				Provider:          externalidentity.ProviderFromChannel(channel.Provider),
 			}); auditErr != nil {
 				slog.Warn("failed to record the IM link audit", "error", auditErr)
 			}
@@ -327,7 +327,7 @@ func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityA
 
 // processOwnerMessage pre-inserts the room message, resolves a quoted ask and
 // hands the turn to the API service's owner-lane handler.
-func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, agent *store.QualityAgentMessage, resolution *imidentity.Resolution, message *ch.MessageEvent, tenantKey, text string, adapter ch.Adapter) (EventOutcome, error) {
+func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, agent *store.QualityAgentMessage, resolution *externalidentity.Resolution, message *ch.MessageEvent, tenantKey, text string, adapter ch.Adapter) (EventOutcome, error) {
 	provider := providerForChannel(channel, adapter)
 	conversation, err := b.store.EnsureOwnerConversation(ctx, channel.WorkspaceID, agent.ID)
 	if err != nil {

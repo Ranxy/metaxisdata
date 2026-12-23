@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
+	"github.com/Ranxy/metaxisdata/backend/component/externalidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
@@ -137,7 +137,7 @@ func (b *Bridge) processGroupMessage(ctx context.Context, channel *store.Quality
 // links and the binding's guest switches. The workspace guest switch is only
 // read when the sender is unlinked and the binding allows guests.
 func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, message *ch.MessageEvent, issuer string) (groupSender, error) {
-	resolution, err := b.store.ResolveImIdentity(ctx, &store.ImResolveInput{
+	resolution, err := b.store.ResolveExternalIdentity(ctx, &store.ExternalResolveInput{
 		Channel: channel,
 		Sender:  imSenderForMessage(channel, message, issuer),
 	})
@@ -145,13 +145,13 @@ func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityA
 		return groupSender{}, err
 	}
 	switch resolution.Status {
-	case imidentity.StatusLinked:
+	case externalidentity.StatusLinked:
 		principalID := resolution.PrincipalID
 		return classifyGroupSender(true, &principalID, resolution.DisplayName, true, binding.AllowGuests, false), nil
-	case imidentity.StatusInactive:
+	case externalidentity.StatusInactive:
 		principalID := resolution.PrincipalID
 		return classifyGroupSender(true, &principalID, resolution.DisplayName, false, binding.AllowGuests, false), nil
-	case imidentity.StatusConflict:
+	case externalidentity.StatusConflict:
 		// A conflict must never fall through to the guest switch: the sender
 		// may already be a linked member and the keys disagree.
 		b.metrics.CountAgentChannelEvent(metrics.AgentChannelEventIdentityConflict)
@@ -159,7 +159,7 @@ func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityA
 			Kind:     storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_EXTERNAL,
 			Guidance: groupGuidanceConflict,
 		}, nil
-	case imidentity.StatusUnlinked:
+	case externalidentity.StatusUnlinked:
 	default:
 	}
 	guestReadOnly := false

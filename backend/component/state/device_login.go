@@ -13,9 +13,11 @@ import (
 // Device login codes. The generator lives here because this store owns the
 // uniqueness constraint the codes have to satisfy.
 const (
-	// deviceCodeLength is the length of the polling secret. The alphabet below
-	// carries 62 symbols, so 43 characters hold 256 bits.
-	deviceCodeLength = 43
+	// opaqueSecretLength is the length of every opaque server token: the device
+	// polling secret, the OAuth state, browser secret, choice token and
+	// authorization code/request id. The alphabet below carries 62 symbols, so 43
+	// characters hold 256 bits, which is what keeps each unguessable.
+	opaqueSecretLength = 43
 	// userCodeLength is the number of Crockford base32 characters in the human
 	// code. Five bits each gives 40 bits of entropy, far more than an online
 	// guesser can walk through within the TTL.
@@ -159,7 +161,7 @@ func (s *DeviceLoginStore) Create(login DeviceLogin, now time.Time) (DeviceLogin
 // collision simply draws another pair.
 func (s *DeviceLoginStore) NewDeviceLogin(login DeviceLogin, now time.Time) (DeviceLogin, error) {
 	for range codeAttempts {
-		deviceCode, err := randomCode(deviceLoginAlphabet, deviceCodeLength)
+		deviceCode, err := randomCode()
 		if err != nil {
 			return DeviceLogin{}, err
 		}
@@ -298,16 +300,17 @@ func (s *DeviceLoginStore) pruneLocked(now time.Time) {
 	}
 }
 
-// randomCode draws n characters uniformly from alphabet.
-func randomCode(alphabet string, n int) (string, error) {
-	code := make([]byte, n)
-	limit := big.NewInt(int64(len(alphabet)))
+// randomCode draws opaqueSecretLength characters uniformly from the polling-secret
+// alphabet.
+func randomCode() (string, error) {
+	code := make([]byte, opaqueSecretLength)
+	limit := big.NewInt(int64(len(deviceLoginAlphabet)))
 	for i := range code {
 		draw, err := rand.Int(rand.Reader, limit)
 		if err != nil {
 			return "", errors.Wrap(err, "failed to draw a random character")
 		}
-		code[i] = alphabet[draw.Int64()]
+		code[i] = deviceLoginAlphabet[draw.Int64()]
 	}
 	return string(code), nil
 }

@@ -265,8 +265,9 @@ type StartOAuthRequest struct {
 	// The identity provider to use. Format: idps/{idp}.
 	IdpName string      `protobuf:"bytes,1,opt,name=idp_name,json=idpName,proto3" json:"idp_name,omitempty"`
 	Intent  OAuthIntent `protobuf:"varint,2,opt,name=intent,proto3,enum=metaxisdata.v1.OAuthIntent" json:"intent,omitempty"`
-	// A same-origin path to land on after a successful login or connect. Ignored
-	// for CONNECT; rejected when it is not a safe local target.
+	// A same-origin path to land on after a successful login or connect. For
+	// CONNECT, empty lets the client fall back to the Linked accounts page.
+	// Rejected when it is not a safe local target.
 	Redirect      string `protobuf:"bytes,3,opt,name=redirect,proto3" json:"redirect,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -13948,11 +13948,9 @@ components:
                         Subject is the field name of the provider-assigned subject in 3rd-party
                          idp user info, such as the OIDC "sub" claim. An account is bound to this
                          value and a repeat login resolves against that binding, never against the
-                         identifier (email) claim, which is mutable.
-
-                         Required unless the workspace has turned on the email-identity switch
-                         (allow_sso_email_identity), which accepts a provider that maps no subject
-                         and identifies its users by the address claim.
+                         identifier (email) claim, which is mutable. Required for generic OAuth2
+                         providers and distinct from identifier; a login with no usable subject is
+                         refused.
                 groups:
                     type: string
                     description: |-
@@ -23013,8 +23011,9 @@ components:
                 redirect:
                     type: string
                     description: |-
-                        A same-origin path to land on after a successful login or connect. Ignored
-                         for CONNECT; rejected when it is not a safe local target.
+                        A same-origin path to land on after a successful login or connect. For
+                         CONNECT, empty lets the client fall back to the Linked accounts page.
+                         Rejected when it is not a safe local target.
         StartOAuthResponse:
             type: object
             properties:
@@ -24093,6 +24092,14 @@ components:
                         Whether the address is a non-deliverable placeholder generated for an OAuth
                          account that did not return a usable email claim. The user may replace it
                          with a real address; placeholder addresses are skipped by outbound email.
+                passwordSet:
+                    readOnly: true
+                    type: boolean
+                    description: |-
+                        Whether the account has a usable password. FALSE for an OAuth-created
+                         account that has not set its first password yet: its password may then be
+                         set without presenting the current one, and the last-login guard does not
+                         count a password as a remaining sign-in method.
         UserProfile:
             type: object
             properties:

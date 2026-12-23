@@ -10,14 +10,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
+	"github.com/Ranxy/metaxisdata/backend/component/externalidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 // Channels are one-to-one with agents, their secret is encrypted and write-only,
-// link codes are single-use and expiring, and unlinking the owner revokes the
-// direct-message binding and its pending messages.
+// link codes are single-use and expiring, and turning the owner's recognition
+// off revokes the direct-message binding and its pending messages.
 func TestQualityAgentChannelStoreOwnsCredentialsLinksAndUnbind(t *testing.T) {
 	ctx := context.Background()
 	fixture := newChannelFixture(t)
@@ -70,89 +70,85 @@ func TestQualityAgentChannelStoreOwnsCredentialsLinksAndUnbind(t *testing.T) {
 	// Binding the same pair twice is idempotent.
 	require.NoError(t, testEnv.Store.BindQualityAgentChannel(ctx, channel.ID, fixture.agent.agent.ID, nil))
 
-	// A channel-scoped code links a fresh member once. The same sender sending a
+	// A provider-level code links a fresh member once. The same sender sending a
 	// fresh code confirms without consuming it, a different sender cannot redeem
 	// a used code, and an expired code reports expiry.
 	linkedMember := newIntegrationMember(t, "channel-link", "Channel Link")
-	channelTarget := func(principalID int32) *store.CreateImLinkCodeInput {
-		return &store.CreateImLinkCodeInput{
-			WorkspaceID:     fixture.agent.env.workspaceID,
-			PrincipalID:     principalID,
-			Provider:        storepb.ImProvider_IM_PROVIDER_FEISHU,
-			TargetChannelID: &channel.ID,
-			TargetIssuer:    "tenant_it",
-		}
+	createLinkCode := func(principalID int32) *store.ExternalLinkCodeMessage {
+		code, createErr := testEnv.Store.CreateExternalLinkCode(ctx, &store.CreateExternalLinkCodeInput{
+			WorkspaceID: fixture.agent.env.workspaceID,
+			PrincipalID: principalID,
+			Provider:    storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
+		})
+		require.NoError(t, createErr)
+		return code
 	}
-	linkedCode, err := testEnv.Store.CreateImLinkCode(ctx, channelTarget(int32(linkedMember.ID)))
-	require.NoError(t, err)
-	require.Len(t, linkedCode.Code, store.ImLinkCodeLength)
+	linkedCode := createLinkCode(int32(linkedMember.ID))
+	require.Len(t, linkedCode.Code, store.ExternalLinkCodeLength)
 	linkedOpenID := fmt.Sprintf("ou_it_link_%d", fixtureSequence.Add(1))
 	linkedUnionID := fmt.Sprintf("on_it_link_%d", fixtureSequence.Add(1))
-	linked, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+	linked, err := testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
 		Channel: channel,
 		Sender:  channelImSender(linkedOpenID, linkedUnionID),
 		Code:    linkedCode.Code,
 	})
 	require.NoError(t, err)
-	require.Equal(t, store.ImLinkConsumeLinked, linked.Outcome)
+	require.Equal(t, store.ExternalLinkConsumeLinked, linked.Outcome)
 	require.True(t, linked.LinkedNow)
 	require.Equal(t, int32(linkedMember.ID), linked.PrincipalID)
 	require.Equal(t, "tenant_it", linked.Issuer)
 	var used bool
 	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx,
-		`SELECT used_at IS NOT NULL FROM im_link_code WHERE code = $1`, linkedCode.Code).Scan(&used))
+		`SELECT used_at IS NOT NULL FROM external_link_code WHERE code = $1`, linkedCode.Code).Scan(&used))
 	require.True(t, used)
 
-	_, err = testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+	_, err = testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
 		Channel: channel,
 		Sender:  channelImSender(fmt.Sprintf("ou_it_used_%d", fixtureSequence.Add(1)), fmt.Sprintf("on_it_used_%d", fixtureSequence.Add(1))),
 		Code:    linkedCode.Code,
 	})
-	require.ErrorIs(t, err, store.ErrImLinkCodeInvalid)
+	require.ErrorIs(t, err, store.ErrExternalLinkCodeInvalid)
 
-	again, err := testEnv.Store.CreateImLinkCode(ctx, channelTarget(int32(linkedMember.ID)))
-	require.NoError(t, err)
-	already, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+	again := createLinkCode(int32(linkedMember.ID))
+	already, err := testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
 		Channel: channel,
 		Sender:  channelImSender(linkedOpenID, linkedUnionID),
 		Code:    again.Code,
 	})
 	require.NoError(t, err)
-	require.Equal(t, store.ImLinkConsumeAlreadyLinked, already.Outcome)
+	require.Equal(t, store.ExternalLinkConsumeAlreadyLinked, already.Outcome)
 	require.False(t, already.LinkedNow)
 	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx,
-		`SELECT used_at IS NOT NULL FROM im_link_code WHERE code = $1`, again.Code).Scan(&used))
+		`SELECT used_at IS NOT NULL FROM external_link_code WHERE code = $1`, again.Code).Scan(&used))
 	require.False(t, used, "an already-linked sender must not burn the new code")
 
-	expired, err := testEnv.Store.CreateImLinkCode(ctx, channelTarget(int32(linkedMember.ID)))
-	require.NoError(t, err)
+	expired := createLinkCode(int32(linkedMember.ID))
 	_, err = testEnv.Store.GetDB().ExecContext(ctx,
-		`UPDATE im_link_code SET expires_at = NOW() - interval '1 minute' WHERE code = $1`, expired.Code)
+		`UPDATE external_link_code SET expires_at = NOW() - interval '1 minute' WHERE code = $1`, expired.Code)
 	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+	_, err = testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
 		Channel: channel,
 		Sender:  channelImSender(fmt.Sprintf("ou_it_expired_%d", fixtureSequence.Add(1)), fmt.Sprintf("on_it_expired_%d", fixtureSequence.Add(1))),
 		Code:    expired.Code,
 	})
-	require.ErrorIs(t, err, store.ErrImLinkCodeExpired)
+	require.ErrorIs(t, err, store.ErrExternalLinkCodeExpired)
 
 	// An identity that belongs to another member cannot be stolen by a new code;
 	// the conflicting code is not consumed.
 	otherMember := newIntegrationMember(t, "channel-other", "Other Member")
-	steal, err := testEnv.Store.CreateImLinkCode(ctx, channelTarget(int32(otherMember.ID)))
-	require.NoError(t, err)
-	_, err = testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+	steal := createLinkCode(int32(otherMember.ID))
+	_, err = testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
 		Channel: channel,
 		Sender:  channelImSender(fixture.openID, fixture.ownerUnionID),
 		Code:    steal.Code,
 	})
-	require.ErrorIs(t, err, store.ErrImIdentityConflict)
+	require.ErrorIs(t, err, store.ErrExternalIdentityConflict)
 	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx,
-		`SELECT used_at IS NOT NULL FROM im_link_code WHERE code = $1`, steal.Code).Scan(&used))
+		`SELECT used_at IS NOT NULL FROM external_link_code WHERE code = $1`, steal.Code).Scan(&used))
 	require.False(t, used, "a conflicting link must not burn the code")
 
-	// An owner message queues an outbound row; unlinking the owner revokes the p2p
-	// binding and cancels that pending row.
+	// Turning the owner's recognition off revokes the channel alias and the p2p
+	// binding and cancels that pending outbound row; sign-in stays untouched.
 	binding, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
 	require.NoError(t, err)
 	require.NotNil(t, binding)
@@ -168,21 +164,28 @@ func TestQualityAgentChannelStoreOwnsCredentialsLinksAndUnbind(t *testing.T) {
 		IdempotencyKey:        unlinkKey,
 	})
 	require.NoError(t, err)
-	unlinked, err := testEnv.Store.UnlinkImAccountForChannel(ctx, channel.ID, ownerID)
+	ownerAccounts, err := testEnv.Store.ListExternalAccountsByPrincipal(ctx, ownerID)
 	require.NoError(t, err)
-	require.True(t, unlinked)
-	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, ownerID)
+	require.Len(t, ownerAccounts, 1)
+	unlinked, err := testEnv.Store.SetExternalAccountRecognition(ctx, &store.SetExternalAccountRecognitionInput{
+		PrincipalID: ownerID,
+		ResourceID:  ownerAccounts[0].ResourceID,
+		Enabled:     false,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, unlinked)
+	links, err := testEnv.Store.ListExternalChannelLinksByPrincipal(ctx, ownerID)
 	require.NoError(t, err)
 	require.NotContains(t, links, channel.ID)
-	resolved, err := testEnv.Store.ResolveImIdentity(ctx, &store.ImResolveInput{
+	resolved, err := testEnv.Store.ResolveExternalIdentity(ctx, &store.ExternalResolveInput{
 		Channel: channel,
 		Sender:  channelImSender(fixture.openID, fixture.ownerUnionID),
 	})
 	require.NoError(t, err)
-	require.Equal(t, imidentity.StatusUnlinked, resolved.Status)
-	memberLinks, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, int32(linkedMember.ID))
+	require.Equal(t, externalidentity.StatusUnlinked, resolved.Status)
+	memberLinks, err := testEnv.Store.ListExternalChannelLinksByPrincipal(ctx, int32(linkedMember.ID))
 	require.NoError(t, err)
-	require.Contains(t, memberLinks, channel.ID, "unlinking the owner must not affect another user's account")
+	require.Contains(t, memberLinks, channel.ID, "disabling the owner's recognition must not affect another user's account")
 	active, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)
 	require.NoError(t, err)
 	require.Nil(t, active)

@@ -12844,11 +12844,9 @@ Format: users/{userUID}. </p></td>
                   <td><p>Subject is the field name of the provider-assigned subject in 3rd-party
 idp user info, such as the OIDC &#34;sub&#34; claim. An account is bound to this
 value and a repeat login resolves against that binding, never against the
-identifier (email) claim, which is mutable.
-
-Required unless the workspace has turned on the email-identity switch
-(allow_sso_email_identity), which accepts a provider that maps no subject
-and identifies its users by the address claim. </p></td>
+identifier (email) claim, which is mutable. Required for generic OAuth2
+providers and distinct from identifier; a login with no usable subject is
+refused. </p></td>
                 </tr>
               
                 <tr>

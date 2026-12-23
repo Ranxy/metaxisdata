@@ -21,11 +21,12 @@ import (
 // global backstop, so one client cannot spend the deployment's CPU and a proxy
 // that is not listed as trusted cannot let every client share one budget.
 //
-// CreateSSOState is bounded for a different resource: it is anonymous and writes
-// one nonce into a bounded cache, so an unlimited caller fills that cache and every
-// user who is mid-sign-in loses their state. It is also the gate in front of the
-// identity provider's token endpoint, which a login cannot reach without a state
-// this server issued.
+// StartOAuth is bounded for a different resource: it is anonymous and writes one
+// pending flow into a bounded store, so an unlimited caller fills that store and
+// every user who is mid-sign-in loses their flow. It is also the gate in front of
+// the identity provider's token endpoint, which a login cannot reach without a
+// flow this server started. StartIdentityProviderTest shares the budget because
+// it writes into the same store.
 //
 // CreateUser exempts a signed-in caller, because an administrator may create
 // users in bulk and bounding an authenticated principal per user is the general
@@ -129,12 +130,22 @@ func (in *ThrottleInterceptor) limiterFor(procedure string) (*state.WindowLimite
 		// still recorded, and nothing bounded the request rate. On the chain the
 		// refusal happens before the audit interceptor and leaves no row.
 		return in.stateCfg.DeviceLoginLimiter, false
-	case v1connect.AuthServiceCreateSSOStateProcedure:
-		// Cheap for the server, but each call writes one nonce into the bounded
-		// state cache that in-flight SSO flows occupy, and it is the only way to
-		// reach the identity provider's token endpoint. It is never a normal
-		// signed-in call, so the budget applies to a caller that presents one too.
-		return in.stateCfg.SSOStateRequestLimiter, false
+	case v1connect.AuthServiceStartOAuthProcedure, v1connect.IdentityProviderServiceStartIdentityProviderTestProcedure:
+		// Cheap for the server, but each call writes one flow into the bounded
+		// store that in-flight OAuth flows occupy, and it is the only way to reach
+		// the identity provider's token endpoint. It is never a normal signed-in
+		// call, so the budget applies to a caller that presents one too.
+		return in.stateCfg.OAuthStartRequestLimiter, false
+	case v1connect.AuthServiceCompleteOAuthProcedure:
+		// The callback half of the OAuth flow is anonymous, audited, and spends an
+		// outbound call to the identity provider plus a database write. It shares
+		// the OAuth start budget, so one source cannot spin up flows and complete
+		// them without bound.
+		return in.stateCfg.OAuthStartRequestLimiter, false
+	case v1connect.AuthServiceCreateAccountFromOAuthProcedure:
+		// Anonymous, audited account creation: it hashes a placeholder password and
+		// writes a principal, exactly the profile CreateUser is bounded for.
+		return in.stateCfg.CreateUserRequestLimiter, false
 	case v1connect.ReportServiceGetSharedReportProcedure, v1connect.ReportServiceGetSharedReportContentProcedure:
 		// The anonymous public-link reads. A token is a bearer capability, so the
 		// source budget is the only bound before the token is even parsed; the

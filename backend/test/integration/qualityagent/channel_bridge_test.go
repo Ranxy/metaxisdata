@@ -202,12 +202,10 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	// A one-time code sent to the bot links a new Feishu identity, updates the
 	// owner DM's p2p binding and confirms by direct message.
 	ownerID := int32(fixture.owner.ID)
-	code, err := testEnv.Store.CreateImLinkCode(ctx, &store.CreateImLinkCodeInput{
-		WorkspaceID:     fixture.agent.env.workspaceID,
-		PrincipalID:     ownerID,
-		Provider:        storepb.ImProvider_IM_PROVIDER_FEISHU,
-		TargetChannelID: &fixture.channel.ID,
-		TargetIssuer:    "tenant_it",
+	code, err := testEnv.Store.CreateExternalLinkCode(ctx, &store.CreateExternalLinkCodeInput{
+		WorkspaceID: fixture.agent.env.workspaceID,
+		PrincipalID: ownerID,
+		Provider:    storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
 	})
 	require.NoError(t, err)
 	const (
@@ -219,11 +217,11 @@ func TestQualityAgentOwnerBridgeEndToEnd(t *testing.T) {
 	outcome, err := bridge.Process(ctx, fixture.channel, linkEvent, nil)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "the link command was ignored: %s", outcome.Reason)
-	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, ownerID)
+	links, err := testEnv.Store.ListExternalChannelLinksByPrincipal(ctx, ownerID)
 	require.NoError(t, err)
 	require.Contains(t, links, fixture.channel.ID)
 	require.Equal(t, ownerID, links[fixture.channel.ID].PrincipalID)
-	accounts, err := testEnv.Store.ListImAccountsByPrincipal(ctx, ownerID)
+	accounts, err := testEnv.Store.ListExternalAccountsByPrincipal(ctx, ownerID)
 	require.NoError(t, err)
 	require.Len(t, accounts, 1, "linking the same stable account adds an alias, not a second account")
 	binding, err := testEnv.Store.GetQualityAgentActiveP2PBinding(ctx, fixture.conversation.ID)

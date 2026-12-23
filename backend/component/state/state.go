@@ -1,28 +1,10 @@
 package state
 
 import (
-	"time"
-
-	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/pkg/errors"
 
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 )
-
-// SSOStateTTL is how long a one-time OAuth2 state nonce stays valid.
-const SSOStateTTL = 5 * time.Minute
-
-// ssoStateCapacity bounds the in-flight OAuth2 state nonces. It has to stay above
-// everything the anonymous budget can admit while a nonce is still usable. The
-// budget's window is fixed rather than sliding, so the adversary's first quota may
-// start up to one window before the nonce is minted and still land inside its
-// lifetime, and every window boundary after that hands out another: the ceiling is
-// (ceil(SSOStateTTL/throttleWindow) + 1) × ssoStateRequestGlobalLimit — 6 × 300 = 1800
-// for the shipped values. Below it a caller that only mints nonces could fill the
-// cache and evict the state of everyone who is mid-sign-in — the DoS the budget exists
-// to close. window_limiter_test.go pins the relation and measures the property itself
-// against the real limiter and cache.
-const ssoStateCapacity = 4096
 
 type State struct {
 	// TokenRevocationCache caches lookups in the persistent revoked_token table,
@@ -55,12 +37,17 @@ type State struct {
 	// growth is bounded for an authenticated caller too. See
 	// PrincipalThrottleInterceptor.
 	PrincipalRequestLimiter *WindowLimiter
-	// SSOStateCache holds one-time OAuth2 state nonces issued by
-	// CreateSSOState, mapped to their issue time.
-	SSOStateCache *lru.Cache[string, time.Time]
-	// SSOStateRequestLimiter bounds anonymous CreateSSOState requests per source
-	// and globally, before the handler adds a nonce to SSOStateCache.
-	SSOStateRequestLimiter *WindowLimiter
+	// OAuthFlowStore holds the in-flight OAuth authorization-code flows started
+	// by StartOAuth and StartIdentityProviderTest.
+	OAuthFlowStore *OAuthFlowStore
+	// OAuthChoiceStore holds the pending account choices produced when an OAuth
+	// login matches no account.
+	OAuthChoiceStore *OAuthChoiceStore
+	// OAuthStartRequestLimiter bounds StartOAuth and StartIdentityProviderTest
+	// requests per source and globally, before the handler adds a flow to
+	// OAuthFlowStore. Without it an anonymous caller fills the bounded flow store
+	// and evicts the state of everyone who is mid-sign-in.
+	OAuthStartRequestLimiter *WindowLimiter
 	// DeviceLoginStore holds the in-flight device authorization requests.
 	DeviceLoginStore *DeviceLoginStore
 	// DeviceLoginLimiter throttles CreateDeviceLogin per source address.
@@ -105,10 +92,6 @@ func New(m *metrics.Metrics) (*State, error) {
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create grant revocation cache")
 	}
-	ssoStateCache, err := lru.New[string, time.Time](ssoStateCapacity)
-	if err != nil {
-		return nil, errors.Wrapf(err, "failed to create sso state cache")
-	}
 	return &State{
 		instanceConnections:                newConnectionGovernor(m),
 		TokenRevocationCache:               revocationCache,
@@ -118,8 +101,9 @@ func New(m *metrics.Metrics) (*State, error) {
 		CreateUserRequestLimiter:           newCreateUserRequestLimiter(),
 		LogoutRequestLimiter:               newLogoutRequestLimiter(),
 		PrincipalRequestLimiter:            newPrincipalRequestLimiter(),
-		SSOStateCache:                      ssoStateCache,
-		SSOStateRequestLimiter:             newSSOStateRequestLimiter(),
+		OAuthFlowStore:                     newOAuthFlowStore(),
+		OAuthChoiceStore:                   newOAuthChoiceStore(),
+		OAuthStartRequestLimiter:           newOAuthStartRequestLimiter(),
 		DeviceLoginStore:                   newDeviceLoginStore(),
 		DeviceLoginLimiter:                 newDeviceLoginCreateLimiter(),
 		DeviceLoginLookupLimiter:           newDeviceLoginLookupLimiter(),

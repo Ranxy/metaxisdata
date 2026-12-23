@@ -2572,6 +2572,7 @@ The user&#39;s `name` field is used to identify the user to update. Format: user
 | scoped_permissions | [string](#string) | repeated | The permissions the caller holds on some scope through a scoped grant or an agent ownership derivation, which the workspace policy does not grant. Only permissions a scope can satisfy are listed; a workspace-checked permission never appears here even if a stored role names it. Populated by GetCurrentUser only. Navigation may combine it with `permissions`, but it is not evidence that an action is allowed somewhere: a resource action asks CheckPermissions or reads the resource&#39;s viewer_permissions instead. |
 | language | [string](#string) |  | The BCP-47 tag of the language the user reads the UI in, so server-side prose — the Explain SQL answer — is written in the language the user selected. The SPA records it when the user switches language; empty means never chosen, and server-side prose then falls back to en-US. |
 | email_generated | [bool](#bool) |  | Whether the address is a non-deliverable placeholder generated for an OAuth account that did not return a usable email claim. The user may replace it with a real address; placeholder addresses are skipped by outbound email. |
+| password_set | [bool](#bool) |  | Whether the account has a usable password. FALSE for an OAuth-created account that has not set its first password yet: its password may then be set without presenting the current one, and the last-login guard does not count a password as a remaining sign-in method. |
 
 
 
@@ -3074,7 +3075,7 @@ HttpOnly cookies, so no token ever reaches page JavaScript.
 | ----- | ---- | ----- | ----------- |
 | idp_name | [string](#string) |  | The identity provider to use. Format: idps/{idp}. |
 | intent | [OAuthIntent](#metaxisdata-v1-OAuthIntent) |  |  |
-| redirect | [string](#string) |  | A same-origin path to land on after a successful login or connect. Ignored for CONNECT; rejected when it is not a safe local target. |
+| redirect | [string](#string) |  | A same-origin path to land on after a successful login or connect. For CONNECT, empty lets the client fall back to the Linked accounts page. Rejected when it is not a safe local target. |
 
 
 

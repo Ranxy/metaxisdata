@@ -21,7 +21,6 @@ var mutatingMethodPrefixes = []string{"Create", "Update", "Delete", "Unlink", "S
 // stay out of the ledger. Each entry states why, so adding one is a decision
 // about the permanent record rather than a convenient omission.
 var unauditedMutatingMethods = map[string]string{
-	"metaxisdata.v1.AuthService.CreateSSOState":                     "a pre-login flow that keeps process-local pending state; nothing durable is written",
 	"metaxisdata.v1.UserService.BatchGetUsers":                      "a read whose Batch prefix is not a write",
 	"metaxisdata.v1.NotificationService.BatchMarkNotificationsRead": "a self-service inbox operation scoped to the caller, not an administrative action",
 	"metaxisdata.v1.NotificationService.DeleteNotification":         "a self-service inbox operation scoped to the caller, not an administrative action",
@@ -106,4 +105,36 @@ func TestQualityAgentSessionReadsAreNotAuditedAndResumeIs(t *testing.T) {
 	resume := service.Methods().ByName("ResumeQualityAgentSession")
 	require.NotNil(t, resume)
 	require.True(t, methodAudited(resume), "resuming a stuck session is an audited administrator action")
+}
+
+// The OAuth paths that bind or create durable identities are audited even when
+// their method names do not carry a write verb (CompleteOAuth and
+// BindOAuthAccountToExisting), and the ExternalAccountService writes carry the
+// annotation too. The audit payload must never persist the authorization code,
+// the OAuth state, the account-choice token or email claim, or the raw provider
+// identity the test outcome reports; that redaction is pinned in audit_test.go.
+func TestOAuthIdentityWritesAreAudited(t *testing.T) {
+	t.Parallel()
+
+	check := func(file protoreflect.FileDescriptor, serviceName string, methods ...string) {
+		t.Helper()
+		service := file.Services().ByName(protoreflect.Name(serviceName))
+		require.NotNilf(t, service, "the %s service is missing", serviceName)
+		for _, name := range methods {
+			method := service.Methods().ByName(protoreflect.Name(name))
+			require.NotNilf(t, method, "the %s method is missing", name)
+			require.Truef(t, methodAudited(method), "%s.%s must be audited", serviceName, name)
+		}
+	}
+
+	check(v1pb.File_v1_auth_service_proto, "AuthService",
+		"CompleteOAuth",
+		"BindOAuthAccountToExisting",
+		"CreateAccountFromOAuth",
+	)
+	check(v1pb.File_v1_external_account_service_proto, "ExternalAccountService",
+		"UpdateExternalAccount",
+		"DeleteExternalAccount",
+		"CreateLinkCode",
+	)
 }

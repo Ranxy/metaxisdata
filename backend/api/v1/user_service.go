@@ -238,8 +238,7 @@ func (s *UserService) CreateUser(ctx context.Context, request *connect.Request[v
 		userMessage.Profile = &storepb.UserProfile{Language: request.Msg.User.Language}
 	}
 
-	// A password account carries no identity provider binding.
-	user, err := s.store.CreateUser(ctx, userMessage, nil)
+	user, err := s.store.CreateUser(ctx, userMessage)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to create user")
 	}
@@ -378,9 +377,13 @@ func (s *UserService) UpdateUser(ctx context.Context, request *connect.Request[v
 		case "email":
 			// The address is how the account is recognized outside the
 			// workspace, so it is an administrative field: changing anyone's
-			// email, including your own, requires metaxisdata.users.update.
-			if err := requirePermission(ctx, s.iam, permission.UsersUpdate); err != nil {
-				return nil, err
+			// email, including your own, requires metaxisdata.users.update. The
+			// exception is replacing a generated OAuth placeholder: the account
+			// has no real address yet, so its owner may set one themselves.
+			if emailChangeRequiresUpdatePermission(isSelf, user) {
+				if err := requirePermission(ctx, s.iam, permission.UsersUpdate); err != nil {
+					return nil, err
+				}
 			}
 			if err := validateEmailWithDomains(ctx, s.store, request.Msg.User.Email, user.Type == storepb.PrincipalType_SERVICE_ACCOUNT); err != nil {
 				return nil, err
@@ -404,7 +407,10 @@ func (s *UserService) UpdateUser(ctx context.Context, request *connect.Request[v
 			}
 			// Changing your own password requires proving you know it;
 			// otherwise a stolen token is enough to take over the account.
-			if isSelf {
+			// An OAuth-created account has password_set=false: it has no password
+			// the user ever knew, so setting the first one must not demand a
+			// current password.
+			if currentPasswordRequired(isSelf, user) {
 				if request.Msg.CurrentPassword == "" {
 					return nil, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("current_password is required to change your own password"))
 				}
@@ -588,16 +594,18 @@ func convertToV1UserType(userType storepb.PrincipalType) v1pb.UserType {
 
 func convertToUser(user *store.UserMessage) *v1pb.User {
 	convertedUser := &v1pb.User{
-		Name:     common.FormatUserUID(user.ID),
-		State:    convertDeletedToState(user.MemberDeleted),
-		Email:    user.Email,
-		Phone:    user.Phone,
-		Title:    user.Name,
-		UserType: convertToV1UserType(user.Type),
-		Language: user.Profile.GetLanguage(),
+		Name:           common.FormatUserUID(user.ID),
+		State:          convertDeletedToState(user.MemberDeleted),
+		Email:          user.Email,
+		Phone:          user.Phone,
+		Title:          user.Name,
+		UserType:       convertToV1UserType(user.Type),
+		Language:       user.Profile.GetLanguage(),
+		EmailGenerated: user.EmailGenerated,
+		PasswordSet:    user.PasswordSet,
 		Profile: &v1pb.UserProfile{
-			LastLoginTime:          user.Profile.LastLoginTime,
-			LastChangePasswordTime: user.Profile.LastChangePasswordTime,
+			LastLoginTime:          user.Profile.GetLastLoginTime(),
+			LastChangePasswordTime: user.Profile.GetLastChangePasswordTime(),
 		},
 	}
 
@@ -606,6 +614,22 @@ func convertToUser(user *store.UserMessage) *v1pb.User {
 	}
 
 	return convertedUser
+}
+
+// emailChangeRequiresUpdatePermission reports whether changing this user's email
+// needs metaxisdata.users.update. Replacing a generated OAuth placeholder is the
+// one self-service exception: the account has no real address yet, so its owner
+// may set one without an administrator.
+func emailChangeRequiresUpdatePermission(isSelf bool, user *store.UserMessage) bool {
+	return !isSelf || !user.EmailGenerated
+}
+
+// currentPasswordRequired reports whether changing this user's password must
+// prove the current one. An OAuth-created account starts with password_set=false
+// and a random placeholder hash nobody knows, so setting the first password is
+// not a change and skips the proof.
+func currentPasswordRequired(isSelf bool, user *store.UserMessage) bool {
+	return isSelf && user.PasswordSet
 }
 
 func convertToPrincipalType(userType v1pb.UserType) (storepb.PrincipalType, error) {

@@ -4429,9 +4429,7 @@ response and the mapped values only live for the duration of a login.
 | identifier | [string](#string) |  | Identifier is the field name of the unique identifier in 3rd-party idp user info. Required. |
 | display_name | [string](#string) |  | DisplayName is the field name of display name in 3rd-party idp user info. Optional. |
 | phone | [string](#string) |  | Phone is the field name of primary phone in 3rd-party idp user info. Optional. |
-| subject | [string](#string) |  | Subject is the field name of the provider-assigned subject in 3rd-party idp user info, such as the OIDC &#34;sub&#34; claim. An account is bound to this value and a repeat login resolves against that binding, never against the identifier (email) claim, which is mutable.
-
-Required unless the workspace has turned on the email-identity switch (allow_sso_email_identity), which accepts a provider that maps no subject and identifies its users by the address claim. |
+| subject | [string](#string) |  | Subject is the field name of the provider-assigned subject in 3rd-party idp user info, such as the OIDC &#34;sub&#34; claim. An account is bound to this value and a repeat login resolves against that binding, never against the identifier (email) claim, which is mutable. Required for generic OAuth2 providers and distinct from identifier; a login with no usable subject is refused. |
 | groups | [string](#string) |  | Groups is the field name of groups in 3rd-party idp user info. Optional. Mainly used for OIDC: https://developer.okta.com/docs/guides/customize-tokens-groups-claim/main/ |
 
 
