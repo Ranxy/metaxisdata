@@ -5594,10 +5594,11 @@ Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB). |
 | default_baseline_window_days | [int32](#int32) |  |  |
 | default_baseline_min_samples | [int32](#int32) |  |  |
 | quality_agent_im_enabled | [bool](#bool) |  | Whether the server processes external agent-channel traffic: it opens the enabled channels&#39; long connections, consumes the inbound event inbox and drains the outbound queue. Off by default; stored data is retained when it is turned off. |
-| feishu_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. |
+| feishu_guest_read_only | [bool](#bool) |  | Deprecated: use im_guest_read_only. Kept so an older client or stored row keeps its value while both fields are read together. |
 | quality_agent_room_retention_days | [int32](#int32) |  | How many days a group room keeps message history. Zero means the server default (90); accepted range 0-3650. Cleanup only removes messages the agent has already processed; unread work is never deleted. |
 | quality_agent_event_retention_days | [int32](#int32) |  | How many days terminal inbound event rows are kept after processing. Zero means the server default (30); accepted range 0-3650. |
 | quality_agent_outbound_retention_days | [int32](#int32) |  | How many days terminal outbound message rows are kept after their last send attempt. Zero means the server default (30); accepted range 0-3650. |
+| im_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. A stored legacy feishu_guest_read_only=true is read as true. |
 
 
 

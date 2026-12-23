@@ -273,7 +273,8 @@ func normalizeDataQualitySetting(dataQuality *v1pb.DataQualitySetting) (*storepb
 		TimeZone:                          timeZone,
 		AgentRunnerEnabled:                dataQuality.GetAgentRunnerEnabled(),
 		QualityAgentImEnabled:             dataQuality.GetQualityAgentImEnabled(),
-		FeishuGuestReadOnly:               dataQuality.GetFeishuGuestReadOnly(),
+		ImGuestReadOnly:                   dataQuality.GetImGuestReadOnly() || dataQuality.GetFeishuGuestReadOnly(),
+		FeishuGuestReadOnly:               dataQuality.GetImGuestReadOnly() || dataQuality.GetFeishuGuestReadOnly(), //nolint:staticcheck // legacy dual-read
 		QualityAgentRoomRetentionDays:     dataQuality.GetQualityAgentRoomRetentionDays(),
 		QualityAgentEventRetentionDays:    dataQuality.GetQualityAgentEventRetentionDays(),
 		QualityAgentOutboundRetentionDays: dataQuality.GetQualityAgentOutboundRetentionDays(),
@@ -339,7 +340,8 @@ func convertDataQualitySetting(dataQuality *storepb.DataQualitySetting) *v1pb.Da
 		TimeZone:                          dataQuality.GetTimeZone(),
 		AgentRunnerEnabled:                dataQuality.GetAgentRunnerEnabled(),
 		QualityAgentImEnabled:             dataQuality.GetQualityAgentImEnabled(),
-		FeishuGuestReadOnly:               dataQuality.GetFeishuGuestReadOnly(),
+		ImGuestReadOnly:                   dataQuality.GetImGuestReadOnly() || dataQuality.GetFeishuGuestReadOnly(),
+		FeishuGuestReadOnly:               dataQuality.GetImGuestReadOnly() || dataQuality.GetFeishuGuestReadOnly(), //nolint:staticcheck // legacy dual-read
 		QualityAgentRoomRetentionDays:     dataQuality.GetQualityAgentRoomRetentionDays(),
 		QualityAgentEventRetentionDays:    dataQuality.GetQualityAgentEventRetentionDays(),
 		QualityAgentOutboundRetentionDays: dataQuality.GetQualityAgentOutboundRetentionDays(),
@@ -388,7 +390,8 @@ func resolveDataQualitySetting(setting *storepb.WorkspaceProfileSetting) *storep
 		},
 		AgentRunnerEnabled:                resolved.AgentRunnerEnabled,
 		QualityAgentImEnabled:             resolved.QualityAgentIMEnabled,
-		FeishuGuestReadOnly:               resolved.FeishuGuestReadOnly,
+		ImGuestReadOnly:                   resolved.GuestReadOnly(),
+		FeishuGuestReadOnly:               resolved.GuestReadOnly(), //nolint:staticcheck // legacy dual-read
 		QualityAgentRoomRetentionDays:     int32(resolved.QualityAgentRoomRetentionDays),
 		QualityAgentEventRetentionDays:    int32(resolved.QualityAgentEventRetentionDays),
 		QualityAgentOutboundRetentionDays: int32(resolved.QualityAgentOutboundRetentionDays),

@@ -286,7 +286,7 @@ func (r *Reconciler) refreshUnreadMetrics(ctx context.Context, channels []*store
 	if err != nil {
 		return err
 	}
-	includeGuests := settings.FeishuGuestReadOnly
+	includeGuests := settings.GuestReadOnly()
 	agents := map[int64]bool{}
 	for _, channel := range channels {
 		if channel != nil && channel.AgentID > 0 {

@@ -167,7 +167,7 @@ func (b *Bridge) resolveGroupSender(ctx context.Context, channel *store.QualityA
 		if settingsErr != nil {
 			return groupSender{}, settingsErr
 		}
-		guestReadOnly = settings.FeishuGuestReadOnly
+		guestReadOnly = settings.GuestReadOnly()
 	}
 	return classifyGroupSender(false, nil, "", false, binding.AllowGuests, guestReadOnly), nil
 }

@@ -113,16 +113,18 @@ func TestQualityAgentIMSwitchesResolveFromTheWorkspaceSetting(t *testing.T) {
 	resolved := resolveDataQualitySetting(&storepb.WorkspaceProfileSetting{
 		DataQuality: &storepb.DataQualitySetting{
 			QualityAgentImEnabled: true,
-			FeishuGuestReadOnly:   true,
+			FeishuGuestReadOnly:   true, //nolint:staticcheck // legacy dual-read
 		},
 	})
 	converted := convertDataQualitySetting(resolved)
 	require.True(t, converted.GetQualityAgentImEnabled())
 	require.True(t, converted.GetFeishuGuestReadOnly())
+	require.True(t, converted.GetImGuestReadOnly(), "the legacy Feishu field maps to the neutral switch too")
 
 	defaults := convertDataQualitySetting(resolveDataQualitySetting(&storepb.WorkspaceProfileSetting{}))
 	require.False(t, defaults.GetQualityAgentImEnabled())
 	require.False(t, defaults.GetFeishuGuestReadOnly())
+	require.False(t, defaults.GetImGuestReadOnly())
 }
 
 func TestParseQualityAgentGroupBindingName(t *testing.T) {

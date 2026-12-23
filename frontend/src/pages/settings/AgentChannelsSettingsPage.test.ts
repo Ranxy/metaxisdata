@@ -109,6 +109,7 @@ beforeEach(() => {
     create(WorkspaceProfileSettingSchema, {
       dataQuality: create(DataQualitySettingSchema, {
         qualityAgentImEnabled: false,
+        imGuestReadOnly: false,
         feishuGuestReadOnly: false,
       }),
     })

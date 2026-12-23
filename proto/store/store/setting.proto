@@ -203,8 +203,8 @@ message DataQualitySetting {
   // is turned off.
   bool quality_agent_im_enabled = 43;
 
-  // Whether unlinked members of an internal group may read an agent as a guest
-  // when the group binding also allows guests. Off by default.
+  // Deprecated: use im_guest_read_only. Kept so an older client or stored row
+  // keeps its value while both fields are read together.
   bool feishu_guest_read_only = 44;
 
   // How many days a group room keeps message history. Zero means the server
@@ -219,6 +219,11 @@ message DataQualitySetting {
   // How many days terminal outbound message rows are kept after their last
   // send attempt. Zero means the server default (30); accepted range 0-3650.
   int32 quality_agent_outbound_retention_days = 47;
+
+  // Whether unlinked members of an internal group may read an agent as a guest
+  // when the group binding also allows guests. Off by default. A stored legacy
+  // feishu_guest_read_only=true is read as true.
+  bool im_guest_read_only = 48;
 }
 
 // QualityDigestSetting is the stored form of the weekly data quality digest
