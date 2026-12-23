@@ -8,8 +8,8 @@ import (
 )
 
 // absolutizeMarkdownLinks resolves product-root links against the workspace's
-// external URL for the Feishu copy. A root-relative link would otherwise be
-// unusable in Feishu; without a valid external URL the link degrades to its
+// external URL for the provider copy. A root-relative link would otherwise be
+// unusable in a provider message; without a valid external URL the link degrades to its
 // label instead of showing raw link syntax.
 func absolutizeMarkdownLinks(markdown, baseURL string) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")

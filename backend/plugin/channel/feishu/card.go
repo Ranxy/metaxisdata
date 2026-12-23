@@ -45,7 +45,11 @@ func RenderCard(spec channel.CardSpec) (string, error) {
 		elements = append(elements, map[string]any{"tag": "action", "actions": actions})
 	}
 	card := map[string]any{
-		"config": map[string]any{"wide_screen_mode": true},
+		// Feishu only applies a PATCH to a card whose config declares
+		// update_multi in both the sent and the replacement card; without it
+		// the API accepts the update but the recipient's card keeps the old
+		// content and its buttons stay clickable.
+		"config": map[string]any{"wide_screen_mode": true, "update_multi": true},
 		"header": map[string]any{
 			"title":    map[string]any{"tag": "plain_text", "content": spec.Title},
 			"template": cardTemplate(spec.Tone),

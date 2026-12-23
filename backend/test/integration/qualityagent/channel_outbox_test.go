@@ -15,7 +15,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -27,10 +27,10 @@ func TestQualityAgentOutboxClassifiesFailuresAndChunks(t *testing.T) {
 	fixture := newChannelFixture(t)
 	worker := agentim.NewOutboxWorker(testEnv.Store)
 	client := &fakeOutboundClient{}
-	worker.SetClientFactory(func(_, _ string) agentim.OutboundClient { return client })
+	worker.SetAdapterFactory(outboundAdapterFactory(client))
 
 	// A content-policy refusal is terminal and visible.
-	client.setErr(&feishu.APIError{Code: 230028, Msg: "sensitive content", HTTPStatus: 400})
+	client.setErr(&ch.APIError{Kind: ch.ErrorKindDLP, Message: "sensitive content", HTTPStatus: 400})
 	_, err := testEnv.Store.EnqueueQualityAgentOutboundMessage(ctx, &store.CreateQualityAgentOutboundMessageInput{
 		ChannelID:      fixture.channel.ID,
 		ExternalChatID: "oc_outbox",
@@ -47,7 +47,7 @@ func TestQualityAgentOutboxClassifiesFailuresAndChunks(t *testing.T) {
 	require.Empty(t, client.messages())
 
 	// A rate-limited send retries, and succeeds once the window passes.
-	client.setErr(&feishu.APIError{Code: 99991400, Msg: "rate limited", HTTPStatus: 429, RetryAfter: 30 * time.Second})
+	client.setErr(&ch.APIError{Kind: ch.ErrorKindRateLimited, Message: "rate limited", HTTPStatus: 429, RetryAfter: 30 * time.Second})
 	_, err = testEnv.Store.EnqueueQualityAgentOutboundMessage(ctx, &store.CreateQualityAgentOutboundMessageInput{
 		ChannelID:      fixture.channel.ID,
 		ExternalChatID: "oc_outbox",
@@ -114,7 +114,7 @@ func TestQualityAgentOutboundTextIsARichPostWithAbsoluteLinks(t *testing.T) {
 	fixture := newChannelFixture(t)
 	worker := agentim.NewOutboxWorker(testEnv.Store)
 	client := &fakeOutboundClient{}
-	worker.SetClientFactory(func(_, _ string) agentim.OutboundClient { return client })
+	worker.SetAdapterFactory(outboundAdapterFactory(client))
 
 	previous, err := testEnv.Store.GetSetting(ctx, storepb.SettingName_WORKSPACE_PROFILE)
 	require.NoError(t, err)
@@ -240,7 +240,7 @@ func TestQualityAgentOutboundFileRetriesAndTerminalFailures(t *testing.T) {
 	retryMessage := appendOutboxOwnerMessage(ctx, t, fixture, lead, "Retrying a file.", []*store.QualityAgentFile{retryFile}, nil)
 	retryFileKey := fmt.Sprintf("owner-outbox:%d:file:%s", retryMessage.ID, retryFile.ResourceID)
 
-	client.setUploadErr(&feishu.APIError{Code: 99991400, Msg: "rate limited", HTTPStatus: 429, RetryAfter: 30 * time.Second})
+	client.setUploadErr(&ch.APIError{Kind: ch.ErrorKindRateLimited, Message: "rate limited", HTTPStatus: 429, RetryAfter: 30 * time.Second})
 	require.NoError(t, worker.Process(ctx))
 	textRows := requireOutboxRows(ctx, t, fmt.Sprintf("owner-outbox:%d", retryMessage.ID))
 	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_SENT, textRows[0].State)
@@ -268,7 +268,7 @@ func TestQualityAgentOutboundFileRetriesAndTerminalFailures(t *testing.T) {
 	blockedFile := createOutboxFile(ctx, t, fixture, lead.ID, "blocked.csv", "text/csv", []byte("x,y\n1,2\n"))
 	blockedMessage := appendOutboxOwnerMessage(ctx, t, fixture, lead, "This one is refused.", []*store.QualityAgentFile{blockedFile}, nil)
 	blockedFileKey := fmt.Sprintf("owner-outbox:%d:file:%s", blockedMessage.ID, blockedFile.ResourceID)
-	client.setUploadErr(&feishu.APIError{Code: 99991672, Msg: "missing scope", HTTPStatus: 400})
+	client.setUploadErr(&ch.APIError{Kind: ch.ErrorKindPermission, Message: "missing scope", HTTPStatus: 400})
 	require.NoError(t, worker.Process(ctx))
 	blockedRows := requireOutboxRows(ctx, t, blockedFileKey)
 	require.Equal(t, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED, blockedRows[0].State)
@@ -304,7 +304,7 @@ func TestQualityAgentOutboundFileRetriesAndTerminalFailures(t *testing.T) {
 func newOutboxFileWorker(t *testing.T, client *fakeOutboundClient) *agentim.OutboxWorker {
 	t.Helper()
 	worker := agentim.NewOutboxWorker(testEnv.Store)
-	worker.SetClientFactory(func(_, _ string) agentim.OutboundClient { return client })
+	worker.SetAdapterFactory(outboundAdapterFactory(client))
 	worker.SetFileStore(filestore.NewRegistry(map[string]filestore.Store{
 		filestore.BackendPostgres: filestore.NewPostgres(testEnv.Store),
 	}))

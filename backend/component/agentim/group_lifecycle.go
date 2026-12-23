@@ -9,7 +9,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -108,29 +108,28 @@ func (h *groupBindingHooks) revokeByChat(ctx context.Context, channelID int64, c
 	return revoked, nil
 }
 
-func (b *Bridge) processChatLifecycle(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event, api GroupAPI) (EventOutcome, error) {
+func (b *Bridge) processChatLifecycle(ctx context.Context, channel *store.QualityAgentChannelMessage, event *ch.Event, adapter ch.Adapter) (EventOutcome, error) {
 	chat := event.Chat
 	if chat == nil {
 		return EventOutcome{Ignored: true, Reason: "chat lifecycle event has no body"}, nil
 	}
-	eventType := chat.EventType
-	if eventType == "" {
-		eventType = event.EventType
-	}
 	if chat.ChatID == "" {
 		return EventOutcome{Ignored: true, Reason: "chat lifecycle event has no chat id"}, nil
 	}
-	switch eventType {
-	case eventTypeBotAdded:
-		return b.processBotAdded(ctx, channel, event, chat, api)
-	case eventTypeBotDeleted:
+	switch chat.Kind {
+	case ch.ChatLifecycleBotAdded:
+		return b.processBotAdded(ctx, channel, event, chat, adapter)
+	case ch.ChatLifecycleBotRemoved:
 		return b.revokeByChatOutcome(ctx, channel, chat.ChatID, bindingReasonRemoved)
-	case eventTypeChatDisbanded:
+	case ch.ChatLifecycleDisbanded:
 		return b.revokeByChatOutcome(ctx, channel, chat.ChatID, bindingReasonDissolved)
-	case eventTypeChatUpdated:
-		return b.processChatUpdated(ctx, channel, event, chat, api)
-	case eventTypeUserAdded, eventTypeUserDeleted, eventTypeUserWithdrawn:
-		return b.processChatMembership(ctx, channel, event, chat, api)
+	case ch.ChatLifecycleUpdated:
+		return b.processChatUpdated(ctx, channel, event, chat, adapter)
+	case ch.ChatLifecycleUserAdded, ch.ChatLifecycleUserRemoved, ch.ChatLifecycleUserWithdrawn:
+		if !adapterCapabilities(adapter).MembershipEvents {
+			return EventOutcome{Ignored: true, Reason: "the channel provider does not deliver membership events"}, nil
+		}
+		return b.processChatMembership(ctx, channel, event, chat, adapter)
 	default:
 		return EventOutcome{Ignored: true, Reason: "chat lifecycle event is not handled"}, nil
 	}
@@ -139,7 +138,7 @@ func (b *Bridge) processChatLifecycle(ctx context.Context, channel *store.Qualit
 // processBotAdded binds the group the bot was added to. An external or
 // dissolved chat is a hard reject; the binding is active immediately only when
 // the operator or the chat's owner is the agent's linked owner.
-func (b *Bridge) processBotAdded(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event, chat *feishu.ChatLifecycle, api GroupAPI) (EventOutcome, error) {
+func (b *Bridge) processBotAdded(ctx context.Context, channel *store.QualityAgentChannelMessage, event *ch.Event, chat *ch.ChatLifecycle, api ch.Adapter) (EventOutcome, error) {
 	if channel.AgentID == 0 {
 		return EventOutcome{Ignored: true, Reason: "channel is not bound to an agent"}, nil
 	}
@@ -153,30 +152,38 @@ func (b *Bridge) processBotAdded(ctx context.Context, channel *store.QualityAgen
 	if api == nil {
 		return EventOutcome{}, errors.New("agentim: a chat client is required to verify the group")
 	}
-	info, err := api.ChatInfo(ctx, chat.ChatID)
-	if err != nil {
-		reason, fatal := groupChatUnavailableReason(err)
-		if !fatal {
-			return EventOutcome{}, fmt.Errorf("agentim: read chat info for %s: %w", chat.ChatID, err)
+	var info *ch.ChatInfo
+	if api.Capabilities().ChatMetadata {
+		info, err = api.ChatInfo(ctx, chat.ChatID)
+		if err != nil {
+			reason, fatal := groupChatUnavailableReason(err)
+			if !fatal {
+				return EventOutcome{}, fmt.Errorf("agentim: read chat info for %s: %w", chat.ChatID, err)
+			}
+			return b.rejectGroupChat(ctx, channel, chat.ChatID, reason)
 		}
-		return b.rejectGroupChat(ctx, channel, chat.ChatID, reason)
 	}
 	if reason := chatRejectReason(info, chat); reason != "" {
 		return b.rejectGroupChat(ctx, channel, chat.ChatID, reason)
 	}
-	issuer := firstNonEmptyString(event.TenantKey, channel.TenantKey)
-	operatorOwner, err := qualityAgentLinkIsOwner(ctx, b.store, channel, chat.OperatorOpenID, chat.OperatorUnionID, issuer, agent)
+	issuer := firstNonEmptyString(event.Issuer, channel.TenantKey)
+	operatorOwner, err := qualityAgentLinkIsOwner(ctx, b.store, channel, chat.Operator.ChannelLocalID, chat.Operator.Key.Subject, issuer, agent)
 	if err != nil {
 		return EventOutcome{}, err
 	}
 	chatOwnerOwner := false
 	if info != nil {
-		chatOwnerOwner, err = qualityAgentLinkIsOwner(ctx, b.store, channel, info.OwnerID, "", issuer, agent)
+		chatOwnerOwner, err = qualityAgentLinkIsOwner(ctx, b.store, channel, info.Owner.ChannelLocalID, "", issuer, agent)
 		if err != nil {
 			return EventOutcome{}, err
 		}
 	}
 	autoApprove := operatorOwner || chatOwnerOwner
+	if !api.Capabilities().ExternalChatFlag {
+		// Without an authoritative external flag the server cannot prove the chat
+		// is internal, so it never binds automatically: the owner still decides.
+		autoApprove = false
+	}
 	var approvedBy *int32
 	if autoApprove && agent.OwnerPrincipalID != nil {
 		value := *agent.OwnerPrincipalID
@@ -189,9 +196,9 @@ func (b *Bridge) processBotAdded(ctx context.Context, channel *store.QualityAgen
 		ChannelID:         channel.ID,
 		ExternalChatID:    chat.ChatID,
 		ExternalChatMode:  mode,
-		ExternalTenantKey: firstNonEmptyString(event.TenantKey, channel.TenantKey),
+		ExternalTenantKey: issuer,
 		Title:             title,
-		AddedByExternalID: chat.OperatorOpenID,
+		AddedByExternalID: chat.Operator.ChannelLocalID,
 		AutoApprove:       autoApprove,
 		ApprovedBy:        approvedBy,
 		PendingTTL:        store.DefaultQualityAgentGroupBindingTTL,
@@ -293,7 +300,8 @@ func (b *Bridge) revokeByChatOutcome(ctx context.Context, channel *store.Quality
 // processChatUpdated syncs chat metadata and revokes the binding when the chat
 // became external or dissolved. A rename into an active room leaves a system
 // note; the event id makes the note idempotent across retries.
-func (b *Bridge) processChatUpdated(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event, chat *feishu.ChatLifecycle, api GroupAPI) (EventOutcome, error) {
+func (b *Bridge) processChatUpdated(ctx context.Context, channel *store.QualityAgentChannelMessage, event *ch.Event, chat *ch.ChatLifecycle, api ch.Adapter) (EventOutcome, error) {
+	provider := providerForChannel(channel, api)
 	info, unavailable, err := fetchLifecycleChatInfo(ctx, chat.ChatID, api)
 	if err != nil {
 		return EventOutcome{}, err
@@ -316,7 +324,7 @@ func (b *Bridge) processChatUpdated(ctx context.Context, channel *store.QualityA
 	// The note is written before the metadata update so a retry after a failed
 	// update still finds the old title and the event id keeps the note unique.
 	if storedTitle != "" && storedTitle != binding.ChatTitle {
-		if err := b.insertGroupSystemMessage(ctx, channel, binding, event.EventID, groupRenameSystemText(storedTitle)); err != nil {
+		if err := b.insertGroupSystemMessage(ctx, channel, binding, event.EventID, groupRenameSystemText(storedTitle), provider); err != nil {
 			return EventOutcome{}, err
 		}
 	}
@@ -328,7 +336,8 @@ func (b *Bridge) processChatUpdated(ctx context.Context, channel *store.QualityA
 
 // processChatMembership rechecks externalization on a member change and, for an
 // active binding, records a system note. Member open_ids are never stored.
-func (b *Bridge) processChatMembership(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event, chat *feishu.ChatLifecycle, api GroupAPI) (EventOutcome, error) {
+func (b *Bridge) processChatMembership(ctx context.Context, channel *store.QualityAgentChannelMessage, event *ch.Event, chat *ch.ChatLifecycle, api ch.Adapter) (EventOutcome, error) {
+	provider := providerForChannel(channel, api)
 	info, unavailable, err := fetchLifecycleChatInfo(ctx, chat.ChatID, api)
 	if err != nil {
 		return EventOutcome{}, err
@@ -349,15 +358,11 @@ func (b *Bridge) processChatMembership(ctx context.Context, channel *store.Quali
 	if binding.Status != storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE {
 		return EventOutcome{Ignored: true, Reason: "group binding is not active"}, nil
 	}
-	eventType := chat.EventType
-	if eventType == "" {
-		eventType = event.EventType
-	}
-	content := groupMembershipSystemText(eventType, chat.AddedUserOpenIDs, chat.RemovedUserOpenIDs)
+	content := groupMembershipSystemText(chat.Kind, len(chat.AddedUsers), len(chat.RemovedUsers))
 	if content == "" {
 		return EventOutcome{Ignored: true, Reason: "membership event has no member change"}, nil
 	}
-	if err := b.insertGroupSystemMessage(ctx, channel, binding, event.EventID, content); err != nil {
+	if err := b.insertGroupSystemMessage(ctx, channel, binding, event.EventID, content, provider); err != nil {
 		return EventOutcome{}, err
 	}
 	return EventOutcome{}, nil
@@ -366,8 +371,8 @@ func (b *Bridge) processChatMembership(ctx context.Context, channel *store.Quali
 // fetchLifecycleChatInfo reads the chat behind a lifecycle event when a chat
 // client is available. A permanent failure returns the reason to revoke with; a
 // transient failure is returned as an error so the event is retried.
-func fetchLifecycleChatInfo(ctx context.Context, chatID string, api GroupAPI) (*feishu.ChatInfo, string, error) {
-	if api == nil {
+func fetchLifecycleChatInfo(ctx context.Context, chatID string, api ch.Adapter) (*ch.ChatInfo, string, error) {
+	if api == nil || !api.Capabilities().ChatMetadata {
 		return nil, "", nil
 	}
 	info, err := api.ChatInfo(ctx, chatID)
@@ -384,7 +389,7 @@ func fetchLifecycleChatInfo(ctx context.Context, chatID string, api GroupAPI) (*
 // insertGroupSystemMessage writes one SYSTEM room row. The event id is the
 // external message id so a retried event reuses the existing row; an event
 // without an id is skipped rather than risking a duplicate note.
-func (b *Bridge) insertGroupSystemMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, eventID, content string) error {
+func (b *Bridge) insertGroupSystemMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, binding *store.QualityAgentGroupBindingMessage, eventID, content string, provider ch.Provider) error {
 	key := groupSystemMessageKey(eventID)
 	if key == "" || content == "" {
 		return nil
@@ -395,7 +400,7 @@ func (b *Bridge) insertGroupSystemMessage(ctx context.Context, channel *store.Qu
 		SenderKind:        storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_SYSTEM,
 		Content:           content,
 		Mentions:          &storepb.QualityAgentRoomMentionList{},
-		Source:            "FEISHU",
+		Source:            providerSource(provider),
 		ExternalMessageID: key,
 	}); err != nil {
 		return err

@@ -77,6 +77,11 @@ func (r *registry) open(provider Provider, credentials Credentials) (Adapter, er
 	if adapter == nil {
 		return nil, fmt.Errorf("channel: provider %q returned a nil adapter", provider)
 	}
+	if got := adapter.Provider(); got != provider {
+		// One configured channel's adapter must speak for the provider it was
+		// opened as; a mismatch would mix identity, labels and capabilities.
+		return nil, fmt.Errorf("channel: provider %q returned an adapter for %q", provider, got)
+	}
 	return adapter, nil
 }
 

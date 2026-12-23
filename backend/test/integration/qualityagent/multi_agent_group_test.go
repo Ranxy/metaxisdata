@@ -11,7 +11,7 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -65,37 +65,35 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	linkChannelAccount(t, agentA.channel, memberID, openID, unionID)
 
 	bridge := agentim.NewBridge(testEnv.Store, nil)
-	mentionA := feishu.Mention{Key: "@_user_1", OpenID: agentA.channel.BotOpenID, Name: "Agent A", MentionedType: "bot"}
-	mentionAll := feishu.Mention{Key: "@_all", OpenID: "all", Name: "All", MentionedType: "all"}
-	aEvent := &feishu.Event{
-		Kind: feishu.EventMessage,
-		Message: &feishu.MessageEvent{
-			MessageID:     fmt.Sprintf("om_it_multi_%d_mention_a", sequence),
-			ChatID:        agentA.chatID,
-			ChatType:      "group",
-			MessageType:   "text",
-			Text:          "@Agent A hi",
-			SenderOpenID:  openID,
-			SenderUnionID: unionID,
-			SenderType:    "user",
-			Mentions:      []feishu.Mention{mentionA},
-			MentionedBot:  true,
+	mentionA := ch.Mention{Key: "@_user_1", User: channelSender(agentA.channel.BotOpenID, ""), Name: "Agent A", MentionedType: "bot"}
+	mentionAll := ch.Mention{Key: "@_all", User: channelSender("all", ""), Name: "All", MentionedType: "all"}
+	aEvent := &ch.Event{
+		Kind:   ch.EventMessage,
+		Issuer: imChannelIssuer,
+		Message: &ch.MessageEvent{
+			MessageID:    fmt.Sprintf("om_it_multi_%d_mention_a", sequence),
+			ChatID:       agentA.chatID,
+			ChatType:     ch.ChatTypeGroup,
+			MessageType:  "text",
+			Text:         "@Agent A hi",
+			Sender:       channelSender(openID, unionID),
+			Mentions:     []ch.Mention{mentionA},
+			MentionedBot: true,
 		},
 	}
 	// Feishu gives each bot the same mention list, but only A's bot matches it.
-	bEvent := &feishu.Event{
-		Kind: feishu.EventMessage,
-		Message: &feishu.MessageEvent{
-			MessageID:     fmt.Sprintf("om_it_multi_%d_mention_a", sequence),
-			ChatID:        agentA.chatID,
-			ChatType:      "group",
-			MessageType:   "text",
-			Text:          "@Agent A hi",
-			SenderOpenID:  openID,
-			SenderUnionID: unionID,
-			SenderType:    "user",
-			Mentions:      []feishu.Mention{mentionA},
-			MentionedBot:  false,
+	bEvent := &ch.Event{
+		Kind:   ch.EventMessage,
+		Issuer: imChannelIssuer,
+		Message: &ch.MessageEvent{
+			MessageID:    fmt.Sprintf("om_it_multi_%d_mention_a", sequence),
+			ChatID:       agentA.chatID,
+			ChatType:     ch.ChatTypeGroup,
+			MessageType:  "text",
+			Text:         "@Agent A hi",
+			Sender:       channelSender(openID, unionID),
+			Mentions:     []ch.Mention{mentionA},
+			MentionedBot: false,
 		},
 	}
 	outcome, err := bridge.Process(ctx, agentA.channel, aEvent, nil)
@@ -116,18 +114,17 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	require.Empty(t, unreadB, "B's binding on the same chat must not treat A's mention as relevant")
 
 	// @all never counts as a mention of either bot.
-	allEvent := &feishu.Event{
-		Kind: feishu.EventMessage,
-		Message: &feishu.MessageEvent{
-			MessageID:     fmt.Sprintf("om_it_multi_%d_all", sequence),
-			ChatID:        agentA.chatID,
-			ChatType:      "group",
-			MessageType:   "text",
-			Text:          "@all hi",
-			SenderOpenID:  openID,
-			SenderUnionID: unionID,
-			SenderType:    "user",
-			Mentions:      []feishu.Mention{mentionAll},
+	allEvent := &ch.Event{
+		Kind:   ch.EventMessage,
+		Issuer: imChannelIssuer,
+		Message: &ch.MessageEvent{
+			MessageID:   fmt.Sprintf("om_it_multi_%d_all", sequence),
+			ChatID:      agentA.chatID,
+			ChatType:    ch.ChatTypeGroup,
+			MessageType: "text",
+			Text:        "@all hi",
+			Sender:      channelSender(openID, unionID),
+			Mentions:    []ch.Mention{mentionAll},
 		},
 	}
 	outcome, err = bridge.Process(ctx, agentB.channel, allEvent, nil)
@@ -141,16 +138,20 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	require.Empty(t, unreadB)
 
 	// Another bot's message is ignored, not stored as work.
-	botEvent := &feishu.Event{
-		Kind: feishu.EventMessage,
-		Message: &feishu.MessageEvent{
-			MessageID:    fmt.Sprintf("om_it_multi_%d_bot", sequence),
-			ChatID:       agentA.chatID,
-			ChatType:     "group",
-			MessageType:  "text",
-			Text:         "a message from another bot",
-			SenderOpenID: agentB.channel.BotOpenID,
-			SenderType:   "bot",
+	botEvent := &ch.Event{
+		Kind:   ch.EventMessage,
+		Issuer: imChannelIssuer,
+		Message: &ch.MessageEvent{
+			MessageID:   fmt.Sprintf("om_it_multi_%d_bot", sequence),
+			ChatID:      agentA.chatID,
+			ChatType:    ch.ChatTypeGroup,
+			MessageType: "text",
+			Text:        "a message from another bot",
+			Sender: ch.Sender{
+				Key:            ch.IdentityKey{Provider: ch.ProviderFeishu, Issuer: imChannelIssuer},
+				ChannelLocalID: agentB.channel.BotOpenID,
+				Kind:           ch.SenderBot,
+			},
 		},
 	}
 	outcome, err = bridge.Process(ctx, agentB.channel, botEvent, nil)
@@ -168,17 +169,16 @@ func TestQualityAgentCrossAgentOwnerAutoApprove(t *testing.T) {
 	ownerID := int32(ownerFixture.owner.ID)
 	channelB := newAgentChannelForOwner(t, ownerID, "autoapprove")
 	chatID := fmt.Sprintf("oc_it_d1_auto_%d", fixtureSequence.Add(1))
-	api := newFakeGroupChatAPI(feishu.ChatInfo{
-		ChatID:     chatID,
-		Name:       "D1 auto approve",
-		ChatMode:   "group",
-		OwnerID:    "ou_it_unrelated_chat_owner",
-		ChatStatus: "normal",
+	api := newFakeGroupChatAPI(ch.ChatInfo{
+		ChatID: chatID,
+		Name:   "D1 auto approve",
+		Mode:   "group",
+		Owner:  channelSender("ou_it_unrelated_chat_owner", ""),
 	})
 	bridge := agentim.NewBridge(testEnv.Store, nil)
 	event := groupLifecycleEvent(fmt.Sprintf("evt_d1_auto_%d", fixtureSequence.Add(1)),
-		"im.chat.member.bot.added_v1", chatID, ownerFixture.ownerOpenID,
-		&feishu.ChatLifecycle{OperatorUnionID: ownerFixture.ownerUnionID})
+		ch.ChatLifecycleBotAdded, chatID, ownerFixture.ownerOpenID,
+		&ch.ChatLifecycle{Operator: channelSender(ownerFixture.ownerOpenID, ownerFixture.ownerUnionID)})
 	outcome, err := bridge.Process(ctx, channelB, event, api)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "bot added was ignored: %s", outcome.Reason)

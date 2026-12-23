@@ -53,7 +53,7 @@ func TestFeishuLiveOutboundAndCardUpdate(t *testing.T) {
 	stamp := fmt.Sprintf("%d", time.Now().UnixNano())
 	cardContent := func(status string) string {
 		card := map[string]any{
-			"config": map[string]any{"wide_screen_mode": true},
+			"config": map[string]any{"wide_screen_mode": true, "update_multi": true},
 			"header": map[string]any{
 				"title":    map[string]any{"tag": "plain_text", "content": "metaxisdata live outbound " + stamp},
 				"template": "blue",

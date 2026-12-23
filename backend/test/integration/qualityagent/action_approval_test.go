@@ -21,7 +21,6 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -485,12 +484,7 @@ func TestQualityAgentActionApprovalCardCallbackIsOwnerOnlyAndIdempotent(t *testi
 		"decision": "deny",
 	}
 	// A linked member who is not the owner cannot decide through the card.
-	outcome, err := f.service.HandleCardAction(ctx, f.channel, &feishu.CardAction{
-		OperatorOpenID: f.memberOpenID,
-		OpenChatID:     f.p2pChatID,
-		OpenMessageID:  "om_it_approval_card",
-		ActionValue:    value,
-	})
+	outcome, err := f.service.HandleCardAction(ctx, f.channel, channelCardAction(f.memberOpenID, "", f.p2pChatID, "om_it_approval_card", value))
 	require.NoError(t, err)
 	require.True(t, outcome.Ignored)
 	still, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
@@ -498,12 +492,7 @@ func TestQualityAgentActionApprovalCardCallbackIsOwnerOnlyAndIdempotent(t *testi
 	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING, still.Status)
 
 	// The owner's click decides once; a repeated click is idempotent.
-	outcome, err = f.service.HandleCardAction(ctx, f.channel, &feishu.CardAction{
-		OperatorOpenID: f.ownerOpenID,
-		OpenChatID:     f.p2pChatID,
-		OpenMessageID:  "om_it_approval_card",
-		ActionValue:    value,
-	})
+	outcome, err = f.service.HandleCardAction(ctx, f.channel, channelCardAction(f.ownerOpenID, "", f.p2pChatID, "om_it_approval_card", value))
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored)
 	denied, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
@@ -511,12 +500,7 @@ func TestQualityAgentActionApprovalCardCallbackIsOwnerOnlyAndIdempotent(t *testi
 	require.Equal(t, storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED, denied.Status)
 	require.Equal(t, f.ownerID, *denied.DecidedBy)
 
-	outcome, err = f.service.HandleCardAction(ctx, f.channel, &feishu.CardAction{
-		OperatorOpenID: f.ownerOpenID,
-		OpenChatID:     f.p2pChatID,
-		OpenMessageID:  "om_it_approval_card",
-		ActionValue:    value,
-	})
+	outcome, err = f.service.HandleCardAction(ctx, f.channel, channelCardAction(f.ownerOpenID, "", f.p2pChatID, "om_it_approval_card", value))
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored)
 	afterRepeat, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)
@@ -708,13 +692,7 @@ func TestQualityAgentActionApprovalCardCallbackAcrossAgentChannels(t *testing.T)
 		"approval": approval.ResourceID,
 		"decision": "deny",
 	}
-	outcome, err := f.service.HandleCardAction(ctx, f.channel, &feishu.CardAction{
-		OperatorOpenID:  otherOpenID,
-		OperatorUnionID: f.ownerUnionID,
-		OpenChatID:      f.p2pChatID,
-		OpenMessageID:   "om_it_d1_card",
-		ActionValue:     value,
-	})
+	outcome, err := f.service.HandleCardAction(ctx, f.channel, channelCardAction(otherOpenID, f.ownerUnionID, f.p2pChatID, "om_it_d1_card", value))
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "the cross-channel owner click was ignored: %s", outcome.Reason)
 	denied, err := testEnv.Store.GetQualityAgentActionApproval(ctx, f.agent.ID, approval.ResourceID)

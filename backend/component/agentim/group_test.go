@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -163,18 +163,16 @@ func TestGroupGuidanceKeyIsScopedToSenderChatKindAndWindow(t *testing.T) {
 func TestGroupChatRejectReasonPrefersTheFetchedChatInfo(t *testing.T) {
 	t.Parallel()
 
-	external := true
-	internal := false
-	require.Equal(t, bindingReasonExternal, chatRejectReason(&feishu.ChatInfo{External: true}, nil))
-	require.Equal(t, bindingReasonDissolved, chatRejectReason(&feishu.ChatInfo{ChatStatus: "dissolved"}, nil))
-	require.Empty(t, chatRejectReason(&feishu.ChatInfo{ChatStatus: "normal"}, nil))
-	require.Equal(t, bindingReasonExternal, chatRejectReason(nil, &feishu.ChatLifecycle{External: &external}))
-	require.Empty(t, chatRejectReason(nil, &feishu.ChatLifecycle{External: &internal}))
+	require.Equal(t, bindingReasonExternal, chatRejectReason(&ch.ChatInfo{External: true}, nil))
+	require.Equal(t, bindingReasonDissolved, chatRejectReason(&ch.ChatInfo{Dissolved: true}, nil))
+	require.Empty(t, chatRejectReason(&ch.ChatInfo{}, nil))
+	require.Equal(t, bindingReasonExternal, chatRejectReason(nil, &ch.ChatLifecycle{External: true}))
+	require.Empty(t, chatRejectReason(nil, &ch.ChatLifecycle{External: false}))
 	require.Equal(t, bindingReasonExternal,
-		chatRejectReason(&feishu.ChatInfo{External: false}, &feishu.ChatLifecycle{External: &external}),
+		chatRejectReason(&ch.ChatInfo{External: false}, &ch.ChatLifecycle{External: true}),
 		"an event that says the chat became external must reject it even if ChatInfo lags")
 	require.Equal(t, bindingReasonExternal,
-		chatRejectReason(&feishu.ChatInfo{External: true, ChatStatus: "dissolved"}, nil),
+		chatRejectReason(&ch.ChatInfo{External: true, Dissolved: true}, nil),
 		"external wins over dissolved so the guard names the stricter reason")
 }
 
@@ -187,12 +185,12 @@ func TestGroupChatUnavailableReasonSeparatesRemovalFromTransientFailure(t *testi
 		wantReason string
 		wantFatal  bool
 	}{
-		{name: "dissolved chat", err: &feishu.APIError{Code: 232009, HTTPStatus: 400}, wantReason: bindingReasonDissolved, wantFatal: true},
-		{name: "invalid container is removed", err: &feishu.APIError{Code: 230001, HTTPStatus: 400}, wantReason: bindingReasonRemoved, wantFatal: true},
-		{name: "unknown API code is permanent", err: &feishu.APIError{Code: 999999, HTTPStatus: 400}, wantReason: bindingReasonRemoved, wantFatal: true},
-		{name: "server error is retried", err: &feishu.APIError{HTTPStatus: 500}, wantFatal: false},
-		{name: "rate limit is retried", err: &feishu.APIError{Code: 230020, HTTPStatus: 429}, wantFatal: false},
-		{name: "permission error is retried so a bad scope never revokes", err: &feishu.APIError{Code: 230002, HTTPStatus: 403}, wantFatal: false},
+		{name: "dissolved chat", err: &ch.APIError{Kind: ch.ErrorKindChatDissolved, HTTPStatus: 400}, wantReason: bindingReasonDissolved, wantFatal: true},
+		{name: "invalid container is removed", err: &ch.APIError{Kind: ch.ErrorKindInvalid, HTTPStatus: 400}, wantReason: bindingReasonRemoved, wantFatal: true},
+		{name: "unknown API code is permanent", err: &ch.APIError{Kind: ch.ErrorKindPermanent, HTTPStatus: 400}, wantReason: bindingReasonRemoved, wantFatal: true},
+		{name: "server error is retried", err: &ch.APIError{Kind: ch.ErrorKindTransient, HTTPStatus: 500}, wantFatal: false},
+		{name: "rate limit is retried", err: &ch.APIError{Kind: ch.ErrorKindRateLimited, HTTPStatus: 429}, wantFatal: false},
+		{name: "permission error is retried so a bad scope never revokes", err: &ch.APIError{Kind: ch.ErrorKindPermission, HTTPStatus: 403}, wantFatal: false},
 		{name: "deadline is retried", err: context.DeadlineExceeded, wantFatal: false},
 		{name: "unclassified transport error is retried", err: errors.New("connection refused"), wantFatal: false},
 	}
@@ -210,12 +208,12 @@ func TestGroupSystemAndGuidanceTexts(t *testing.T) {
 	t.Parallel()
 
 	require.Equal(t, `The group chat was renamed to "Quality room".`, groupRenameSystemText("Quality room"))
-	require.Equal(t, "A member joined the group.", groupMembershipSystemText(eventTypeUserAdded, []string{"ou_1"}, nil))
-	require.Equal(t, "2 members joined the group.", groupMembershipSystemText(eventTypeUserAdded, []string{"ou_1", "ou_2"}, nil))
-	require.Equal(t, "A member left the group.", groupMembershipSystemText(eventTypeUserDeleted, nil, []string{"ou_1"}))
-	require.Equal(t, "2 members left the group.", groupMembershipSystemText(eventTypeUserWithdrawn, nil, []string{"ou_1", "ou_2"}))
-	require.Empty(t, groupMembershipSystemText(eventTypeUserAdded, nil, nil))
-	require.Empty(t, groupMembershipSystemText("im.chat.member.bot.added_v1", []string{"ou_1"}, nil))
+	require.Equal(t, "A member joined the group.", groupMembershipSystemText(ch.ChatLifecycleUserAdded, 1, 0))
+	require.Equal(t, "2 members joined the group.", groupMembershipSystemText(ch.ChatLifecycleUserAdded, 2, 0))
+	require.Equal(t, "A member left the group.", groupMembershipSystemText(ch.ChatLifecycleUserRemoved, 0, 1))
+	require.Equal(t, "2 members left the group.", groupMembershipSystemText(ch.ChatLifecycleUserWithdrawn, 0, 2))
+	require.Empty(t, groupMembershipSystemText(ch.ChatLifecycleUserAdded, 0, 0))
+	require.Empty(t, groupMembershipSystemText(ch.ChatLifecycleBotAdded, 1, 0))
 
 	require.Equal(t, "group-welcome:abc", groupWelcomeKey("abc"))
 	require.Equal(t, "system:evt_1", groupSystemMessageKey("evt_1"))
@@ -245,16 +243,16 @@ func TestGroupRevokeReasonTextIsReadable(t *testing.T) {
 func TestChatTitleAndModePrefersChatInfoAndFallsBackToTheEvent(t *testing.T) {
 	t.Parallel()
 
-	info := &feishu.ChatInfo{Name: "Fetched name", ChatMode: "topic"}
-	title, mode := chatTitleAndMode(info, &feishu.ChatLifecycle{Name: "Event name", ChatMode: "group"})
+	info := &ch.ChatInfo{Name: "Fetched name", Mode: "topic"}
+	title, mode := chatTitleAndMode(info, &ch.ChatLifecycle{Name: "Event name", Mode: "group"})
 	require.Equal(t, "Fetched name", title)
 	require.Equal(t, "topic", mode)
 
-	title, mode = chatTitleAndMode(nil, &feishu.ChatLifecycle{Name: " Event name ", ChatMode: " group "})
+	title, mode = chatTitleAndMode(nil, &ch.ChatLifecycle{Name: " Event name ", Mode: " group "})
 	require.Equal(t, "Event name", title)
 	require.Equal(t, "group", mode)
 
-	title, mode = chatTitleAndMode(&feishu.ChatInfo{}, &feishu.ChatLifecycle{Name: "Event name", ChatMode: "group"})
+	title, mode = chatTitleAndMode(&ch.ChatInfo{}, &ch.ChatLifecycle{Name: "Event name", Mode: "group"})
 	require.Equal(t, "Event name", title)
 	require.Equal(t, "group", mode)
 
@@ -288,70 +286,70 @@ func TestProcessRejectsMismatchedEventsBeforeTouchingTheStore(t *testing.T) {
 	cases := []struct {
 		name           string
 		channel        *store.QualityAgentChannelMessage
-		event          *feishu.Event
+		event          *ch.Event
 		wantIgnored    bool
 		wantReasonPart string
 	}{
-		{name: "nil channel", event: &feishu.Event{Kind: feishu.EventUnknown}, wantIgnored: true, wantReasonPart: "missing channel"},
+		{name: "nil channel", event: &ch.Event{Kind: ch.EventUnknown}, wantIgnored: true, wantReasonPart: "missing channel"},
 		{name: "nil event", channel: channel, wantIgnored: true, wantReasonPart: "missing channel or event"},
 		{
 			name:        "another app",
 			channel:     channel,
-			event:       &feishu.Event{AppID: "cli_other", Kind: feishu.EventMessage, Message: &feishu.MessageEvent{SenderType: "user", ChatType: "group", MessageID: "om_1", ChatID: "oc_1", Text: "hi"}},
+			event:       &ch.Event{AppID: "cli_other", Kind: ch.EventMessage, Message: &ch.MessageEvent{Sender: ch.Sender{Kind: ch.SenderHuman}, ChatType: ch.ChatTypeGroup, MessageID: "om_1", ChatID: "oc_1", Text: "hi"}},
 			wantIgnored: true, wantReasonPart: "another app",
 		},
 		{
 			name:        "another tenant",
 			channel:     channel,
-			event:       &feishu.Event{TenantKey: "tenant_other", Kind: feishu.EventMessage, Message: &feishu.MessageEvent{SenderType: "user", ChatType: "group", MessageID: "om_1", ChatID: "oc_1", Text: "hi"}},
+			event:       &ch.Event{Issuer: "tenant_other", Kind: ch.EventMessage, Message: &ch.MessageEvent{Sender: ch.Sender{Kind: ch.SenderHuman}, ChatType: ch.ChatTypeGroup, MessageID: "om_1", ChatID: "oc_1", Text: "hi"}},
 			wantIgnored: true, wantReasonPart: "another tenant",
 		},
 		{
 			name:        "bot message",
 			channel:     channel,
-			event:       &feishu.Event{Kind: feishu.EventMessage, Message: &feishu.MessageEvent{SenderType: "bot", ChatType: "group", MessageID: "om_1", ChatID: "oc_1", Text: "hi"}},
+			event:       &ch.Event{Kind: ch.EventMessage, Message: &ch.MessageEvent{Sender: ch.Sender{Kind: ch.SenderBot}, ChatType: ch.ChatTypeGroup, MessageID: "om_1", ChatID: "oc_1", Text: "hi"}},
 			wantIgnored: true, wantReasonPart: "bot message",
 		},
 		{
 			name:        "card action without a body",
 			channel:     channel,
-			event:       &feishu.Event{Kind: feishu.EventCardAction},
+			event:       &ch.Event{Kind: ch.EventCardAction},
 			wantIgnored: true, wantReasonPart: "no body",
 		},
 		{
 			name:        "group message without id",
 			channel:     channel,
-			event:       &feishu.Event{Kind: feishu.EventMessage, Message: &feishu.MessageEvent{SenderType: "user", ChatType: "group", ChatID: "oc_1", Text: "hi"}},
+			event:       &ch.Event{Kind: ch.EventMessage, Message: &ch.MessageEvent{Sender: ch.Sender{Kind: ch.SenderHuman}, ChatType: ch.ChatTypeGroup, ChatID: "oc_1", Text: "hi"}},
 			wantIgnored: true, wantReasonPart: "no id",
 		},
 		{
 			name:        "group message without a sender",
 			channel:     channel,
-			event:       &feishu.Event{Kind: feishu.EventMessage, Message: &feishu.MessageEvent{SenderType: "user", ChatType: "group", MessageID: "om_1", ChatID: "oc_1", Text: "hi"}},
+			event:       &ch.Event{Kind: ch.EventMessage, Message: &ch.MessageEvent{Sender: ch.Sender{Kind: ch.SenderHuman}, ChatType: ch.ChatTypeGroup, MessageID: "om_1", ChatID: "oc_1", Text: "hi"}},
 			wantIgnored: true, wantReasonPart: "no sender",
 		},
 		{
 			name:        "group message without readable text",
 			channel:     channel,
-			event:       &feishu.Event{Kind: feishu.EventMessage, Message: &feishu.MessageEvent{SenderType: "user", ChatType: "group", MessageID: "om_1", ChatID: "oc_1", SenderOpenID: "ou_1", Text: "  "}},
+			event:       &ch.Event{Kind: ch.EventMessage, Message: &ch.MessageEvent{Sender: ch.Sender{Kind: ch.SenderHuman, ChannelLocalID: "ou_1"}, ChatType: ch.ChatTypeGroup, MessageID: "om_1", ChatID: "oc_1", Text: "  "}},
 			wantIgnored: true, wantReasonPart: "no text",
 		},
 		{
 			name:        "lifecycle event without a chat id",
 			channel:     channel,
-			event:       &feishu.Event{Kind: feishu.EventChatLifecycle, Chat: &feishu.ChatLifecycle{EventType: eventTypeUserAdded}},
+			event:       &ch.Event{Kind: ch.EventChatLifecycle, Chat: &ch.ChatLifecycle{Kind: ch.ChatLifecycleUserAdded}},
 			wantIgnored: true, wantReasonPart: "no chat id",
 		},
 		{
 			name:        "bot added for an unbound channel",
 			channel:     &store.QualityAgentChannelMessage{ID: 2, AppID: "cli_this", TenantKey: "tenant_this"},
-			event:       &feishu.Event{Kind: feishu.EventChatLifecycle, Chat: &feishu.ChatLifecycle{EventType: eventTypeBotAdded, ChatID: "oc_1"}},
+			event:       &ch.Event{Kind: ch.EventChatLifecycle, Chat: &ch.ChatLifecycle{Kind: ch.ChatLifecycleBotAdded, ChatID: "oc_1"}},
 			wantIgnored: true, wantReasonPart: "not bound",
 		},
 		{
 			name:        "unknown lifecycle event",
 			channel:     channel,
-			event:       &feishu.Event{Kind: feishu.EventChatLifecycle, Chat: &feishu.ChatLifecycle{EventType: "im.chat.access_event.bot_p2p_chat_entered_v1", ChatID: "oc_1"}},
+			event:       &ch.Event{Kind: ch.EventChatLifecycle, Chat: &ch.ChatLifecycle{Kind: ch.ChatLifecycleUnknown, ChatID: "oc_1"}},
 			wantIgnored: true, wantReasonPart: "not handled",
 		},
 	}

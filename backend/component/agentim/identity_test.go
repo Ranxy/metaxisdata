@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 )
 
 func TestLinkAttemptLimiterBlocksThenExpires(t *testing.T) {
@@ -57,4 +58,19 @@ func TestImProviderLabelCoversEveryProvider(t *testing.T) {
 	} {
 		require.Equal(t, want, imProviderLabel(provider))
 	}
+}
+
+func TestChannelProviderMappingRoundTrips(t *testing.T) {
+	t.Parallel()
+
+	provider, ok := StoreChannelProvider(ch.ProviderFeishu)
+	require.True(t, ok)
+	require.Equal(t, storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU, provider)
+	require.Equal(t, ch.ProviderFeishu, ChannelProvider(provider))
+
+	_, ok = StoreChannelProvider("")
+	require.False(t, ok)
+	_, ok = StoreChannelProvider("not-a-provider")
+	require.False(t, ok, "a provider without a stored enum value is rejected")
+	require.Empty(t, ChannelProvider(storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED))
 }

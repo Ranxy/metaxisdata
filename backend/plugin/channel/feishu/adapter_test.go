@@ -921,7 +921,7 @@ func TestRenderCardMatchesTheApprovalCardLayout(t *testing.T) {
 	rendered, err := RenderCard(spec)
 	require.NoError(t, err)
 	expected := map[string]any{
-		"config": map[string]any{"wide_screen_mode": true},
+		"config": map[string]any{"wide_screen_mode": true, "update_multi": true},
 		"header": map[string]any{
 			"title":    map[string]any{"tag": "plain_text", "content": "Action approval needed"},
 			"template": "orange",

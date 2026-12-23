@@ -57,12 +57,12 @@ func TestFeishuLiveEndToEnd(t *testing.T) {
 		lark.WithLogLevel(larkcore.LogLevelWarn),
 		lark.WithReqTimeout(20*time.Second),
 	)
-	realFeishu := feishu.NewClient(feishu.Config{AppID: appID, AppSecret: appSecret, BaseDomain: baseDomain})
+	realFeishu := feishu.NewAdapter(feishu.Config{AppID: appID, AppSecret: appSecret, BaseDomain: baseDomain})
 	chatInfo, err := realFeishu.ChatInfo(ctx, chatID)
 	require.NoError(t, err, "the configured test chat must be readable by the bot")
-	require.Equal(t, "group", chatInfo.ChatMode)
+	require.Equal(t, "group", chatInfo.Mode)
 	require.False(t, chatInfo.External, "the live test chat must remain internal")
-	t.Logf("live Feishu chat: name=%q owner=%s", chatInfo.Name, chatInfo.OwnerID)
+	t.Logf("live Feishu chat: name=%q owner=%s", chatInfo.Name, chatInfo.Owner.ChannelLocalID)
 
 	provider := newLiveAgentProvider(t)
 	f := newHTTPAgentFixtureWithOptions(t, httpAgentFixtureOptions{

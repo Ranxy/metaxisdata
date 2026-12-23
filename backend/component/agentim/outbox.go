@@ -20,7 +20,7 @@ import (
 	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -31,74 +31,64 @@ const (
 	outboxLease = 5 * time.Minute
 	// outboxMaxErrorBytes bounds the stored failure text.
 	outboxMaxErrorBytes = 1024
-	// defaultOutboundSendInterval keeps one bot under Feishu's 5 QPS per-chat
-	// send limit with a wide margin. SetSendInterval(0) disables the wait.
+	// defaultOutboundSendInterval is the product fallback when an adapter does
+	// not advertise its own per-chat send pacing. SetSendInterval(0) disables
+	// the wait.
 	defaultOutboundSendInterval = 200 * time.Millisecond
 	// outboxMaxFileNameRunes bounds a file message's display name. Agent file
 	// names are already capped at upload; report titles are longer.
 	outboxMaxFileNameRunes = 120
 )
 
-// OutboundClient is the Feishu send surface the worker uses. *feishu.Client
-// implements it; tests use a fake.
-type OutboundClient interface {
-	SendText(ctx context.Context, chatID, text, uuid string) (string, error)
-	SendPost(ctx context.Context, chatID, markdown, uuid string) (string, error)
-	SendCard(ctx context.Context, chatID, cardJSON, uuid string) (string, error)
-	ReplyText(ctx context.Context, messageID, text, uuid string, inThread bool) (string, error)
-	ReplyPost(ctx context.Context, messageID, markdown, uuid string, inThread bool) (string, error)
-	ReplyCard(ctx context.Context, messageID, cardJSON, uuid string, inThread bool) (string, error)
-	UploadFile(ctx context.Context, fileName string, data []byte) (fileKey string, err error)
-	SendFile(ctx context.Context, chatID, fileKey, uuid string) (messageID string, err error)
-	ReplyFile(ctx context.Context, messageID, fileKey, uuid string, inThread bool) (newMessageID string, err error)
-	UpdateCard(ctx context.Context, messageID, cardJSON string) error
-}
-
-// OutboundClientFactory builds a client for one app credential pair.
-type OutboundClientFactory func(appID, appSecret string) OutboundClient
+// AdapterFactory builds the channel adapter for one provider and credential
+// pair. The default opens the compiled-in adapter through the channel registry.
+type AdapterFactory func(provider ch.Provider, credentials ch.Credentials) (ch.Adapter, error)
 
 // OutboxWorker delivers queued channel messages. It is the only sender of
 // externally mirrored messages; a failed send is retried with backoff unless
 // the platform rejected it permanently.
 type OutboxWorker struct {
-	store        *store.Store
-	factory      OutboundClientFactory
-	fileStore    *filestore.Registry
-	metrics      *metrics.Metrics
-	now          func() time.Time
-	clients      map[int64]cachedOutboundClient
-	sendInterval time.Duration
-	sendMu       sync.Mutex
-	sentAt       map[string]time.Time
-	sleep        func(ctx context.Context, d time.Duration) error
+	store         *store.Store
+	factory       AdapterFactory
+	fileStore     *filestore.Registry
+	metrics       *metrics.Metrics
+	now           func() time.Time
+	clients       map[int64]cachedOutboundAdapter
+	sendInterval  time.Duration
+	sendOverride  bool
+	chatIntervals map[int64]time.Duration
+	sendMu        sync.Mutex
+	sentAt        map[string]time.Time
+	sleep         func(ctx context.Context, d time.Duration) error
 }
 
-type cachedOutboundClient struct {
+type cachedOutboundAdapter struct {
+	appID     string
+	provider  ch.Provider
 	updatedAt time.Time
-	client    OutboundClient
+	adapter   ch.Adapter
 }
 
-// NewOutboxWorker builds the outbox worker. A nil factory falls back to the
-// real Feishu client.
+// NewOutboxWorker builds the outbox worker over the channel registry.
 func NewOutboxWorker(stores *store.Store) *OutboxWorker {
 	return &OutboxWorker{
-		store: stores,
-		factory: func(appID, appSecret string) OutboundClient {
-			return feishu.NewClient(feishu.Config{AppID: appID, AppSecret: appSecret})
-		},
-		now:          func() time.Time { return time.Now().UTC() },
-		clients:      map[int64]cachedOutboundClient{},
-		sendInterval: defaultOutboundSendInterval,
-		sentAt:       map[string]time.Time{},
-		sleep:        sleepContext,
+		store:         stores,
+		factory:       ch.Open,
+		now:           func() time.Time { return time.Now().UTC() },
+		clients:       map[int64]cachedOutboundAdapter{},
+		chatIntervals: map[int64]time.Duration{},
+		sendInterval:  defaultOutboundSendInterval,
+		sentAt:        map[string]time.Time{},
+		sleep:         sleepContext,
 	}
 }
 
-// SetClientFactory replaces the send client, for tests and alternate
-// deployments.
-func (w *OutboxWorker) SetClientFactory(factory OutboundClientFactory) {
+// SetAdapterFactory replaces the channel-adapter factory, for tests and
+// alternate transports. The per-channel cache is dropped.
+func (w *OutboxWorker) SetAdapterFactory(factory AdapterFactory) {
 	if factory != nil {
 		w.factory = factory
+		w.clients = map[int64]cachedOutboundAdapter{}
 	}
 }
 
@@ -118,14 +108,29 @@ func (w *OutboxWorker) SetMetrics(m *metrics.Metrics) {
 // disables it, which tests and alternate transports may want.
 func (w *OutboxWorker) SetSendInterval(interval time.Duration) {
 	w.sendInterval = interval
+	w.sendOverride = true
+}
+
+// intervalFor returns the effective per-chat pacing for one channel: an
+// explicit SetSendInterval override wins, then the adapter's advertised
+// capability, then the product default.
+func (w *OutboxWorker) intervalFor(channelID int64) time.Duration {
+	if w.sendOverride {
+		return w.sendInterval
+	}
+	if interval, ok := w.chatIntervals[channelID]; ok {
+		return interval
+	}
+	return w.sendInterval
 }
 
 // waitForChat blocks until the chat may receive another outbound message. The
 // outbox worker is the process's only sender, so an in-memory timestamp is
-// enough to stay under Feishu's per-chat limit; a restart may send one message
-// sooner, which the platform's own rate limit absorbs.
+// enough to stay under the provider's per-chat pacing; a restart may send one
+// message sooner, which the platform's own rate limit absorbs.
 func (w *OutboxWorker) waitForChat(ctx context.Context, channelID int64, chatID string) error {
-	if w.sendInterval <= 0 {
+	interval := w.intervalFor(channelID)
+	if interval <= 0 {
 		return nil
 	}
 	key := chatSendKey(channelID, chatID)
@@ -135,7 +140,7 @@ func (w *OutboxWorker) waitForChat(ctx context.Context, channelID int64, chatID 
 	if last.IsZero() {
 		return nil
 	}
-	wait := w.sendInterval - w.now().Sub(last)
+	wait := interval - w.now().Sub(last)
 	if wait <= 0 {
 		return nil
 	}
@@ -143,7 +148,7 @@ func (w *OutboxWorker) waitForChat(ctx context.Context, channelID int64, chatID 
 }
 
 func (w *OutboxWorker) markSent(channelID int64, chatID string) {
-	if w.sendInterval <= 0 {
+	if w.intervalFor(channelID) <= 0 {
 		return
 	}
 	key := chatSendKey(channelID, chatID)
@@ -227,12 +232,20 @@ func (w *OutboxWorker) attempt(ctx context.Context, message *store.QualityAgentO
 			return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED, "", "superseded by a newer approval card update", now)
 		}
 	}
-	client, err := w.clientFor(ctx, channel)
+	adapter, err := w.adapterFor(ctx, channel)
 	if err != nil {
 		return w.retryOrFail(ctx, message, err, now)
 	}
+	caps := adapter.Capabilities()
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE &&
+		(!caps.CardUpdate || !caps.Cards) {
+		// A provider that cannot update a card still has the product approval
+		// screen; an update row has nothing to deliver.
+		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_CANCELLED,
+			"", "the channel provider cannot update cards", now)
+	}
 	if isOutboundFileKind(message.Kind) {
-		return w.attemptFile(ctx, client, channel, message, now)
+		return w.attemptFile(ctx, adapter, channel, message, now)
 	}
 	content, err := w.renderContent(ctx, message)
 	if err != nil {
@@ -241,16 +254,16 @@ func (w *OutboxWorker) attempt(ctx context.Context, message *store.QualityAgentO
 	if err := w.waitForChat(ctx, message.ChannelID, message.ExternalChatID); err != nil {
 		return err
 	}
-	externalID, err := w.send(ctx, client, message, content)
+	externalID, err := w.send(ctx, adapter, message, content)
 	w.markSent(message.ChannelID, message.ExternalChatID)
 	if err != nil && message.Kind != storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE &&
-		message.ReplyToExternalID != "" && feishu.ClassifyError(err) == feishu.ErrorKindThreadUnsupported {
+		message.ReplyToExternalID != "" && ch.ErrorKindOf(err) == ch.ErrorKindThreadUnsupported {
 		// A chat that cannot hold threads still gets the answer as a normal
 		// message instead of being silenced.
 		if waitErr := w.waitForChat(ctx, message.ChannelID, message.ExternalChatID); waitErr != nil {
 			return waitErr
 		}
-		externalID, err = w.sendNew(ctx, client, message, content)
+		externalID, err = w.sendNew(ctx, adapter, message, content)
 		w.markSent(message.ChannelID, message.ExternalChatID)
 	}
 	if err != nil {
@@ -295,12 +308,17 @@ func (w *OutboxWorker) staleApprovalCardUpdate(ctx context.Context, channel *sto
 // row's file; the message text was already its own row.
 func (w *OutboxWorker) attemptFile(
 	ctx context.Context,
-	client OutboundClient,
+	adapter ch.Adapter,
 	channel *store.QualityAgentChannelMessage,
 	message *store.QualityAgentOutboundMessage,
 	now time.Time,
 ) error {
-	file, err := w.loadOutboundFile(ctx, channel, message)
+	caps := adapter.Capabilities()
+	if !caps.Files {
+		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED,
+			"", "the channel provider does not support files", now)
+	}
+	file, err := w.loadOutboundFile(ctx, channel, message, caps.MaxUploadBytes)
 	if err != nil {
 		var transient *transientOutboxError
 		if errors.As(err, &transient) {
@@ -308,20 +326,16 @@ func (w *OutboxWorker) attemptFile(
 		}
 		return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_FAILED, "", err.Error(), now)
 	}
-	fileKey, err := client.UploadFile(ctx, file.name, file.data)
-	if err != nil {
-		return w.retryOrFail(ctx, message, err, now)
-	}
 	if err := w.waitForChat(ctx, message.ChannelID, message.ExternalChatID); err != nil {
 		return err
 	}
-	externalID, err := w.sendFile(ctx, client, message, fileKey)
+	externalID, err := w.sendFile(ctx, adapter, message, file, message.ReplyToExternalID, message.ReplyInThread)
 	w.markSent(message.ChannelID, message.ExternalChatID)
-	if err != nil && message.ReplyToExternalID != "" && feishu.ClassifyError(err) == feishu.ErrorKindThreadUnsupported {
+	if err != nil && message.ReplyToExternalID != "" && ch.ErrorKindOf(err) == ch.ErrorKindThreadUnsupported {
 		if waitErr := w.waitForChat(ctx, message.ChannelID, message.ExternalChatID); waitErr != nil {
 			return waitErr
 		}
-		externalID, err = client.SendFile(ctx, message.ExternalChatID, fileKey, message.UUID)
+		externalID, err = w.sendFile(ctx, adapter, message, file, "", false)
 		w.markSent(message.ChannelID, message.ExternalChatID)
 	}
 	if err != nil {
@@ -332,17 +346,26 @@ func (w *OutboxWorker) attemptFile(
 
 func (*OutboxWorker) sendFile(
 	ctx context.Context,
-	client OutboundClient,
+	adapter ch.Adapter,
 	message *store.QualityAgentOutboundMessage,
-	fileKey string,
+	file *outboundFile,
+	replyTo string,
+	inThread bool,
 ) (string, error) {
-	if message.ReplyToExternalID != "" {
-		return client.ReplyFile(ctx, message.ReplyToExternalID, fileKey, message.UUID, message.ReplyInThread)
+	caps := adapter.Capabilities()
+	if !caps.Files {
+		return "", &ch.APIError{Provider: adapter.Provider(), Kind: ch.ErrorKindPermanent, Message: "the channel provider does not support files"}
 	}
-	return client.SendFile(ctx, message.ExternalChatID, fileKey, message.UUID)
+	return adapter.Send(ctx, ch.SendRequest{
+		ChatID:         message.ExternalChatID,
+		ReplyTo:        replyTo,
+		InThread:       inThread && replyTo != "" && caps.Threads,
+		IdempotencyKey: message.UUID,
+		File:           &ch.FileUpload{Name: file.name, Data: file.data},
+	})
 }
 
-// outboundFile is one file's resolved bytes and Feishu display name.
+// outboundFile is one file's resolved bytes and provider display name.
 type outboundFile struct {
 	name string
 	data []byte
@@ -356,6 +379,7 @@ func (w *OutboxWorker) loadOutboundFile(
 	ctx context.Context,
 	channel *store.QualityAgentChannelMessage,
 	message *store.QualityAgentOutboundMessage,
+	maxUploadBytes int64,
 ) (*outboundFile, error) {
 	resourceID := strings.TrimSpace(message.Content)
 	if resourceID == "" {
@@ -412,8 +436,8 @@ func (w *OutboxWorker) loadOutboundFile(
 	default:
 		return nil, fmt.Errorf("unsupported outbound file kind %s", message.Kind)
 	}
-	if sizeBytes > feishu.MaxUploadBytes {
-		return nil, fmt.Errorf("the file is %d bytes, over Feishu's %d-byte upload limit", sizeBytes, feishu.MaxUploadBytes)
+	if maxUploadBytes > 0 && sizeBytes > maxUploadBytes {
+		return nil, fmt.Errorf("the file is %d bytes, over this channel's %d-byte upload limit", sizeBytes, maxUploadBytes)
 	}
 	data, err := w.readOutboundBlob(ctx, blobStore, blobKey, sizeBytes)
 	if err != nil {
@@ -487,7 +511,7 @@ func reportOutboundFileName(report *store.ReportMessage) (string, error) {
 	return outboundFileName(title, "report"+extension), nil
 }
 
-// outboundFileName turns a display name or report title into a safe Feishu
+// outboundFileName turns a display name or report title into a safe provider
 // file_name: path separators are flattened, control and reserved characters are
 // dropped, and the name is bounded while keeping its extension.
 func outboundFileName(name, fallback string) string {
@@ -523,22 +547,44 @@ func outboundFileName(name, fallback string) string {
 	return cleaned
 }
 
-func (w *OutboxWorker) clientFor(ctx context.Context, channel *store.QualityAgentChannelMessage) (OutboundClient, error) {
-	if cached, ok := w.clients[channel.ID]; ok && cached.updatedAt.Equal(channel.UpdatedAt) {
-		return cached.client, nil
+func (w *OutboxWorker) adapterFor(ctx context.Context, channel *store.QualityAgentChannelMessage) (ch.Adapter, error) {
+	provider := ChannelProvider(channel.Provider)
+	if cached, ok := w.clients[channel.ID]; ok &&
+		cached.updatedAt.Equal(channel.UpdatedAt) && cached.appID == channel.AppID && cached.provider == provider {
+		return cached.adapter, nil
 	}
 	secret, err := w.store.GetQualityAgentChannelSecret(ctx, channel.ID)
 	if err != nil {
 		return nil, err
 	}
-	client := w.factory(channel.AppID, secret)
-	w.clients[channel.ID] = cachedOutboundClient{updatedAt: channel.UpdatedAt, client: client}
-	return client, nil
+	adapter, err := w.factory(provider, ch.Credentials{
+		AppID:     channel.AppID,
+		AppSecret: secret,
+		BotID:     channel.BotOpenID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	w.clients[channel.ID] = cachedOutboundAdapter{
+		appID:     channel.AppID,
+		provider:  provider,
+		updatedAt: channel.UpdatedAt,
+		adapter:   adapter,
+	}
+	if w.chatIntervals == nil {
+		w.chatIntervals = map[int64]time.Duration{}
+	}
+	interval := adapter.Capabilities().SendInterval
+	if interval <= 0 {
+		interval = defaultOutboundSendInterval
+	}
+	w.chatIntervals[channel.ID] = interval
+	return adapter, nil
 }
 
 // renderContent adds the readable rendering of an ask answer, the product link
 // for a report or attachment, and resolves root-relative product links for the
-// Feishu copy. Ordinary prose is left as Markdown for the post message.
+// provider copy. Ordinary prose is left as Markdown for the post message.
 func (w *OutboxWorker) renderContent(ctx context.Context, message *store.QualityAgentOutboundMessage) (string, error) {
 	content := message.Content
 	if message.TranscriptMessageID != nil {
@@ -630,33 +676,79 @@ func renderDismissEnvelope(content string) string {
 	return "The owner dismissed the agent's question: " + text
 }
 
-func (w *OutboxWorker) send(ctx context.Context, client OutboundClient, message *store.QualityAgentOutboundMessage, content string) (string, error) {
+func (w *OutboxWorker) send(ctx context.Context, adapter ch.Adapter, message *store.QualityAgentOutboundMessage, content string) (string, error) {
 	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE {
 		if strings.TrimSpace(message.ReplyToExternalID) == "" {
-			return "", &feishu.APIError{HTTPStatus: 400, Msg: "a card update needs the target message id"}
+			return "", &ch.APIError{Provider: adapter.Provider(), Kind: ch.ErrorKindInvalid, HTTPStatus: 400, Message: "a card update needs the target message id"}
 		}
-		if err := client.UpdateCard(ctx, message.ReplyToExternalID, content); err != nil {
+		spec, err := decodeOutboundCardSpec(content)
+		if err != nil {
+			return "", &ch.APIError{Provider: adapter.Provider(), Kind: ch.ErrorKindInvalid, HTTPStatus: 400, Message: err.Error()}
+		}
+		if err := adapter.UpdateCard(ctx, ch.CardUpdate{MessageID: message.ReplyToExternalID, Card: spec}); err != nil {
 			return "", err
 		}
 		return message.ReplyToExternalID, nil
 	}
-	if message.ReplyToExternalID != "" {
-		if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
-			return client.ReplyCard(ctx, message.ReplyToExternalID, content, message.UUID, message.ReplyInThread)
-		}
-		return client.ReplyPost(ctx, message.ReplyToExternalID, content, message.UUID, message.ReplyInThread)
-	}
-	return w.sendNew(ctx, client, message, content)
+	return w.sendWithTarget(ctx, adapter, message, content, message.ReplyToExternalID, message.ReplyInThread)
 }
 
-func (*OutboxWorker) sendNew(ctx context.Context, client OutboundClient, message *store.QualityAgentOutboundMessage, content string) (string, error) {
+func (w *OutboxWorker) sendNew(ctx context.Context, adapter ch.Adapter, message *store.QualityAgentOutboundMessage, content string) (string, error) {
 	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD_UPDATE {
 		return "", errors.New("a card update needs a target message")
 	}
-	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
-		return client.SendCard(ctx, message.ExternalChatID, content, message.UUID)
+	return w.sendWithTarget(ctx, adapter, message, content, "", false)
+}
+
+func (*OutboxWorker) sendWithTarget(ctx context.Context, adapter ch.Adapter, message *store.QualityAgentOutboundMessage, content, replyTo string, inThread bool) (string, error) {
+	caps := adapter.Capabilities()
+	request := ch.SendRequest{
+		ChatID:         message.ExternalChatID,
+		ReplyTo:        replyTo,
+		InThread:       inThread && replyTo != "" && caps.Threads,
+		IdempotencyKey: message.UUID,
 	}
-	return client.SendPost(ctx, message.ExternalChatID, content, message.UUID)
+	if message.Kind == storepb.QualityAgentOutboundKind_QUALITY_AGENT_OUTBOUND_KIND_CARD {
+		spec, err := decodeOutboundCardSpec(content)
+		if err != nil {
+			return "", &ch.APIError{Provider: adapter.Provider(), Kind: ch.ErrorKindInvalid, HTTPStatus: 400, Message: err.Error()}
+		}
+		if caps.Cards {
+			request.Card = &spec
+		} else {
+			// Degrade to text rather than fail the approval notice: the card's
+			// product link still carries the decision to the product page.
+			request.Text = cardSpecText(spec)
+		}
+	} else {
+		request.Text = content
+	}
+	if request.Text == "" && request.Card == nil {
+		return "", &ch.APIError{Provider: adapter.Provider(), Kind: ch.ErrorKindInvalid, Message: "the card has no text fallback on this provider"}
+	}
+	return adapter.Send(ctx, request)
+}
+
+// cardSpecText renders the neutral card's text for a provider without cards.
+// Buttons cannot be delivered as a card, so the product link is the action.
+func cardSpecText(spec ch.CardSpec) string {
+	lines := make([]string, 0, len(spec.Lines)+2)
+	if title := strings.TrimSpace(spec.Title); title != "" {
+		lines = append(lines, "**"+title+"**")
+	}
+	for _, line := range spec.Lines {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	if spec.Link != nil && strings.TrimSpace(spec.Link.URL) != "" {
+		text := strings.TrimSpace(spec.Link.Text)
+		if text == "" {
+			text = spec.Link.URL
+		}
+		lines = append(lines, "["+text+"]("+strings.TrimSpace(spec.Link.URL)+")")
+	}
+	return strings.Join(lines, "\n\n")
 }
 
 // retryOrFail classifies a send failure. A rate limit or transient transport
@@ -673,7 +765,7 @@ func (w *OutboxWorker) retryOrFail(ctx context.Context, message *store.QualityAg
 		return nil
 	}
 	delay := outboundRetryBackoff(message.Attempts)
-	if after := feishu.RetryAfter(sendErr); after > delay {
+	if after := ch.RetryAfter(sendErr); after > delay {
 		delay = after
 	}
 	return w.finish(ctx, message, storepb.QualityAgentOutboundState_QUALITY_AGENT_OUTBOUND_STATE_PENDING, "", text, now.Add(delay))
@@ -684,7 +776,7 @@ func (w *OutboxWorker) retryOrFail(ctx context.Context, message *store.QualityAg
 // unclassified because it cannot tell a network outage from bad configuration.
 // A request that never left this process is always safe to retry.
 func retryableOutboundError(err error) bool {
-	if feishu.IsRetryable(err) {
+	if ch.IsRetryable(err) {
 		return true
 	}
 	var transient *transientOutboxError

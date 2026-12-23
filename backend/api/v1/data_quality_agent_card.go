@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/log"
@@ -10,7 +11,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -18,7 +19,7 @@ import (
 // only the approval id and the decision; the operator is resolved through the
 // channel's linked identity and must be the current owner (or an ownerless
 // administrator). A duplicate click is idempotent and refreshes the card.
-func (s *DataQualityService) HandleCardAction(ctx context.Context, channel *store.QualityAgentChannelMessage, action *feishu.CardAction) (agentim.EventOutcome, error) {
+func (s *DataQualityService) HandleCardAction(ctx context.Context, channel *store.QualityAgentChannelMessage, action *ch.CardAction) (agentim.EventOutcome, error) {
 	if channel == nil || action == nil {
 		return agentim.EventOutcome{Ignored: true, Reason: "card action has no channel or body"}, nil
 	}
@@ -63,10 +64,10 @@ func (s *DataQualityService) HandleCardAction(ctx context.Context, channel *stor
 			Key: imidentity.IdentityKey{
 				Provider: imidentity.ProviderFromChannel(channel.Provider),
 				Issuer:   channel.TenantKey,
-				Subject:  action.OperatorUnionID,
+				Subject:  action.Operator.Key.Subject,
 			},
 			AliasKind: imidentity.AliasKindOpenID,
-			Alias:     action.OperatorOpenID,
+			Alias:     action.Operator.ChannelLocalID,
 		},
 	})
 	if err != nil {
@@ -102,7 +103,7 @@ func (s *DataQualityService) HandleCardAction(ctx context.Context, channel *stor
 		}
 		return agentim.EventOutcome{}, err
 	}
-	hint := agentim.CardUpdateHint{ChannelID: channel.ID, ChatID: action.OpenChatID, MessageID: action.OpenMessageID}
+	hint := agentim.CardUpdateHint{ChannelID: channel.ID, ChatID: action.ChatID, MessageID: action.MessageID}
 	if cardErr := agentim.UpdateQualityAgentActionApprovalCard(ctx, s.store, updated, hint); cardErr != nil {
 		slog.Warn("failed to update the action approval card after a card click",
 			slog.String("approval", updated.ResourceID), log.WithError(cardErr))
@@ -128,11 +129,15 @@ func (s *DataQualityService) HandleCardAction(ctx context.Context, channel *stor
 			event = "cancelled"
 		default:
 		}
+		auditSource := "im_card"
+		if provider := agentim.ChannelProvider(channel.Provider); provider != "" {
+			auditSource = strings.ToLower(string(provider)) + "_card"
+		}
 		recordQualityAgentActionApprovalAudit(ctx, s.store, agent, updated, int32(operator.ID), event, map[string]any{
 			"approvedBy":    common.FormatUserUID(operator.ID),
 			"channel":       channel.ResourceID,
-			"cardMessageId": action.OpenMessageID,
-			"source":        "feishu_card",
+			"cardMessageId": action.MessageID,
+			"source":        auditSource,
 		})
 	}
 	return agentim.EventOutcome{}, nil

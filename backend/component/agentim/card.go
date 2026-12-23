@@ -11,7 +11,7 @@ import (
 	"github.com/pkg/errors"
 
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -35,7 +35,7 @@ type CardUpdateHint struct {
 // CardActionHandler handles one parsed card callback. It returns Ignored for a
 // callback that is permanent and needs no retry.
 type CardActionHandler interface {
-	HandleCardAction(ctx context.Context, channel *store.QualityAgentChannelMessage, action *feishu.CardAction) (EventOutcome, error)
+	HandleCardAction(ctx context.Context, channel *store.QualityAgentChannelMessage, action *ch.CardAction) (EventOutcome, error)
 }
 
 // DecodeQualityAgentActionApprovalCardAction validates the button value. Only
@@ -64,11 +64,22 @@ func DecodeQualityAgentActionApprovalCardAction(value map[string]any) (approvalR
 // QualityAgentActionApprovalCard renders the owner DM card for one approval.
 // Buttons exist only while the approval is PENDING. The card carries no
 // business parameters: each button value names the approval and the decision.
+// The persisted content is the neutral ch.CardSpec JSON; the adapter
+// renders it for its provider.
 func QualityAgentActionApprovalCard(approval *store.QualityAgentActionApprovalMessage, decidedByName, cardURL string) string {
-	if approval == nil {
+	content, err := encodeCardSpec(QualityAgentActionApprovalCardSpec(approval, decidedByName, cardURL))
+	if err != nil {
 		return "{}"
 	}
-	title, template := actionApprovalCardHeader(approval.Status)
+	return content
+}
+
+// QualityAgentActionApprovalCardSpec builds the provider-neutral approval card.
+func QualityAgentActionApprovalCardSpec(approval *store.QualityAgentActionApprovalMessage, decidedByName, cardURL string) ch.CardSpec {
+	if approval == nil {
+		return ch.CardSpec{}
+	}
+	title, tone := actionApprovalCardHeader(approval.Status)
 	lines := make([]string, 0, 12)
 	if summary := strings.TrimSpace(approval.Summary); summary != "" {
 		lines = append(lines, summary)
@@ -129,84 +140,218 @@ func QualityAgentActionApprovalCard(approval *store.QualityAgentActionApprovalMe
 	if errText := strings.TrimSpace(approval.Error); errText != "" {
 		lines = append(lines, "Reason: "+errText)
 	}
-	elements := []any{
-		map[string]any{
-			"tag":  "div",
-			"text": map[string]any{"tag": "plain_text", "content": strings.Join(lines, "\n")},
-		},
-	}
+	spec := ch.CardSpec{Title: title, Tone: tone, Lines: lines}
 	if cardURL != "" {
-		elements = append(elements, map[string]any{
-			"tag":     "markdown",
-			"content": "[Open in metaxisdata](" + cardURL + ")",
-		})
+		spec.Link = &ch.CardLink{Text: "Open in metaxisdata", URL: cardURL}
 	}
 	if approval.Status == storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING {
-		elements = append(elements, map[string]any{
-			"tag": "action",
-			"actions": []any{
-				map[string]any{
-					"tag":  "button",
-					"type": "primary",
-					"text": map[string]any{"tag": "plain_text", "content": "Approve"},
-					"value": map[string]any{
-						"kind":     CardActionKindActionApproval,
-						"approval": approval.ResourceID,
-						"decision": CardDecisionApprove,
-					},
-				},
-				map[string]any{
-					"tag":  "button",
-					"type": "danger",
-					"text": map[string]any{"tag": "plain_text", "content": "Deny"},
-					"value": map[string]any{
-						"kind":     CardActionKindActionApproval,
-						"approval": approval.ResourceID,
-						"decision": CardDecisionDeny,
-					},
+		spec.Buttons = []ch.CardButton{
+			{
+				Label: "Approve",
+				Style: ch.CardButtonPrimary,
+				Payload: map[string]any{
+					"kind":     CardActionKindActionApproval,
+					"approval": approval.ResourceID,
+					"decision": CardDecisionApprove,
 				},
 			},
-		})
+			{
+				Label: "Deny",
+				Style: ch.CardButtonDanger,
+				Payload: map[string]any{
+					"kind":     CardActionKindActionApproval,
+					"approval": approval.ResourceID,
+					"decision": CardDecisionDeny,
+				},
+			},
+		}
 	}
-	card := map[string]any{
-		"config": map[string]any{"wide_screen_mode": true},
-		"header": map[string]any{
-			"title":    map[string]any{"tag": "plain_text", "content": title},
-			"template": template,
-		},
-		"elements": elements,
-	}
-	encoded, err := json.Marshal(card)
-	if err != nil {
-		return "{}"
-	}
-	return string(encoded)
+	return spec
 }
 
-func actionApprovalCardHeader(status storepb.QualityAgentActionApprovalStatus) (string, string) {
+func actionApprovalCardHeader(status storepb.QualityAgentActionApprovalStatus) (string, ch.CardTone) {
 	switch status {
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_PENDING:
-		return "Action approval needed", "orange"
+		return "Action approval needed", ch.CardToneWarning
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_APPROVED,
 		storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTING:
-		return "Action approved; executing", "blue"
+		return "Action approved; executing", ch.CardToneInfo
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXECUTED:
-		return "Action executed", "green"
+		return "Action executed", ch.CardToneSuccess
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_DENIED:
-		return "Action denied", "red"
+		return "Action denied", ch.CardToneDanger
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_FAILED:
-		return "Action failed", "red"
+		return "Action failed", ch.CardToneDanger
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_STALE:
-		return "Action is stale", "red"
+		return "Action is stale", ch.CardToneDanger
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_EXPIRED:
-		return "Action approval expired", "grey"
+		return "Action approval expired", ch.CardToneNeutral
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_CANCELLED:
-		return "Action approval cancelled", "grey"
+		return "Action approval cancelled", ch.CardToneNeutral
 	case storepb.QualityAgentActionApprovalStatus_QUALITY_AGENT_ACTION_APPROVAL_STATUS_UNSPECIFIED:
-		return "Action approval", "grey"
+		return "Action approval", ch.CardToneNeutral
 	default:
-		return "Action approval", "grey"
+		return "Action approval", ch.CardToneNeutral
 	}
+}
+
+// encodeCardSpec serializes the neutral card the outbox stores and the adapter
+// renders.
+func encodeCardSpec(spec ch.CardSpec) (string, error) {
+	encoded, err := json.Marshal(spec)
+	if err != nil {
+		return "", errors.Wrap(err, "failed to encode the card spec")
+	}
+	return string(encoded), nil
+}
+
+// decodeOutboundCardSpec reads a queued CARD or CARD_UPDATE row. New rows carry
+// ch.CardSpec JSON; pre-upgrade rows carry the old Feishu interactive-card
+// JSON and are converted on read so an in-flight card is not lost across the
+// upgrade.
+func decodeOutboundCardSpec(content string) (ch.CardSpec, error) {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return ch.CardSpec{}, errors.New("the card content is empty")
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &probe); err != nil {
+		return ch.CardSpec{}, errors.Wrap(err, "the card content is not JSON")
+	}
+	if _, legacy := probe["header"]; legacy {
+		return decodeLegacyFeishuCard(trimmed)
+	}
+	if _, legacy := probe["elements"]; legacy {
+		return decodeLegacyFeishuCard(trimmed)
+	}
+	if _, ok := probe["Title"]; !ok {
+		return ch.CardSpec{}, errors.New("the card content is neither a neutral card spec nor a legacy card")
+	}
+	var spec ch.CardSpec
+	if err := json.Unmarshal([]byte(trimmed), &spec); err != nil {
+		return ch.CardSpec{}, errors.Wrap(err, "failed to decode the card spec")
+	}
+	return spec, nil
+}
+
+// decodeLegacyFeishuCard converts a pre-upgrade Feishu interactive-card row to
+// the neutral card. Only the shapes this product rendered are preserved
+// (header title/template, a div body, a markdown link and an action row of
+// buttons); other Feishu elements and styling are dropped, which is the
+// documented residual limitation for in-flight rows across the upgrade.
+func decodeLegacyFeishuCard(content string) (ch.CardSpec, error) {
+	var card struct {
+		Header struct {
+			Title struct {
+				Content string `json:"content"`
+			} `json:"title"`
+			Template string `json:"template"`
+		} `json:"header"`
+		Elements []map[string]any `json:"elements"`
+	}
+	if err := json.Unmarshal([]byte(content), &card); err != nil {
+		return ch.CardSpec{}, errors.Wrap(err, "failed to decode the legacy card")
+	}
+	spec := ch.CardSpec{
+		Title: strings.TrimSpace(card.Header.Title.Content),
+		Tone:  legacyCardTone(card.Header.Template),
+	}
+	for _, element := range card.Elements {
+		tag, ok := element["tag"].(string)
+		if !ok {
+			continue
+		}
+		switch tag {
+		case "div":
+			text, ok := element["text"].(map[string]any)
+			if !ok {
+				continue
+			}
+			if body, ok := text["content"].(string); ok && body != "" {
+				spec.Lines = append(spec.Lines, strings.Split(body, "\n")...)
+			}
+		case "markdown":
+			markdown, ok := element["content"].(string)
+			if !ok || markdown == "" {
+				continue
+			}
+			if label, target, ok := parseMarkdownLink(markdown); ok {
+				spec.Link = &ch.CardLink{Text: label, URL: target}
+			} else if trimmed := strings.TrimSpace(markdown); trimmed != "" {
+				spec.Lines = append(spec.Lines, trimmed)
+			}
+		case "action":
+			actions, ok := element["actions"].([]any)
+			if !ok {
+				continue
+			}
+			for _, raw := range actions {
+				action, ok := raw.(map[string]any)
+				if !ok || action == nil {
+					continue
+				}
+				actionTag, ok := action["tag"].(string)
+				if !ok || actionTag != "button" {
+					continue
+				}
+				label := ""
+				if text, ok := action["text"].(map[string]any); ok {
+					if content, ok := text["content"].(string); ok {
+						label = content
+					}
+				}
+				style := ch.CardButtonDefault
+				if buttonType, ok := action["type"].(string); ok {
+					switch buttonType {
+					case "primary":
+						style = ch.CardButtonPrimary
+					case "danger":
+						style = ch.CardButtonDanger
+					default:
+					}
+				}
+				var payload map[string]any
+				if value, ok := action["value"].(map[string]any); ok {
+					payload = value
+				}
+				spec.Buttons = append(spec.Buttons, ch.CardButton{Label: label, Style: style, Payload: payload})
+			}
+		default:
+		}
+	}
+	if spec.Title == "" && len(spec.Lines) == 0 && spec.Link == nil && len(spec.Buttons) == 0 {
+		return ch.CardSpec{}, errors.New("the legacy card carried no renderable content")
+	}
+	return spec, nil
+}
+
+func legacyCardTone(template string) ch.CardTone {
+	switch template {
+	case "blue":
+		return ch.CardToneInfo
+	case "green":
+		return ch.CardToneSuccess
+	case "orange":
+		return ch.CardToneWarning
+	case "red":
+		return ch.CardToneDanger
+	case "grey":
+		return ch.CardToneNeutral
+	default:
+		return ch.CardToneNeutral
+	}
+}
+
+func parseMarkdownLink(markdown string) (label, target string, ok bool) {
+	trimmed := strings.TrimSpace(markdown)
+	if !strings.HasPrefix(trimmed, "[") || !strings.HasSuffix(trimmed, ")") {
+		return "", "", false
+	}
+	sep := strings.Index(trimmed, "](")
+	if sep <= 1 {
+		return "", "", false
+	}
+	return trimmed[1:sep], trimmed[sep+2 : len(trimmed)-1], true
 }
 
 func actionApprovalCheckLabel(plan *storepb.QualityAgentActionPlan) string {
@@ -235,7 +380,7 @@ func valueOrNone(value string) string {
 }
 
 // EnqueueQualityAgentActionApprovalCard queues the approval card to the current
-// owner's Feishu direct message when one is linked and bound. No owner DM
+// owner's provider direct message when one is linked and bound. No owner DM
 // binding means no card: the product notification and approval list remain the
 // authority.
 func EnqueueQualityAgentActionApprovalCard(ctx context.Context, stores *store.Store, approval *store.QualityAgentActionApprovalMessage) error {

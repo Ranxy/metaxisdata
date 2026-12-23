@@ -1,5 +1,5 @@
 // Package agentimrunner runs the quality agents' external channel bridge: it
-// opens enabled channels' Feishu long connections, consumes the inbound event
+// opens enabled channels' provider long connections, consumes the inbound event
 // inbox and drains the outbound queue. The runtime is gated by the workspace
 // quality_agent_im_enabled switch; turning it off stops connections and
 // processing while retaining stored data.
@@ -20,9 +20,12 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/runner"
 	"github.com/Ranxy/metaxisdata/backend/store"
+
+	// Register the Feishu adapter so channel.Open can build it in production.
+	_ "github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
 )
 
 const (
@@ -65,8 +68,8 @@ type Runner struct {
 	cleanupInterval   time.Duration
 	lastReconcile     time.Time
 	lastCleanup       time.Time
-	groupFactory      agentim.GroupClientFactory
-	groupClients      map[int64]cachedGroupClient
+	adapterFactory    agentim.AdapterFactory
+	adapters          map[int64]cachedAdapter
 
 	mu          sync.Mutex
 	connections map[int64]*longConnection
@@ -81,10 +84,11 @@ type longConnection struct {
 	updatedAt time.Time
 }
 
-type cachedGroupClient struct {
+type cachedAdapter struct {
 	appID     string
+	provider  ch.Provider
 	updatedAt time.Time
-	client    agentim.GroupAPI
+	adapter   ch.Adapter
 }
 
 // NewRunner builds the channel runner over the store and the owner-lane
@@ -102,41 +106,35 @@ func NewRunner(stores *store.Store, handler agentim.OwnerChannelHandler) *Runner
 		tick:              tickInterval,
 		reconcileInterval: defaultReconcileInterval,
 		cleanupInterval:   defaultCleanupInterval,
-		groupFactory: func(appID, appSecret string) agentim.GroupAPI {
-			return feishu.NewClient(feishu.Config{AppID: appID, AppSecret: appSecret})
-		},
-		groupClients: map[int64]cachedGroupClient{},
-		connections:  map[int64]*longConnection{},
-		retryAfter:   map[int64]time.Time{},
-		notify:       make(chan struct{}, 1),
+		adapterFactory:    ch.Open,
+		adapters:          map[int64]cachedAdapter{},
+		connections:       map[int64]*longConnection{},
+		retryAfter:        map[int64]time.Time{},
+		notify:            make(chan struct{}, 1),
 	}
 }
 
-// SetOutboxClientFactory replaces the outbound client, for tests.
-func (r *Runner) SetOutboxClientFactory(factory agentim.OutboundClientFactory) {
-	r.outbox.SetClientFactory(factory)
+// SetAdapterFactory replaces the channel-adapter factory used by the outbox,
+// event normalization and group metadata, for tests and alternate transports.
+// The per-channel caches are dropped so the next pass rebuilds adapters.
+func (r *Runner) SetAdapterFactory(factory agentim.AdapterFactory) {
+	if factory == nil {
+		return
+	}
+	r.adapterFactory = factory
+	r.adapters = map[int64]cachedAdapter{}
+	r.outbox.SetAdapterFactory(factory)
 }
 
 // SetFileStore wires the file storage backend used to upload delivered files
-// and report artifacts to Feishu. Nil makes file rows fail while text delivery
-// continues.
+// and report artifacts to the provider. Nil makes file rows fail while text
+// delivery continues.
 func (r *Runner) SetFileStore(registry *filestore.Registry) {
 	r.outbox.SetFileStore(registry)
 }
 
-// SetChannelClientFactory replaces the chat-metadata client factory, for tests
-// and alternate transports. The per-channel cache is dropped so the next pass
-// builds clients with the new factory.
-func (r *Runner) SetChannelClientFactory(factory agentim.GroupClientFactory) {
-	if factory == nil {
-		return
-	}
-	r.groupFactory = factory
-	r.groupClients = map[int64]cachedGroupClient{}
-}
-
 // SetReconcileInterval overrides how often bindings are reconciled against
-// Feishu. Zero disables periodic reconciliation; tests use a short interval.
+// the provider. Zero disables periodic reconciliation; tests use a short interval.
 func (r *Runner) SetReconcileInterval(interval time.Duration) {
 	r.reconcileInterval = interval
 }
@@ -231,7 +229,7 @@ func (r *Runner) reconcileBindings(ctx context.Context, channels []*store.Qualit
 		return
 	}
 	r.lastReconcile = now
-	if err := r.reconciler.Reconcile(ctx, channels, r.groupClientFor); err != nil {
+	if err := r.reconciler.Reconcile(ctx, channels, r.adapterFor); err != nil {
 		slog.Warn("failed to reconcile group bindings", log.WithError(err))
 	}
 }
@@ -295,39 +293,49 @@ func (r *Runner) listChannels(ctx context.Context) ([]*store.QualityAgentChannel
 	return r.store.ListQualityAgentChannels(ctx, workspaceID)
 }
 
-// groupClientFor returns the chat-metadata client for one channel, reusing the
-// cached client until the channel's app id or credential row changes.
-func (r *Runner) groupClientFor(ctx context.Context, channel *store.QualityAgentChannelMessage) (agentim.GroupAPI, error) {
+// adapterFor returns the channel adapter for one channel, reusing the cached
+// adapter until the channel's app id, provider or credential row changes.
+func (r *Runner) adapterFor(ctx context.Context, channel *store.QualityAgentChannelMessage) (ch.Adapter, error) {
 	if channel == nil || channel.ID <= 0 {
-		return nil, errors.New("agentim: a channel is required to build a chat client")
+		return nil, errors.New("agentim: a channel is required to build a channel adapter")
 	}
-	if client, ok := lookupCachedGroupClient(r.groupClients, channel); ok {
-		return client, nil
+	if adapter, ok := lookupCachedAdapter(r.adapters, channel); ok {
+		return adapter, nil
 	}
+	provider := agentim.ChannelProvider(channel.Provider)
 	secret, err := r.store.GetQualityAgentChannelSecret(ctx, channel.ID)
 	if err != nil {
 		return nil, err
 	}
-	client := r.groupFactory(channel.AppID, secret)
-	r.groupClients[channel.ID] = cachedGroupClient{
-		appID:     channel.AppID,
-		updatedAt: channel.UpdatedAt,
-		client:    client,
+	adapter, err := r.adapterFactory(provider, ch.Credentials{
+		AppID:     channel.AppID,
+		AppSecret: secret,
+		BotID:     channel.BotOpenID,
+	})
+	if err != nil {
+		return nil, err
 	}
-	return client, nil
+	r.adapters[channel.ID] = cachedAdapter{
+		appID:     channel.AppID,
+		provider:  provider,
+		updatedAt: channel.UpdatedAt,
+		adapter:   adapter,
+	}
+	return adapter, nil
 }
 
-// lookupCachedGroupClient returns the cached chat client while the channel's
-// app id and credential row are unchanged.
-func lookupCachedGroupClient(cache map[int64]cachedGroupClient, channel *store.QualityAgentChannelMessage) (agentim.GroupAPI, bool) {
+// lookupCachedAdapter returns the cached adapter while the channel's app id,
+// provider and credential row are unchanged.
+func lookupCachedAdapter(cache map[int64]cachedAdapter, channel *store.QualityAgentChannelMessage) (ch.Adapter, bool) {
 	if channel == nil {
 		return nil, false
 	}
 	cached, ok := cache[channel.ID]
-	if !ok || cached.appID != channel.AppID || !cached.updatedAt.Equal(channel.UpdatedAt) {
+	provider := agentim.ChannelProvider(channel.Provider)
+	if !ok || cached.appID != channel.AppID || cached.provider != provider || !cached.updatedAt.Equal(channel.UpdatedAt) {
 		return nil, false
 	}
-	return cached.client, true
+	return cached.adapter, true
 }
 
 // reconcileConnections starts one long connection per enabled bound channel and
@@ -356,9 +364,14 @@ func (r *Runner) reconcileConnections(ctx context.Context, channels []*store.Qua
 		if running || (backedOff && r.now().Before(notBefore)) {
 			continue
 		}
-		secret, err := r.store.GetQualityAgentChannelSecret(ctx, channel.ID)
+		adapter, err := r.adapterFor(ctx, channel)
 		if err != nil {
 			_ = r.store.SetQualityAgentChannelError(ctx, channel.ID, err.Error())
+			r.setRetryAfter(id)
+			continue
+		}
+		if !adapter.Capabilities().InboundConnection {
+			_ = r.store.SetQualityAgentChannelError(ctx, channel.ID, "the provider does not support an inbound connection")
 			r.setRetryAfter(id)
 			continue
 		}
@@ -368,26 +381,31 @@ func (r *Runner) reconcileConnections(ctx context.Context, channels []*store.Qua
 		r.connections[id] = connection
 		delete(r.retryAfter, id)
 		r.mu.Unlock()
-		cfg := feishu.Config{
-			AppID:     channel.AppID,
-			AppSecret: secret,
-			BotOpenID: channel.BotOpenID,
-			OnReady: func() {
-				// A successful (re)connection clears the previous failure; the
-				// update leaves updated_at alone so the runner does not restart
-				// the connection it just stabilized.
-				_ = r.store.SetQualityAgentChannelError(context.Background(), channel.ID, "")
-				slog.Info("the Feishu long connection is ready", slog.Int64("channel", channel.ID))
-			},
+		channelID := channel.ID
+		if hooks, ok := adapter.(ch.ConnectionHooks); ok {
+			hooks.SetConnectionHooks(ch.ConnectionCallbacks{
+				OnReady: func() {
+					// A successful (re)connection clears the previous failure; the
+					// update leaves updated_at alone so the runner does not restart
+					// the connection it just stabilized.
+					_ = r.store.SetQualityAgentChannelError(context.Background(), channelID, "")
+					slog.Info("the channel long connection is ready", slog.Int64("channel", channelID))
+				},
+				OnError: func(err error) {
+					if err != nil {
+						_ = r.store.SetQualityAgentChannelError(context.Background(), channelID, err.Error())
+					}
+				},
+			})
 		}
 		r.wg.Go(func() {
-			runErr := feishu.RunLongConnection(connectionCtx, cfg, func(eventCtx context.Context, event *feishu.Event) {
-				r.acceptEvent(eventCtx, channel.ID, event)
+			runErr := adapter.Start(connectionCtx, func(eventCtx context.Context, event *ch.Event) {
+				r.acceptEvent(eventCtx, channelID, adapter, event)
 			})
 			if runErr != nil && connectionCtx.Err() == nil {
-				slog.Warn("the Feishu long connection stopped",
-					slog.Int64("channel", channel.ID), log.WithError(runErr))
-				_ = r.store.SetQualityAgentChannelError(context.Background(), channel.ID, runErr.Error())
+				slog.Warn("the channel long connection stopped",
+					slog.Int64("channel", channelID), log.WithError(runErr))
+				_ = r.store.SetQualityAgentChannelError(context.Background(), channelID, runErr.Error())
 			}
 			r.connectionStopped(id, connection)
 		})
@@ -428,10 +446,10 @@ func (r *Runner) observeConnectionMetrics() {
 	r.metrics.SetAgentChannelConnections(count)
 }
 
-// acceptEvent persists one raw event inside the SDK callback and signals the
+// acceptEvent persists one raw event inside the adapter callback and signals the
 // loop. It performs no parsing beyond indexing fields, so the ACK stays well
-// inside Feishu's three-second window.
-func (r *Runner) acceptEvent(ctx context.Context, channelID int64, event *feishu.Event) {
+// inside the provider's acknowledgement window.
+func (r *Runner) acceptEvent(ctx context.Context, channelID int64, adapter ch.Adapter, event *ch.Event) {
 	if event == nil {
 		return
 	}
@@ -440,16 +458,20 @@ func (r *Runner) acceptEvent(ctx context.Context, channelID int64, event *feishu
 		slog.Warn("dropped a channel event with no id", slog.Int64("channel", channelID))
 		return
 	}
+	payload := event.Raw
+	if adapter != nil {
+		payload = adapter.SanitizeRaw(event.Raw)
+	}
 	input := &store.AcceptQualityAgentChannelEventInput{
 		ChannelID: channelID,
 		EventID:   eventID,
 		EventType: event.EventType,
-		Payload:   agentim.SanitizeEventPayload(event.Raw),
+		Payload:   payload,
 	}
 	if event.Message != nil {
 		input.ExternalMessageID = event.Message.MessageID
 		input.ExternalChatID = event.Message.ChatID
-		input.ExternalOpenID = event.Message.SenderOpenID
+		input.ExternalOpenID = event.Message.Sender.ChannelLocalID
 	}
 	accepted, created, err := r.store.AcceptQualityAgentChannelEvent(ctx, input)
 	if err != nil {
@@ -474,7 +496,7 @@ func (r *Runner) acceptEvent(ctx context.Context, channelID int64, event *feishu
 
 // channelEventID uses the header id, then the message id, then a content hash so
 // a retried event without an id is still deduplicated.
-func channelEventID(event *feishu.Event) string {
+func channelEventID(event *ch.Event) string {
 	if event.EventID != "" {
 		return event.EventID
 	}
@@ -519,7 +541,15 @@ func (r *Runner) processEvent(ctx context.Context, event *store.QualityAgentChan
 		r.metrics.CountAgentChannelEvent(metrics.AgentChannelEventIgnored)
 		return
 	}
-	normalized, err := feishu.Normalize(event.EventType, event.Payload, channel.BotOpenID)
+	adapter, err := r.adapterFor(ctx, channel)
+	if err != nil {
+		r.failChannelEvent(ctx, event, err)
+		return
+	}
+	normalized, err := adapter.Normalize(event.EventType, event.Payload, ch.BotIdentity{
+		Provider:       adapter.Provider(),
+		ChannelLocalID: channel.BotOpenID,
+	})
 	if err != nil {
 		_ = r.store.FinishQualityAgentChannelEvent(ctx, event.ID,
 			storepb.QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_IGNORED,
@@ -527,35 +557,9 @@ func (r *Runner) processEvent(ctx context.Context, event *store.QualityAgentChan
 		r.metrics.CountAgentChannelEvent(metrics.AgentChannelEventMalformed)
 		return
 	}
-	var api agentim.GroupAPI
-	if normalized.Kind == feishu.EventChatLifecycle {
-		// Lifecycle events verify the chat against Feishu; a client failure is
-		// left to the bridge so a bot-added event retries while a metadata-only
-		// event still applies the event fields it already carries.
-		client, clientErr := r.groupClientFor(ctx, channel)
-		if clientErr != nil {
-			slog.Warn("failed to build the chat client for a lifecycle event",
-				slog.Int64("channel", channel.ID), log.WithError(clientErr))
-		} else {
-			api = client
-		}
-	}
-	outcome, processErr := r.bridge.Process(ctx, channel, normalized, api)
+	outcome, processErr := r.bridge.Process(ctx, channel, normalized, adapter)
 	if processErr != nil {
-		attempts := event.Attempts
-		if attempts >= maxEventAttempts {
-			_ = r.store.FinishQualityAgentChannelEvent(ctx, event.ID,
-				storepb.QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED,
-				processErr.Error(), r.now())
-			r.metrics.CountAgentChannelEvent(metrics.AgentChannelEventFailed)
-			slog.Warn("a channel event failed permanently",
-				slog.Int64("event", event.ID), slog.Int64("channel", event.ChannelID), log.WithError(processErr))
-			return
-		}
-		_ = r.store.FinishQualityAgentChannelEvent(ctx, event.ID,
-			storepb.QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED,
-			processErr.Error(), r.now().Add(eventRetryBackoff(attempts)))
-		r.metrics.CountAgentChannelEvent(metrics.AgentChannelEventFailed)
+		r.failChannelEvent(ctx, event, processErr)
 		return
 	}
 	status := storepb.QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_PROCESSED
@@ -570,6 +574,25 @@ func (r *Runner) processEvent(ctx context.Context, event *store.QualityAgentChan
 	} else {
 		r.metrics.CountAgentChannelEvent(metrics.AgentChannelEventProcessed)
 	}
+}
+
+// failChannelEvent records one processing failure on the event row, retrying
+// with backoff until the automatic attempt budget is exhausted.
+func (r *Runner) failChannelEvent(ctx context.Context, event *store.QualityAgentChannelEventMessage, processErr error) {
+	attempts := event.Attempts
+	if attempts >= maxEventAttempts {
+		_ = r.store.FinishQualityAgentChannelEvent(ctx, event.ID,
+			storepb.QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED,
+			processErr.Error(), r.now())
+		r.metrics.CountAgentChannelEvent(metrics.AgentChannelEventFailed)
+		slog.Warn("a channel event failed permanently",
+			slog.Int64("event", event.ID), slog.Int64("channel", event.ChannelID), log.WithError(processErr))
+		return
+	}
+	_ = r.store.FinishQualityAgentChannelEvent(ctx, event.ID,
+		storepb.QualityAgentChannelEventStatus_QUALITY_AGENT_CHANNEL_EVENT_STATUS_FAILED,
+		processErr.Error(), r.now().Add(eventRetryBackoff(attempts)))
+	r.metrics.CountAgentChannelEvent(metrics.AgentChannelEventFailed)
 }
 
 func eventRetryBackoff(attempts int32) time.Duration {

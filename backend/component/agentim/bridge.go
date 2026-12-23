@@ -1,7 +1,7 @@
 // Package agentim holds the quality agents' external-channel bridge: inbound
 // owner direct messages and group messages, identity linking, group binding
 // lifecycle, outbound delivery and the pieces the runner needs to connect a
-// Feishu application.
+// provider application.
 package agentim
 
 import (
@@ -20,7 +20,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -105,34 +105,34 @@ func (b *Bridge) SetCardActionHandler(handler CardActionHandler) {
 	b.cardHandler = handler
 }
 
-// Process handles one accepted event. api is the chat-metadata client for the
-// channel; group lifecycle events need it, while direct and group messages work
-// without it. Process returns an error only when the event should be retried; a
-// permanent refusal is recorded as ignored after the user has been told what to
-// do.
-func (b *Bridge) Process(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event, api GroupAPI) (EventOutcome, error) {
+// Process handles one accepted event. adapter is the channel adapter that
+// delivered it; group lifecycle events need its chat metadata, while direct and
+// group messages need it only for adapter-driven source and idempotency labels.
+// Process returns an error only when the event should be retried; a permanent
+// refusal is recorded as ignored after the user has been told what to do.
+func (b *Bridge) Process(ctx context.Context, channel *store.QualityAgentChannelMessage, event *ch.Event, adapter ch.Adapter) (EventOutcome, error) {
 	if channel == nil || event == nil {
 		return EventOutcome{Ignored: true, Reason: "missing channel or event"}, nil
 	}
 	if event.AppID != "" && channel.AppID != "" && event.AppID != channel.AppID {
 		return EventOutcome{Ignored: true, Reason: "event belongs to another app"}, nil
 	}
-	eventTenant := strings.TrimSpace(event.TenantKey)
-	if eventTenant != "" && channel.TenantKey != "" && eventTenant != channel.TenantKey {
-		slog.Warn("ignoring an IM event whose tenant disagrees with the frozen channel issuer",
+	eventIssuer := strings.TrimSpace(event.Issuer)
+	if eventIssuer != "" && channel.TenantKey != "" && eventIssuer != channel.TenantKey {
+		slog.Warn("ignoring an IM event whose issuer disagrees with the frozen channel issuer",
 			"channel", channel.ResourceID)
 		b.metrics.CountAgentChannelEvent(metrics.AgentChannelEventIdentityConflict)
 		return EventOutcome{Ignored: true, Reason: "event belongs to another tenant"}, nil
 	}
 	// Freeze the channel's issuer from the first authenticated event. A channel
-	// is one Feishu app and belongs to one tenant; BotInfo does not return a
-	// tenant key, so an event is the only trustworthy source. Update the
+	// is one provider app and belongs to one issuer; BotInfo may not return an
+	// issuer, so an event is the only trustworthy source. Update the
 	// in-memory snapshot as well: the runner reuses it for this batch.
-	if b.store != nil && eventTenant != "" && channel.TenantKey == "" {
-		issuer, issuerErr := b.store.EnsureQualityAgentChannelIssuer(ctx, channel.ID, eventTenant)
+	if b.store != nil && eventIssuer != "" && channel.TenantKey == "" {
+		issuer, issuerErr := b.store.EnsureQualityAgentChannelIssuer(ctx, channel.ID, eventIssuer)
 		if issuerErr != nil {
 			if errors.Is(issuerErr, store.ErrQualityAgentChannelIssuerMismatch) {
-				slog.Warn("ignoring an IM event whose tenant disagrees with the stored channel issuer",
+				slog.Warn("ignoring an IM event whose issuer disagrees with the stored channel issuer",
 					"channel", channel.ResourceID)
 				b.metrics.CountAgentChannelEvent(metrics.AgentChannelEventIdentityConflict)
 				return EventOutcome{Ignored: true, Reason: "event belongs to another tenant"}, nil
@@ -144,38 +144,48 @@ func (b *Bridge) Process(ctx context.Context, channel *store.QualityAgentChannel
 		}
 	}
 	switch event.Kind {
-	case feishu.EventMessage:
+	case ch.EventMessage:
 		if event.Message == nil {
 			return EventOutcome{Ignored: true, Reason: "message event has no body"}, nil
 		}
-		return b.processMessage(ctx, channel, event)
-	case feishu.EventChatLifecycle:
-		return b.processChatLifecycle(ctx, channel, event, api)
-	case feishu.EventCardAction:
+		return b.processMessage(ctx, channel, event, adapter)
+	case ch.EventChatLifecycle:
+		return b.processChatLifecycle(ctx, channel, event, adapter)
+	case ch.EventCardAction:
 		if event.Card == nil {
 			return EventOutcome{Ignored: true, Reason: "card action has no body"}, nil
+		}
+		if !adapterCapabilities(adapter).Cards {
+			return EventOutcome{Ignored: true, Reason: "the channel provider does not support cards"}, nil
 		}
 		if b.cardHandler == nil {
 			return EventOutcome{Ignored: true, Reason: "card actions are not enabled"}, nil
 		}
 		return b.cardHandler.HandleCardAction(ctx, channel, event.Card)
-	case feishu.EventUnknown:
+	case ch.EventUnknown:
 		return EventOutcome{Ignored: true, Reason: "event type is not handled in this batch"}, nil
 	default:
 		return EventOutcome{Ignored: true, Reason: "event type is not handled in this batch"}, nil
 	}
 }
 
-func (b *Bridge) processMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event) (EventOutcome, error) {
+func (b *Bridge) processMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, event *ch.Event, adapter ch.Adapter) (EventOutcome, error) {
 	message := event.Message
-	if message.SenderType != "user" {
+	if message.Sender.Kind != ch.SenderHuman {
 		return EventOutcome{Ignored: true, Reason: "bot message"}, nil
 	}
+	caps := adapterCapabilities(adapter)
 	switch message.ChatType {
-	case "p2p":
-		return b.processDirectMessage(ctx, channel, event)
-	case "group":
-		return b.processGroupMessage(ctx, channel, event)
+	case ch.ChatTypeDirect:
+		if !caps.DirectMessage {
+			return EventOutcome{Ignored: true, Reason: "the channel provider does not support direct messages"}, nil
+		}
+		return b.processDirectMessage(ctx, channel, event, adapter)
+	case ch.ChatTypeGroup:
+		if !caps.GroupChats {
+			return EventOutcome{Ignored: true, Reason: "the channel provider does not support group chats"}, nil
+		}
+		return b.processGroupMessage(ctx, channel, event, adapter)
 	default:
 		return EventOutcome{Ignored: true, Reason: "chat type is not handled"}, nil
 	}
@@ -183,7 +193,7 @@ func (b *Bridge) processMessage(ctx context.Context, channel *store.QualityAgent
 
 // processDirectMessage handles the owner DM lane: a link command or the owner's
 // conversation message.
-func (b *Bridge) processDirectMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, event *feishu.Event) (EventOutcome, error) {
+func (b *Bridge) processDirectMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, event *ch.Event, adapter ch.Adapter) (EventOutcome, error) {
 	message := event.Message
 	text := strings.TrimSpace(message.Text)
 	if text == "" {
@@ -203,51 +213,51 @@ func (b *Bridge) processDirectMessage(ctx context.Context, channel *store.Qualit
 		return EventOutcome{Ignored: true, Reason: "bound agent no longer exists"}, nil
 	}
 	if code, ok := parseQualityAgentLinkCommand(text); ok {
-		return b.processLinkCommand(ctx, channel, agent, message, event.TenantKey, code)
+		return b.processLinkCommand(ctx, channel, agent, message, event.Issuer, code)
 	}
 	resolution, err := b.store.ResolveImIdentity(ctx, &store.ImResolveInput{
 		Channel: channel,
-		Sender:  imSenderForMessage(channel, message, event.TenantKey),
+		Sender:  imSenderForMessage(channel, message, event.Issuer),
 	})
 	if err != nil {
 		return EventOutcome{}, err
 	}
 	switch resolution.Status {
 	case imidentity.StatusUnlinked:
-		return b.guide(ctx, channel, message.ChatID, message.SenderOpenID, "unlinked",
+		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "unlinked",
 			"Your IM account is not linked to metaxisdata yet. Open metaxisdata, go to Linked IM accounts, generate a link code, then send `link <code>` here.")
 	case imidentity.StatusInactive:
-		return b.guide(ctx, channel, message.ChatID, message.SenderOpenID, "inactive",
+		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "inactive",
 			"Your linked metaxisdata account is no longer active. Contact an administrator, or link an active account again.")
 	case imidentity.StatusConflict:
 		b.metrics.CountAgentChannelEvent(metrics.AgentChannelEventIdentityConflict)
-		return b.guide(ctx, channel, message.ChatID, message.SenderOpenID, "conflict",
+		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "conflict",
 			"I could not verify your linked account. Ask an administrator to review the identity conflict in metaxisdata, then try again.")
 	case imidentity.StatusLinked:
 	default:
 		return EventOutcome{Ignored: true, Reason: "unknown identity status"}, nil
 	}
 	if agent.OwnerPrincipalID == nil || *agent.OwnerPrincipalID != resolution.PrincipalID {
-		return b.guide(ctx, channel, message.ChatID, message.SenderOpenID, "not-owner",
+		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "not-owner",
 			"This bot only chats privately with the agent's owner. Use it in a group, or ask the owner to handle this.")
 	}
 	if agent.State == store.QualityAgentStateDisabled {
-		return b.guide(ctx, channel, message.ChatID, message.SenderOpenID, "disabled",
+		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "disabled",
 			"This agent is disabled and can no longer answer.")
 	}
-	return b.processOwnerMessage(ctx, channel, agent, resolution, message, event.TenantKey, text)
+	return b.processOwnerMessage(ctx, channel, agent, resolution, message, event.Issuer, text, adapter)
 }
 
 // processLinkCommand consumes a "link <code>" DM, creates the identity mapping
 // and, when the caller is the current owner, activates the owner DM's p2p
 // binding so mirroring can start from the next message.
-func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityAgentChannelMessage, agent *store.QualityAgentMessage, message *feishu.MessageEvent, tenantKey, code string) (EventOutcome, error) {
+func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityAgentChannelMessage, agent *store.QualityAgentMessage, message *ch.MessageEvent, tenantKey, code string) (EventOutcome, error) {
 	if code == "" {
-		return b.guide(ctx, channel, message.ChatID, message.SenderOpenID, "link-invalid",
+		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "link-invalid",
 			"To link your account, send `link <code>` with the code from metaxisdata.")
 	}
-	if b.linkAttemptBlocked(channel.ID, message.SenderOpenID) {
-		return b.guide(ctx, channel, message.ChatID, message.SenderOpenID, "link-rate-limited",
+	if b.linkAttemptBlocked(channel.ID, message.Sender.ChannelLocalID) {
+		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "link-rate-limited",
 			"Too many link attempts. Wait a few minutes, generate a new code in metaxisdata, and try again.")
 	}
 	linked, err := b.store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
@@ -273,10 +283,10 @@ func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityA
 		default:
 			return EventOutcome{}, err
 		}
-		b.recordLinkFailure(channel.ID, message.SenderOpenID)
-		return b.guide(ctx, channel, message.ChatID, message.SenderOpenID, guidanceKind, text)
+		b.recordLinkFailure(channel.ID, message.Sender.ChannelLocalID)
+		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, guidanceKind, text)
 	}
-	b.clearLinkFailures(channel.ID, message.SenderOpenID)
+	b.clearLinkFailures(channel.ID, message.Sender.ChannelLocalID)
 	owned := agent.OwnerPrincipalID != nil && *agent.OwnerPrincipalID == linked.PrincipalID
 	var (
 		conversationID *int64
@@ -340,7 +350,8 @@ func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityA
 
 // processOwnerMessage pre-inserts the room message, resolves a quoted ask and
 // hands the turn to the API service's owner-lane handler.
-func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, agent *store.QualityAgentMessage, resolution *imidentity.Resolution, message *feishu.MessageEvent, tenantKey, text string) (EventOutcome, error) {
+func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.QualityAgentChannelMessage, agent *store.QualityAgentMessage, resolution *imidentity.Resolution, message *ch.MessageEvent, tenantKey, text string, adapter ch.Adapter) (EventOutcome, error) {
+	provider := providerForChannel(channel, adapter)
 	conversation, err := b.store.EnsureOwnerConversation(ctx, channel.WorkspaceID, agent.ID)
 	if err != nil {
 		return EventOutcome{}, err
@@ -359,12 +370,12 @@ func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.Quality
 		ConversationID:    conversation.ID,
 		SenderKind:        storepb.QualityAgentRoomSenderKind_QUALITY_AGENT_ROOM_SENDER_KIND_USER,
 		SenderPrincipalID: &principalID,
-		SenderExternalID:  message.SenderOpenID,
+		SenderExternalID:  message.Sender.ChannelLocalID,
 		SenderName:        resolution.DisplayName,
 		Content:           text,
 		Mentions:          qualityAgentMentions(message.Mentions),
 		MentionedBot:      message.MentionedBot,
-		Source:            "FEISHU",
+		Source:            providerSource(provider),
 		ExternalMessageID: message.MessageID,
 		ExternalThreadID:  message.ThreadID,
 		ExternalRootID:    message.RootID,
@@ -392,13 +403,13 @@ func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.Quality
 		ReplyToAsk:        replyToAsk,
 		RoomMessageID:     room.ID,
 		ExternalMessageID: message.MessageID,
-		SenderExternalID:  message.SenderOpenID,
-		IdempotencyKey:    fmt.Sprintf("feishu:%d:%s", channel.ID, message.MessageID),
+		SenderExternalID:  message.Sender.ChannelLocalID,
+		IdempotencyKey:    providerMessageKey(provider, channel.ID, message.MessageID),
 	})
 	if receiveErr == nil {
 		return EventOutcome{}, nil
 	}
-	// A permanent refusal on a Feishu turn (hourly budget, a closed or
+	// A permanent refusal on a channel turn (hourly budget, a closed or
 	// multi-part ask) must reach the owner as a short message instead of
 	// retrying forever. A storage or concurrency error is retried.
 	code := connect.CodeOf(receiveErr)
@@ -425,9 +436,9 @@ func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.Quality
 	}
 }
 
-// resolveQuotedAsk maps a Feishu quote reply to the open ask whose message the
+// resolveQuotedAsk maps a provider quote reply to the open ask whose message the
 // owner replied to. A quote that names anything else is ordinary conversation.
-func (b *Bridge) resolveQuotedAsk(ctx context.Context, channelID, agentID int64, message *feishu.MessageEvent) (string, error) {
+func (b *Bridge) resolveQuotedAsk(ctx context.Context, channelID, agentID int64, message *ch.MessageEvent) (string, error) {
 	for _, externalID := range []string{message.ParentID, message.RootID} {
 		if externalID == "" {
 			continue
@@ -497,12 +508,12 @@ func parseQualityAgentLinkCommand(text string) (code string, ok bool) {
 	return strings.ToUpper(fields[1]), true
 }
 
-func qualityAgentMentions(mentions []feishu.Mention) *storepb.QualityAgentRoomMentionList {
+func qualityAgentMentions(mentions []ch.Mention) *storepb.QualityAgentRoomMentionList {
 	result := &storepb.QualityAgentRoomMentionList{}
 	for _, mention := range mentions {
 		result.Mentions = append(result.Mentions, &storepb.QualityAgentRoomMention{
 			Key:           mention.Key,
-			OpenId:        mention.OpenID,
+			OpenId:        mention.User.ChannelLocalID,
 			Name:          mention.Name,
 			MentionedType: mention.MentionedType,
 		})

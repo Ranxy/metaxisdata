@@ -24,6 +24,15 @@ func TestQualityAgentChannelStoreOwnsCredentialsLinksAndUnbind(t *testing.T) {
 	channel := fixture.channel
 	ownerID := int32(fixture.owner.ID)
 
+	// A channel is created for an explicit provider; the store never guesses one.
+	_, err := testEnv.Store.CreateQualityAgentChannel(ctx, &store.CreateQualityAgentChannelInput{
+		WorkspaceID: fixture.agent.env.workspaceID,
+		DisplayName: "No provider channel",
+		AppID:       fmt.Sprintf("cli_it_noprovider_%d", fixtureSequence.Add(1)),
+		AppSecret:   "no-provider-secret",
+	})
+	require.Error(t, err)
+
 	// The credential is sealed at rest and readable only through the adapter path.
 	secret, err := testEnv.Store.GetQualityAgentChannelSecret(ctx, channel.ID)
 	require.NoError(t, err)

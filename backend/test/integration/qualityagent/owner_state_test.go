@@ -13,7 +13,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
-	"github.com/Ranxy/metaxisdata/backend/plugin/channel/feishu"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 )
 
 // The owner three-state stays intact: an active owner makes the agent read-only
@@ -86,14 +86,14 @@ func TestQualityAgentDeletedOwnerCannotAutoApproveGroup(t *testing.T) {
 	botAddedChat := fmt.Sprintf("oc_it_deleted_owner_%d", fixtureSequence.Add(1))
 	reconcileChat := fmt.Sprintf("oc_it_deleted_owner_reconcile_%d", fixtureSequence.Add(1))
 	api := newFakeGroupChatAPI(
-		feishu.ChatInfo{ChatID: f.chatID, Name: "Integration group", ChatMode: "group", OwnerID: f.ownerOpenID, ChatStatus: "normal"},
-		feishu.ChatInfo{ChatID: botAddedChat, Name: "Deleted owner group", ChatMode: "group", OwnerID: f.ownerOpenID, ChatStatus: "normal"},
-		feishu.ChatInfo{ChatID: reconcileChat, Name: "Deleted owner reconcile", ChatMode: "group", OwnerID: f.ownerOpenID, ChatStatus: "normal"},
+		ch.ChatInfo{ChatID: f.chatID, Name: "Integration group", Mode: "group", Owner: channelSender(f.ownerOpenID, "")},
+		ch.ChatInfo{ChatID: botAddedChat, Name: "Deleted owner group", Mode: "group", Owner: channelSender(f.ownerOpenID, "")},
+		ch.ChatInfo{ChatID: reconcileChat, Name: "Deleted owner reconcile", Mode: "group", Owner: channelSender(f.ownerOpenID, "")},
 	)
 	bridge := agentim.NewBridge(testEnv.Store, nil)
 	event := groupLifecycleEvent(fmt.Sprintf("evt_deleted_owner_%d", fixtureSequence.Add(1)),
-		"im.chat.member.bot.added_v1", botAddedChat, f.ownerOpenID,
-		&feishu.ChatLifecycle{OperatorUnionID: f.ownerUnionID})
+		ch.ChatLifecycleBotAdded, botAddedChat, f.ownerOpenID,
+		&ch.ChatLifecycle{Operator: channelSender(f.ownerOpenID, f.ownerUnionID)})
 	outcome, err := bridge.Process(ctx, f.channel, event, api)
 	require.NoError(t, err)
 	require.False(t, outcome.Ignored, "bot added was ignored: %s", outcome.Reason)

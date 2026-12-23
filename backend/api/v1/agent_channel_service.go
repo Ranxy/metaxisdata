@@ -17,6 +17,7 @@ import (
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
+	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -25,15 +26,16 @@ const (
 	qualityAgentGroupBindingPrefix = "groupBindings/"
 )
 
-// AgentChannelTester checks one channel's credentials against Feishu. It is an
-// interface so the API tests never reach the network and the server can wire
-// the real adapter.
+// AgentChannelTester checks one channel's credentials through the compiled-in
+// adapter. It is an interface so the API tests never reach the network and the
+// server can wire the real adapter.
 type AgentChannelTester interface {
 	BotInfo(ctx context.Context) (botName, botOpenID string, err error)
 }
 
-// AgentChannelTesterFactory builds a tester for one app credential pair.
-type AgentChannelTesterFactory func(appID, appSecret string) AgentChannelTester
+// AgentChannelTesterFactory builds a tester for one provider and app credential
+// pair. The provider is chosen by the stored channel; there is no default.
+type AgentChannelTesterFactory func(provider ch.Provider, appID, appSecret string) AgentChannelTester
 
 // AgentChannelService implements AgentChannelService: channel credentials,
 // agent binding, self-service identity linking and the owner's link codes.
@@ -50,10 +52,35 @@ func NewAgentChannelService(stores *store.Store, iamChecker PermissionChecker) *
 	return &AgentChannelService{store: stores, iam: iamChecker}
 }
 
-// SetTesterFactory wires the Feishu credential test. Without it, testing a
+// SetTesterFactory wires the credential test. Without it, testing a
 // channel answers FailedPrecondition instead of pretending success.
 func (s *AgentChannelService) SetTesterFactory(factory AgentChannelTesterFactory) {
 	s.testerFactory = factory
+}
+
+// NewChannelTester builds a credential tester backed by one provider adapter
+// from the channel registry. The caller chooses the provider; the test itself
+// remains provider-neutral.
+func NewChannelTester(provider ch.Provider, appID, appSecret string) AgentChannelTester {
+	return &channelTester{provider: provider, appID: appID, appSecret: appSecret}
+}
+
+type channelTester struct {
+	provider  ch.Provider
+	appID     string
+	appSecret string
+}
+
+func (t *channelTester) BotInfo(ctx context.Context) (string, string, error) {
+	adapter, err := ch.Open(t.provider, ch.Credentials{AppID: t.appID, AppSecret: t.appSecret})
+	if err != nil {
+		return "", "", err
+	}
+	info, err := adapter.BotInfo(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	return info.DisplayName, info.ChannelLocalID, nil
 }
 
 // SetMetrics wires the group-binding lifecycle counters. Nil disables
@@ -62,8 +89,8 @@ func (s *AgentChannelService) SetMetrics(m *metrics.Metrics) {
 	s.metrics = m
 }
 
-// CreateQualityAgentChannel creates a disabled Feishu channel. It must be
-// tested before it can be enabled.
+// CreateQualityAgentChannel creates a disabled channel for an explicitly
+// requested, compiled-in provider. It must be tested before it can be enabled.
 func (s *AgentChannelService) CreateQualityAgentChannel(ctx context.Context, req *connect.Request[v1pb.CreateQualityAgentChannelRequest]) (*connect.Response[v1pb.QualityAgentChannel], error) {
 	workspaceID, err := s.workspaceID(ctx, req.Msg.GetParent())
 	if err != nil {
@@ -73,12 +100,19 @@ func (s *AgentChannelService) CreateQualityAgentChannel(ctx context.Context, req
 	if channel == nil {
 		return nil, connectErrorInvalid("a channel is required")
 	}
-	provider := channel.GetProvider()
-	if provider == v1pb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED {
-		provider = v1pb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU
+	// The v1 and store provider enums share values; the cast is the conversion,
+	// as with the status and day-of-week enums.
+	storeProvider := storepb.QualityAgentChannelProvider(channel.GetProvider())
+	provider := agentim.ChannelProvider(storeProvider)
+	if provider == "" {
+		return nil, connectErrorInvalid("a channel provider is required")
 	}
-	if provider != v1pb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU {
-		return nil, connectErrorInvalid("only the Feishu provider is supported")
+	if _, ok := ch.Lookup(provider); !ok {
+		return nil, connectErrorInvalid("the channel provider %q is not supported by this server", provider)
+	}
+	storedProvider, ok := agentim.StoreChannelProvider(provider)
+	if !ok {
+		return nil, connectErrorInvalid("the channel provider %q is not supported by this server", provider)
 	}
 	if channel.GetStatus() == v1pb.QualityAgentChannelStatus_QUALITY_AGENT_CHANNEL_STATUS_ENABLED {
 		return nil, connect.NewError(connect.CodeFailedPrecondition,
@@ -90,7 +124,7 @@ func (s *AgentChannelService) CreateQualityAgentChannel(ctx context.Context, req
 	}
 	created, err := s.store.CreateQualityAgentChannel(ctx, &store.CreateQualityAgentChannelInput{
 		WorkspaceID: workspaceID,
-		Provider:    storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU,
+		Provider:    storedProvider,
 		DisplayName: displayName,
 		AppID:       appID,
 		AppSecret:   secret,
@@ -263,12 +297,21 @@ func (s *AgentChannelService) TestQualityAgentChannel(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
-	tester := s.testerFactory(channel.AppID, secret)
+	provider := agentim.ChannelProvider(channel.Provider)
+	if provider == "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition,
+			errors.New("the channel has no provider configured"))
+	}
+	if _, ok := ch.Lookup(provider); !ok {
+		return nil, connect.NewError(connect.CodeFailedPrecondition,
+			errors.Errorf("the channel provider %q is not available on this server", provider))
+	}
+	tester := s.testerFactory(provider, channel.AppID, secret)
 	botName, botOpenID, testErr := tester.BotInfo(ctx)
 	if testErr != nil {
 		_ = s.store.SetQualityAgentChannelError(ctx, channel.ID, testErr.Error())
 		return nil, connect.NewError(connect.CodeUnavailable,
-			errors.WithMessage(testErr, "the Feishu credential test failed"))
+			errors.WithMessage(testErr, "the channel credential test failed"))
 	}
 	if err := s.store.SetQualityAgentChannelBotIdentity(ctx, resourceID, botOpenID, botName); err != nil {
 		return nil, err

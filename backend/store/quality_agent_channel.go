@@ -111,7 +111,7 @@ func (s *Store) CreateQualityAgentChannel(ctx context.Context, input *CreateQual
 		return nil, common.Errorf(common.Invalid, "a workspace, app id and app secret are required")
 	}
 	if input.Provider == storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED {
-		input.Provider = storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_FEISHU
+		return nil, common.Errorf(common.Invalid, "a channel provider is required")
 	}
 	if input.Status == storepb.QualityAgentChannelStatus_QUALITY_AGENT_CHANNEL_STATUS_UNSPECIFIED {
 		input.Status = storepb.QualityAgentChannelStatus_QUALITY_AGENT_CHANNEL_STATUS_DISABLED

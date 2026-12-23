@@ -74,15 +74,3 @@ func TestTruncateGuidanceBoundsTheMessage(t *testing.T) {
 	long := truncateGuidance(strings.Repeat("x", maxGuidanceText+10))
 	require.LessOrEqual(t, len([]rune(long)), maxGuidanceText+1)
 }
-
-func TestSanitizeEventPayloadRemovesVerificationTokens(t *testing.T) {
-	t.Parallel()
-
-	raw := []byte(`{"schema":"2.0","header":{"event_id":"evt_1","token":"header-secret"},"event":{"token":"event-secret","operator":{"open_id":"ou_1"}}}`)
-	sanitized := SanitizeEventPayload(raw)
-	require.NotContains(t, string(sanitized), "header-secret")
-	require.NotContains(t, string(sanitized), "event-secret")
-	require.Contains(t, string(sanitized), "evt_1")
-	require.Contains(t, string(sanitized), "ou_1")
-	require.Equal(t, []byte("not-json"), SanitizeEventPayload([]byte("not-json")))
-}
