@@ -77,7 +77,7 @@ func createIdentityProviderThroughAPI(ctx context.Context, t *testing.T, client 
 }
 
 // newFakeFeishuProvider is a stand-in for a Feishu self-built app's OAuth
-// endpoints: authorize redirects with a code and state, the v3 token endpoint
+// endpoints: authorize redirects with a code and state, the token endpoint
 // returns a user access token, and user_info reports the configured profile.
 func newFakeFeishuProvider(t *testing.T, userInfo map[string]any) *httptest.Server {
 	t.Helper()
@@ -93,7 +93,7 @@ func newFakeFeishuProvider(t *testing.T, userInfo map[string]any) *httptest.Serv
 		redirect.RawQuery = target.Encode()
 		http.Redirect(w, r, redirect.String(), http.StatusFound)
 	})
-	mux.HandleFunc("/oauth/v3/token", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/open-apis/authen/v2/oauth/token", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"code":         0,

@@ -243,7 +243,7 @@ func newTestGenericProvider(t *testing.T, claims map[string]any) *httptest.Serve
 	return srv
 }
 
-// newTestFeishuProvider serves the Feishu authorize host, token v3 endpoint and
+// newTestFeishuProvider serves the Feishu authorize host, token endpoint and
 // user_info endpoint and records the token exchange body so the test can assert
 // the exact request shape.
 func newTestFeishuProvider(t *testing.T, userInfo map[string]any) (*httptest.Server, *map[string]any) {
@@ -257,7 +257,7 @@ func newTestFeishuProvider(t *testing.T, userInfo map[string]any) (*httptest.Ser
 	mux.HandleFunc("/open-apis/authen/v1/authorize", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	mux.HandleFunc("/oauth/v3/token", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/open-apis/authen/v2/oauth/token", func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, http.MethodPost, r.Method)
 		mu.Lock()
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))

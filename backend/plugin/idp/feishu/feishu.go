@@ -33,8 +33,13 @@ const (
 	defaultOAuthDomain = "https://accounts.feishu.cn"
 
 	authorizePath = "/open-apis/authen/v1/authorize"
-	tokenPath     = "/oauth/v3/token"
-	userInfoPath  = "/open-apis/authen/v1/user_info"
+	// Feishu's OAuth v3 token endpoint (accounts.feishu.cn/oauth/v3/token)
+	// currently rejects a valid RFC 7636 PKCE exchange with 20049 "PKCE code
+	// challenge failed" for self-built apps, while its documented v2 token
+	// endpoint accepts the same PKCE body. Use the v2 endpoint; the request and
+	// response shapes are the same.
+	tokenPath    = "/open-apis/authen/v2/oauth/token"
+	userInfoPath = "/open-apis/authen/v1/user_info"
 
 	// feishuRequestTimeout bounds one HTTP exchange with Feishu, from dialing
 	// through reading the response: the login handler runs the call on the
@@ -142,8 +147,9 @@ type tokenResponse struct {
 }
 
 // ExchangeToken exchanges the authorization code for a user access token
-// through the OAuth v3 token endpoint. The code and the token are credentials;
-// neither is ever logged.
+// through the Feishu OAuth v2 token endpoint (the v3 endpoint currently rejects
+// valid PKCE exchanges). The code and the token are credentials; neither is ever
+// logged.
 func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURI, code, codeVerifier string) (string, error) {
 	body, err := json.Marshal(&tokenRequest{
 		GrantType:    "authorization_code",
@@ -156,7 +162,7 @@ func (p *IdentityProvider) ExchangeToken(ctx context.Context, redirectURI, code,
 	if err != nil {
 		return "", errors.Wrap(err, "failed to encode the feishu token request")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.oauthDomain+tokenPath, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseDomain+tokenPath, bytes.NewReader(body))
 	if err != nil {
 		return "", errors.Wrap(err, "failed to create the feishu token request")
 	}

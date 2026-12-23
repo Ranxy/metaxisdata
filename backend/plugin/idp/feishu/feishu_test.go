@@ -60,7 +60,7 @@ func TestAuthorizeURLHonorsDomainOverrides(t *testing.T) {
 	require.True(t, strings.HasPrefix(authorize, "https://accounts.example.com/open-apis/authen/v1/authorize?"))
 }
 
-func TestExchangeIdentityUsesTheV3TokenBodyAndReadsUserInfo(t *testing.T) {
+func TestExchangeIdentityUsesTheTokenBodyAndReadsUserInfo(t *testing.T) {
 	t.Parallel()
 
 	var tokenBody map[string]any
