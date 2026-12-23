@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -25,25 +24,12 @@ import (
 )
 
 const (
-	// guidanceWindow suppresses repeated "link your account" or "owner only"
-	// replies to one sender in one chat.
-	guidanceWindow = 10 * time.Minute
 	// maxGuidanceText bounds a user-facing refusal; the product detail stays in
 	// the UI.
 	maxGuidanceText = 500
-	// linkAttemptLimit bounds failed "link <code>" attempts from one sender on
-	// one channel within linkAttemptWindow. The 50-bit code and 10-minute TTL
-	// are the primary defense; this bounds online guessing and noisy retries.
-	linkAttemptLimit  = 5
-	linkAttemptWindow = 10 * time.Minute
 	// maxDisplayNameBytes bounds an interpolated product display name.
 	maxDisplayNameBytes = 256
 )
-
-type linkAttemptState struct {
-	failures int
-	start    time.Time
-}
 
 // EventOutcome says whether the bridge handled a channel event or deliberately
 // ignored it. An ignored event is terminal; an error is retried by the runner.
@@ -65,12 +51,10 @@ type groupBindingHooks struct {
 // messages and group chat lifecycle events.
 type Bridge struct {
 	*groupBindingHooks
-	handler        OwnerChannelHandler
-	cardHandler    CardActionHandler
-	now            func() time.Time
-	loadSettings   func(ctx context.Context) (dataquality.Settings, error)
-	linkAttemptsMu sync.Mutex
-	linkAttempts   map[string]linkAttemptState
+	handler      OwnerChannelHandler
+	cardHandler  CardActionHandler
+	now          func() time.Time
+	loadSettings func(ctx context.Context) (dataquality.Settings, error)
 }
 
 // NewBridge builds the inbound bridge over the store and the owner-lane
@@ -83,7 +67,6 @@ func NewBridge(stores *store.Store, handler OwnerChannelHandler) *Bridge {
 		loadSettings: func(ctx context.Context) (dataquality.Settings, error) {
 			return dataquality.LoadSettings(ctx, stores)
 		},
-		linkAttempts: map[string]linkAttemptState{},
 	}
 }
 
@@ -224,25 +207,25 @@ func (b *Bridge) processDirectMessage(ctx context.Context, channel *store.Qualit
 	}
 	switch resolution.Status {
 	case imidentity.StatusUnlinked:
-		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "unlinked",
+		return b.guide(ctx, channel, message, "unlinked",
 			"Your IM account is not linked to metaxisdata yet. Open metaxisdata, go to Linked IM accounts, generate a link code, then send `link <code>` here.")
 	case imidentity.StatusInactive:
-		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "inactive",
+		return b.guide(ctx, channel, message, "inactive",
 			"Your linked metaxisdata account is no longer active. Contact an administrator, or link an active account again.")
 	case imidentity.StatusConflict:
 		b.metrics.CountAgentChannelEvent(metrics.AgentChannelEventIdentityConflict)
-		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "conflict",
+		return b.guide(ctx, channel, message, "conflict",
 			"I could not verify your linked account. Ask an administrator to review the identity conflict in metaxisdata, then try again.")
 	case imidentity.StatusLinked:
 	default:
 		return EventOutcome{Ignored: true, Reason: "unknown identity status"}, nil
 	}
 	if agent.OwnerPrincipalID == nil || *agent.OwnerPrincipalID != resolution.PrincipalID {
-		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "not-owner",
+		return b.guide(ctx, channel, message, "not-owner",
 			"This bot only chats privately with the agent's owner. Use it in a group, or ask the owner to handle this.")
 	}
 	if agent.State == store.QualityAgentStateDisabled {
-		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "disabled",
+		return b.guide(ctx, channel, message, "disabled",
 			"This agent is disabled and can no longer answer.")
 	}
 	return b.processOwnerMessage(ctx, channel, agent, resolution, message, event.Issuer, text, adapter)
@@ -253,12 +236,8 @@ func (b *Bridge) processDirectMessage(ctx context.Context, channel *store.Qualit
 // binding so mirroring can start from the next message.
 func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityAgentChannelMessage, agent *store.QualityAgentMessage, message *ch.MessageEvent, tenantKey, code string) (EventOutcome, error) {
 	if code == "" {
-		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "link-invalid",
+		return b.guide(ctx, channel, message, "link-invalid",
 			"To link your account, send `link <code>` with the code from metaxisdata.")
-	}
-	if b.linkAttemptBlocked(channel.ID, message.Sender.ChannelLocalID) {
-		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, "link-rate-limited",
-			"Too many link attempts. Wait a few minutes, generate a new code in metaxisdata, and try again.")
 	}
 	linked, err := b.store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
 		Channel: channel,
@@ -283,10 +262,8 @@ func (b *Bridge) processLinkCommand(ctx context.Context, channel *store.QualityA
 		default:
 			return EventOutcome{}, err
 		}
-		b.recordLinkFailure(channel.ID, message.Sender.ChannelLocalID)
-		return b.guide(ctx, channel, message.ChatID, message.Sender.ChannelLocalID, guidanceKind, text)
+		return b.guide(ctx, channel, message, guidanceKind, text)
 	}
-	b.clearLinkFailures(channel.ID, message.Sender.ChannelLocalID)
 	owned := agent.OwnerPrincipalID != nil && *agent.OwnerPrincipalID == linked.PrincipalID
 	var (
 		conversationID *int64
@@ -468,11 +445,12 @@ func (b *Bridge) resolveQuotedAsk(ctx context.Context, channelID, agentID int64,
 	return "", nil
 }
 
-// guide sends a rate-limited refusal or instruction on the owner DM lane and
-// marks the event terminal.
-func (b *Bridge) guide(ctx context.Context, channel *store.QualityAgentChannelMessage, chatID, openID, kind, text string) (EventOutcome, error) {
-	key := fmt.Sprintf("guidance:%d:%s:%s:%d", channel.ID, openID, kind, guidanceBucket(b.now()))
-	if err := b.enqueueDirect(ctx, channel.ID, chatID, text, key, nil, nil); err != nil {
+// guide sends a short refusal or instruction on the owner DM lane and marks the
+// event terminal. The idempotency key names the source message, so a retried
+// event cannot send its guidance twice while a later message gets its own reply.
+func (b *Bridge) guide(ctx context.Context, channel *store.QualityAgentChannelMessage, message *ch.MessageEvent, kind, text string) (EventOutcome, error) {
+	key := fmt.Sprintf("guidance:%d:%s:%s", channel.ID, message.MessageID, kind)
+	if err := b.enqueueDirect(ctx, channel.ID, message.ChatID, text, key, nil, nil); err != nil {
 		return EventOutcome{}, err
 	}
 	return EventOutcome{Ignored: true, Reason: kind}, nil
@@ -541,54 +519,4 @@ func quoteDisplayName(name string) string {
 		return `""`
 	}
 	return fmt.Sprintf("%q", common.TruncateUTF8Bytes(name, maxDisplayNameBytes))
-}
-
-func linkAttemptKey(channelID int64, openID string) string {
-	return fmt.Sprintf("%d:%s", channelID, openID)
-}
-
-func (b *Bridge) clock() time.Time {
-	if b.now != nil {
-		return b.now()
-	}
-	return time.Now().UTC()
-}
-
-func (b *Bridge) linkAttemptBlocked(channelID int64, openID string) bool {
-	key := linkAttemptKey(channelID, openID)
-	b.linkAttemptsMu.Lock()
-	defer b.linkAttemptsMu.Unlock()
-	state, ok := b.linkAttempts[key]
-	if !ok {
-		return false
-	}
-	if b.clock().Sub(state.start) >= linkAttemptWindow {
-		delete(b.linkAttempts, key)
-		return false
-	}
-	return state.failures >= linkAttemptLimit
-}
-
-func (b *Bridge) recordLinkFailure(channelID int64, openID string) {
-	key := linkAttemptKey(channelID, openID)
-	now := b.clock()
-	b.linkAttemptsMu.Lock()
-	defer b.linkAttemptsMu.Unlock()
-	if b.linkAttempts == nil {
-		b.linkAttempts = map[string]linkAttemptState{}
-	}
-	state, ok := b.linkAttempts[key]
-	if !ok || now.Sub(state.start) >= linkAttemptWindow {
-		b.linkAttempts[key] = linkAttemptState{failures: 1, start: now}
-		return
-	}
-	state.failures++
-	b.linkAttempts[key] = state
-}
-
-func (b *Bridge) clearLinkFailures(channelID int64, openID string) {
-	key := linkAttemptKey(channelID, openID)
-	b.linkAttemptsMu.Lock()
-	defer b.linkAttemptsMu.Unlock()
-	delete(b.linkAttempts, key)
 }

@@ -443,9 +443,6 @@ func (s *AgentChannelService) CreateQualityAgentLinkCode(ctx context.Context, re
 		TargetIssuer:    channel.TenantKey,
 	})
 	if err != nil {
-		if errors.Is(err, store.ErrImLinkCodeRateLimited) {
-			return nil, connect.NewError(connect.CodeResourceExhausted, err)
-		}
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the link code"))
 	}
 	return connect.NewResponse(&v1pb.QualityAgentLinkCode{

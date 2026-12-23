@@ -303,26 +303,6 @@ func TestImIdentityLinkCodeOccupancyExpiryAndTargeting(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrImLinkCodeInvalid)
 }
 
-func TestImIdentityLinkCodeGenerationIsRateLimited(t *testing.T) {
-	ctx := context.Background()
-	member := newIntegrationMember(t, "im-rate", "Rate Member")
-	for range store.ImLinkCodeCreateLimit {
-		code, err := testEnv.Store.CreateImLinkCode(ctx, &store.CreateImLinkCodeInput{
-			WorkspaceID: imTestWorkspaceID(t),
-			PrincipalID: int32(member.ID),
-			Provider:    storepb.ImProvider_IM_PROVIDER_FEISHU,
-		})
-		require.NoError(t, err)
-		require.Len(t, code.Code, store.ImLinkCodeLength)
-	}
-	_, err := testEnv.Store.CreateImLinkCode(ctx, &store.CreateImLinkCodeInput{
-		WorkspaceID: imTestWorkspaceID(t),
-		PrincipalID: int32(member.ID),
-		Provider:    storepb.ImProvider_IM_PROVIDER_FEISHU,
-	})
-	require.ErrorIs(t, err, store.ErrImLinkCodeRateLimited)
-}
-
 // Unlink and soft delete revoke owner p2p bindings; Undelete does not revive an
 // IM link, and another principal may bind the same IM account afterwards.
 func TestImIdentityUnlinkAndDeleteRevokeOwnerP2P(t *testing.T) {

@@ -198,7 +198,7 @@ func TestQualityAgentGroupMessageBridgeEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 
 	// An unlinked member is EXTERNAL: history only, never wakes, and a mention
-	// gets one rate-limited guidance.
+	// gets one short guidance.
 	strangerPlain := groupMessageEvent(fixture.chatID, "om_bridge_stranger_1", "ou_bridge_stranger", "stranger plain", false, "", "", "")
 	outcome, err = bridge.Process(ctx, channel, strangerPlain, nil)
 	require.NoError(t, err)
@@ -217,18 +217,21 @@ func TestQualityAgentGroupMessageBridgeEndToEnd(t *testing.T) {
 	last := sent[len(sent)-1]
 	require.Equal(t, fixture.chatID, last.chatID)
 	require.Contains(t, last.text, "link")
-	// The same sender mentioning again inside the bucket is deduplicated.
+	// A later mention from the same sender gets its own guidance: the outbox key
+	// names the source message, so only a retried event is deduplicated.
 	strangerAgain := groupMessageEvent(fixture.chatID, "om_bridge_stranger_3", "ou_bridge_stranger", "stranger mention again", true, "", "", "")
-	_, err = bridge.Process(ctx, channel, strangerAgain, nil)
+	outcome, err = bridge.Process(ctx, channel, strangerAgain, nil)
 	require.NoError(t, err)
+	require.Contains(t, outcome.Reason, "guidance")
 	require.NoError(t, worker.Process(ctx))
-	require.Len(t, client.messages(), len(sent), "guidance is rate-limited per sender and window")
+	require.Len(t, client.messages(), len(sent)+1, "a later message gets its own guidance")
+	require.Contains(t, client.messages()[len(sent)].text, "link")
 	var unboundOutbound int
 	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM quality_agent_outbound_message
 		WHERE channel_id = $1 AND external_chat_id = $2 AND conversation_id IS NULL`,
 		channel.ID, fixture.chatID).Scan(&unboundOutbound))
-	require.Equal(t, 1, unboundOutbound)
+	require.Equal(t, 2, unboundOutbound)
 
 	// Guests wake only when the binding and the workspace switch both allow it.
 	allowGuests := true

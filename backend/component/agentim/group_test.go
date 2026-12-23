@@ -145,19 +145,18 @@ func TestGroupMessageStorageHonoursStoragePolicy(t *testing.T) {
 	require.True(t, groupMessageStored(false, unspecified))
 }
 
-func TestGroupGuidanceKeyIsScopedToSenderChatKindAndWindow(t *testing.T) {
+func TestGroupGuidanceKeyIsScopedToMessageAndKind(t *testing.T) {
 	t.Parallel()
 
-	base := time.Date(2026, 12, 20, 10, 7, 30, 0, time.UTC)
-	key := groupGuidanceKey(1, "oc_group", "ou_member", groupGuidanceUnlinked, base)
-	require.Equal(t, key, groupGuidanceKey(1, "oc_group", "ou_member", groupGuidanceUnlinked, base.Add(2*time.Minute)),
-		"the same sender, chat and kind share one bucket within the window")
-	require.NotEqual(t, key, groupGuidanceKey(1, "oc_group", "ou_member", groupGuidanceUnlinked, base.Add(10*time.Minute)),
-		"a new bucket admits a fresh guidance")
-	require.NotEqual(t, key, groupGuidanceKey(1, "oc_other", "ou_member", groupGuidanceUnlinked, base))
-	require.NotEqual(t, key, groupGuidanceKey(1, "oc_group", "ou_other", groupGuidanceUnlinked, base))
-	require.NotEqual(t, key, groupGuidanceKey(1, "oc_group", "ou_member", groupGuidanceSuspended, base))
-	require.NotEqual(t, key, groupGuidanceKey(2, "oc_group", "ou_member", groupGuidanceUnlinked, base))
+	key := groupGuidanceKey(1, "om_1", groupGuidanceUnlinked)
+	require.Equal(t, key, groupGuidanceKey(1, "om_1", groupGuidanceUnlinked),
+		"a retried event keeps one message key")
+	require.NotEqual(t, key, groupGuidanceKey(1, "om_2", groupGuidanceUnlinked),
+		"a later message gets its own guidance")
+	require.NotEqual(t, key, groupGuidanceKey(1, "om_1", groupGuidanceSuspended),
+		"the kind is part of the key")
+	require.NotEqual(t, key, groupGuidanceKey(2, "om_1", groupGuidanceUnlinked),
+		"the channel is part of the key")
 }
 
 func TestGroupChatRejectReasonPrefersTheFetchedChatInfo(t *testing.T) {
