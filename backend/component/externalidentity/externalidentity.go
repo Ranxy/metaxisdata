@@ -186,7 +186,7 @@ func ProviderFromChannel(provider storepb.QualityAgentChannelProvider) storepb.E
 // branch is unit-tested without a database; the store fetches the facts and
 // executes the returned action in a transaction.
 func Decide(facts Facts) Resolution {
-	if facts.Sender.IsBot || strings.TrimSpace(facts.Sender.Alias) == "" {
+	if facts.Sender.IsBot {
 		return Resolution{Status: StatusUnlinked}
 	}
 	if facts.Channel.Provider != storepb.ExternalProvider_EXTERNAL_PROVIDER_UNSPECIFIED &&

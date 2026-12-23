@@ -101,13 +101,18 @@ func (s *ExternalAccountService) UpdateExternalAccount(ctx context.Context, req 
 	if len(paths) == 0 {
 		return nil, connectErrorInvalid("an update mask is required")
 	}
-	updateLogin, updateRecognition := false, false
+	var (
+		loginEnabled       *bool
+		recognitionEnabled *bool
+	)
 	for _, path := range paths {
 		switch path {
 		case "login_enabled":
-			updateLogin = true
+			value := account.GetLoginEnabled()
+			loginEnabled = &value
 		case "recognition_enabled":
-			updateRecognition = true
+			value := account.GetRecognitionEnabled()
+			recognitionEnabled = &value
 		default:
 			return nil, connectErrorInvalid("unsupported update mask path %q", path)
 		}
@@ -116,35 +121,20 @@ func (s *ExternalAccountService) UpdateExternalAccount(ctx context.Context, req 
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the workspace"))
 	}
-	var current *store.ExternalAccountMessage
-	// Apply sign-in before recognition. Each path is its own transaction, and
-	// the last-login guard must run while the account still holds its recognition
-	// state, so a refused multi-path update changes nothing.
-	if updateLogin {
-		current, err = s.store.SetExternalAccountLogin(ctx, &store.SetExternalAccountLoginInput{
-			PrincipalID: int32(targetID),
-			ResourceID:  resourceID,
-			Enabled:     account.GetLoginEnabled(),
-		})
-		if err != nil {
-			return nil, externalAccountStoreError(err)
-		}
-		if current == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("the external account was not found"))
-		}
+	// Both capabilities change in one transaction against the final state, so
+	// the last-login guard and the revoke rule see the same snapshot and a
+	// refused update changes nothing.
+	current, err := s.store.UpdateExternalAccountCapabilities(ctx, &store.UpdateExternalAccountCapabilitiesInput{
+		PrincipalID:        int32(targetID),
+		ResourceID:         resourceID,
+		LoginEnabled:       loginEnabled,
+		RecognitionEnabled: recognitionEnabled,
+	})
+	if err != nil {
+		return nil, externalAccountStoreError(err)
 	}
-	if updateRecognition {
-		current, err = s.store.SetExternalAccountRecognition(ctx, &store.SetExternalAccountRecognitionInput{
-			PrincipalID: int32(targetID),
-			ResourceID:  resourceID,
-			Enabled:     account.GetRecognitionEnabled(),
-		})
-		if err != nil {
-			return nil, externalAccountStoreError(err)
-		}
-		if current == nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("the external account was not found"))
-		}
+	if current == nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("the external account was not found"))
 	}
 	return connect.NewResponse(externalAccountToV1(workspaceID, current)), nil
 }

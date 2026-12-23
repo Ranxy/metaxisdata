@@ -262,7 +262,8 @@ func (s *Store) resolveExternalIdentityOnce(ctx context.Context, input *External
 	if sender.AliasKind == "" {
 		sender.AliasKind = externalidentity.AliasKindOpenID
 	}
-	if sender.IsBot || sender.Alias == "" || !externalidentity.SupportedProvider(provider) {
+	if sender.IsBot || (sender.Alias == "" && sender.Subject == "") ||
+		!externalidentity.SupportedProvider(provider) {
 		return &externalidentity.Resolution{Status: externalidentity.StatusUnlinked}, nil
 	}
 	channelFacts := externalidentity.Channel{Provider: provider, AppID: channel.AppID, Issuer: channel.TenantKey}
@@ -278,9 +279,12 @@ func (s *Store) resolveExternalIdentityOnce(ctx context.Context, input *External
 			return nil, err
 		}
 	}
-	alias, err := getExternalAliasMatchTx(ctx, tx, channel.ID, sender.AliasKind, sender.Alias)
-	if err != nil {
-		return nil, err
+	var alias *externalAliasMatch
+	if sender.Alias != "" {
+		alias, err = getExternalAliasMatchTx(ctx, tx, channel.ID, sender.AliasKind, sender.Alias)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var stable *externalAccountFacts
 	if effectiveIssuer != "" && subject != "" {
@@ -294,7 +298,7 @@ func (s *Store) resolveExternalIdentityOnce(ctx context.Context, input *External
 		stable.Account.PrincipalActive && effectiveIssuer != "" &&
 		strings.TrimSpace(stable.Account.Issuer) == effectiveIssuer
 	otherAlias := false
-	if !aliasUsable && stableUsable {
+	if sender.Alias != "" && !aliasUsable && stableUsable {
 		otherAlias, err = hasOtherActiveExternalAliasTx(ctx, tx, channel.ID, stable.Account.PrincipalID, sender.AliasKind, sender.Alias)
 		if err != nil {
 			return nil, err
@@ -353,12 +357,14 @@ func (s *Store) resolveExternalIdentityOnce(ctx context.Context, input *External
 			StableAccountID: stable.Account.ID,
 		}, nil
 	}
-	otherAlias, err = hasOtherActiveExternalAliasTx(ctx, tx, channel.ID, stable.Account.PrincipalID, sender.AliasKind, sender.Alias)
-	if err != nil {
-		return nil, err
-	}
-	if otherAlias {
-		return recordAndReturnExternalConflictTx(ctx, tx, channel, sender, alias, stable, externalidentity.ReasonPrincipalAliasConflict)
+	if sender.Alias != "" {
+		otherAlias, err = hasOtherActiveExternalAliasTx(ctx, tx, channel.ID, stable.Account.PrincipalID, sender.AliasKind, sender.Alias)
+		if err != nil {
+			return nil, err
+		}
+		if otherAlias {
+			return recordAndReturnExternalConflictTx(ctx, tx, channel, sender, alias, stable, externalidentity.ReasonPrincipalAliasConflict)
+		}
 	}
 	locked, err := getExternalAccountFactsByIDForUpdateTx(ctx, tx, stable.Account.ID)
 	if err != nil {
@@ -368,6 +374,17 @@ func (s *Store) resolveExternalIdentityOnce(ctx context.Context, input *External
 		locked.Account.PrincipalID != stable.Account.PrincipalID ||
 		strings.TrimSpace(locked.Account.Issuer) != effectiveIssuer {
 		return nil, errExternalIdentityRetry
+	}
+	// A stable-only event has no channel alias to record; recognize the account
+	// by its stable key without inventing an empty identifier row.
+	if sender.Alias == "" {
+		resolution.Action = externalidentity.ActionNone
+		resolution.AccountID = locked.Account.ID
+		resolution.PrincipalID = locked.Account.PrincipalID
+		if err := tx.Commit(); err != nil {
+			return nil, errors.Wrap(err, "failed to commit the stable-only external identity read")
+		}
+		return &resolution, nil
 	}
 	// The alias match can only be an inactive or recognition-disabled account
 	// here; it must be retired before the new observed alias takes its slot.
@@ -533,10 +550,11 @@ func firstNonEmptyExternalString(values ...string) string {
 	return ""
 }
 
-// ConsumeExternalLinkCode redeems one provider-level link code on a channel.
-// Occupancy is checked before expiry so an already-linked sender never burns a
-// code and a conflicting active link never consumes it. The whole mutation,
-// including the used marker, is one transaction.
+// ConsumeExternalLinkCode redeems one provider-level link code on a channel. A
+// used, superseded or expired code is refused before occupancy so an invalid
+// code cannot report a successful-looking "already linked" receipt; an active
+// link never consumes the code and a conflicting active link is refused. The
+// whole mutation, including the used marker, is one transaction.
 func (s *Store) ConsumeExternalLinkCode(ctx context.Context, input *ExternalLinkConsumeInput) (*ExternalLinkConsumeResult, error) {
 	if input == nil || input.Channel == nil || input.Channel.ID <= 0 ||
 		strings.TrimSpace(input.Code) == "" || strings.TrimSpace(input.Sender.Alias) == "" {
@@ -630,9 +648,15 @@ func (s *Store) consumeExternalLinkCodeOnce(ctx context.Context, input *External
 		return nil, ErrExternalLinkCodeInvalid
 	}
 
-	// Occupancy comes before expiry/used validation. An active link to the
-	// code's principal needs no new link; an active link to someone else is a
-	// conflict and must not consume the code.
+	if usedAt.Valid || supersededAt.Valid {
+		return nil, ErrExternalLinkCodeInvalid
+	}
+	if !expiresAt.After(now) {
+		return nil, ErrExternalLinkCodeExpired
+	}
+
+	// An active link to the code's principal needs no new link; an active link
+	// to someone else is a conflict and must not consume the code.
 	alias, err := getExternalAliasMatchTx(ctx, tx, channel.ID, sender.AliasKind, sender.Alias)
 	if err != nil {
 		return nil, err
@@ -653,12 +677,6 @@ func (s *Store) consumeExternalLinkCodeOnce(ctx context.Context, input *External
 			}, nil
 		}
 		return nil, ErrExternalIdentityConflict
-	}
-	if usedAt.Valid || supersededAt.Valid {
-		return nil, ErrExternalLinkCodeInvalid
-	}
-	if !expiresAt.After(now) {
-		return nil, ErrExternalLinkCodeExpired
 	}
 
 	account, err := getActiveExternalAccountFactsTx(ctx, tx, provider, effectiveIssuer, sender.Subject)

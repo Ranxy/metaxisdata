@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
@@ -374,6 +375,74 @@ func TestOAuthLoginFlowRealServerIntegration(t *testing.T) {
 		require.Nil(t, login.GetLogin().GetAccountChoice())
 		require.Equal(t, created.Msg.GetUser().GetName(), login.GetLogin().GetUser().GetName())
 		require.False(t, login.GetLogin().GetAccountClaimed())
+	})
+
+	t.Run("a pending choice binds to an existing account after sign-in", func(t *testing.T) {
+		email := fmt.Sprintf("oauth-bind-%s@example.com", suffix)
+		created, err := userClient.CreateUser(ctx, withToken(adminToken, &v1pb.CreateUserRequest{
+			User: &v1pb.User{
+				Email:    email,
+				Title:    "Choice binder",
+				Password: password,
+				UserType: v1pb.UserType_END_USER,
+			},
+		}))
+		require.NoError(t, err)
+		principalID, err := common.GetUserID(created.Msg.GetName())
+		require.NoError(t, err)
+
+		subject := "oauth-bind-" + suffix
+		provider.setClaims(subject, fmt.Sprintf("oauth-bind-unmatched-%s@example.com", suffix))
+		authHTTP := newOAuthJarClient(t)
+		authClient := v1connect.NewAuthServiceClient(authHTTP, env.BaseURL)
+		start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, "/welcome")
+		code, state := followFakeAuthorize(t, start.GetAuthorizationUrl())
+		completedResp, err := authClient.CompleteOAuth(ctx, connect.NewRequest(&v1pb.CompleteOAuthRequest{
+			Code:  code,
+			State: state,
+		}))
+		require.NoError(t, err)
+		completed := completedResp.Msg
+		choice := completed.GetLogin().GetAccountChoice()
+		require.NotNil(t, choice)
+		choiceCookie := responseCookie(completedResp.Header(), "oauth_choice")
+		require.NotNil(t, choiceCookie)
+
+		// The visitor proves ownership of the existing account in the same browser;
+		// the oauth_choice cookie stays in the jar for the bind call.
+		_, err = authClient.Login(ctx, connect.NewRequest(&v1pb.LoginRequest{
+			Email:    email,
+			Password: password,
+			Web:      true,
+		}))
+		require.NoError(t, err)
+		bound, err := authClient.BindOAuthAccountToExisting(ctx, connect.NewRequest(&v1pb.BindOAuthAccountToExistingRequest{
+			Token: choice.GetToken(),
+		}))
+		require.NoError(t, err)
+		require.Equal(t, "/welcome", bound.Msg.GetRedirect())
+		require.Equal(t, v1pb.ExternalProvider_EXTERNAL_PROVIDER_IDP, bound.Msg.GetExternalAccount().GetProvider())
+
+		// The session that proved ownership is still alive.
+		authedUserClient := v1connect.NewUserServiceClient(authHTTP, env.BaseURL)
+		current, err := authedUserClient.GetCurrentUser(ctx, connect.NewRequest(&emptypb.Empty{}))
+		require.NoError(t, err)
+		require.Equal(t, created.Msg.GetName(), current.Msg.GetName())
+
+		row := readExternalAccountRow(ctx, t, env, subject)
+		require.Equal(t, int32(principalID), row.principalID)
+		require.True(t, row.loginEnabled, "binding proves ownership and enables sign-in")
+		require.Equal(t, int16(storepb.ExternalLoginSource_EXTERNAL_LOGIN_SOURCE_OAUTH_BIND), row.loginSource)
+		require.False(t, row.recognitionEnabled, "a generic IdP account has no recognition surface")
+
+		plainClient := &http.Client{Timeout: 15 * time.Second}
+		plainAuthClient := v1connect.NewAuthServiceClient(plainClient, env.BaseURL)
+		replay := connect.NewRequest(&v1pb.GetOAuthAccountChoiceRequest{
+			Token: choice.GetToken(),
+		})
+		replay.Header().Set("Cookie", "oauth_choice="+choiceCookie.Value)
+		_, err = plainAuthClient.GetOAuthAccountChoice(ctx, replay)
+		require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "the bind consumes the choice")
 	})
 
 	t.Run("an email matching an existing end user is auto-claimed non-destructively", func(t *testing.T) {

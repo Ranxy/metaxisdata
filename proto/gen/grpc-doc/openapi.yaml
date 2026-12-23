@@ -4347,7 +4347,9 @@ paths:
             description: |-
                 Update one external account's login or recognition capability. Self-service
                  or an administrator with metaxisdata.users.update. Disabling the last login
-                 method is refused.
+                 method is refused. When both paths are named, they are applied in one
+                 transaction against the final state; a generic OAuth2 account cannot enable
+                 recognition.
             operationId: ExternalAccountService_UpdateExternalAccount
             parameters:
                 - name: user
@@ -13708,7 +13710,9 @@ components:
                     description: Whether the account can sign in through OAuth.
                 recognitionEnabled:
                     type: boolean
-                    description: Whether agent channels may recognize the account.
+                    description: |-
+                        Whether agent channels may recognize the account. Only a Feishu account
+                         can enable recognition; setting it on a generic OAuth2 account is refused.
                 loginSource:
                     enum:
                         - EXTERNAL_LOGIN_SOURCE_UNSPECIFIED
@@ -14477,18 +14481,16 @@ components:
                 domain:
                     type: string
                     description: |-
-                        The email domain whose users this provider serves, e.g. "example.com". Used
-                         as a fallback when a provider reports an identifier that is not an address:
-                         the login then tries "{identifier}@{domain}". Empty disables the fallback.
+                        Optional descriptive email domain for this provider, e.g. "example.com".
+                         It does not synthesize an address: only a valid email claim returned by the
+                         provider can auto-claim an account or become the new account's address.
                 type:
                     enum:
                         - IDENTITY_PROVIDER_TYPE_UNSPECIFIED
                         - OAUTH2
                         - FEISHU
                     type: string
-                    description: |-
-                        The protocol. Only OAUTH2 is implemented; the login path rejects anything
-                         else and no other value can be created.
+                    description: 'The protocol: OAUTH2 or FEISHU. No other value can be created.'
                     format: enum
                 config:
                     allOf:
@@ -16341,8 +16343,8 @@ components:
                 authUrl:
                     type: string
                     description: |-
-                        The authorization endpoint the browser is sent to. Not used by the server:
-                         the client builds the authorize URL from it.
+                        The authorization endpoint the browser is sent to. The server builds the
+                         authorize URL from it, including state and the PKCE challenge.
                 tokenUrl:
                     type: string
                     description: The token endpoint. Required.

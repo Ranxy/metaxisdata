@@ -122,10 +122,9 @@ func TestMarshalAuditMessageRedactsTheReportShareLinkToken(t *testing.T) {
 }
 
 // The audited OAuth callback must not persist the server-issued state, the
-// account-choice provider email claim, or the raw provider identity the test
-// outcome reports. The authorization code and the choice token are redacted by
-// the generic field-name rules; the login outcome keeps the user for parity with
-// the audited password Login.
+// account-choice provider email claim, the user's email and phone, or the raw
+// provider identity the test outcome reports. The authorization code and the
+// choice token are redacted by the generic field-name rules.
 func TestOAuthAuditRedaction(t *testing.T) {
 	t.Parallel()
 
@@ -140,12 +139,12 @@ func TestOAuthAuditRedaction(t *testing.T) {
 		require.Equal(t, "server-state", original.GetState(), "the handler still receives the original request")
 	})
 
-	t.Run("the login choice email is cleared but the user is kept", func(t *testing.T) {
+	t.Run("the login user contact and choice email are cleared", func(t *testing.T) {
 		t.Parallel()
 
 		original := &v1pb.CompleteOAuthResponse{
 			Outcome: &v1pb.CompleteOAuthResponse_Login{Login: &v1pb.OAuthLoginOutcome{
-				User:           &v1pb.User{Name: "users/1", Email: "alice@example.com"},
+				User:           &v1pb.User{Name: "users/1", Email: "alice@example.com", Phone: "+8613800000000"},
 				AccountClaimed: true,
 				Redirect:       "/",
 				AccountChoice: &v1pb.OAuthAccountChoice{
@@ -163,13 +162,33 @@ func TestOAuthAuditRedaction(t *testing.T) {
 		require.Equal(t, "/", login["redirect"])
 		user, ok := login["user"].(map[string]any)
 		require.True(t, ok)
-		require.Equal(t, "alice@example.com", user["email"], "the login user stays for parity with password login")
+		require.NotContains(t, user, "email", "the user email must not enter the ledger")
+		require.NotContains(t, user, "phone", "the user phone must not enter the ledger")
 		choice, ok := login["accountChoice"].(map[string]any)
 		require.True(t, ok)
 		require.Equal(t, audit.RedactedValue, choice["token"])
 		require.NotContains(t, choice, "email", "the provider email claim must not enter the ledger")
 		require.Equal(t, "alice@example.com", original.GetLogin().GetAccountChoice().GetEmail(),
 			"the handler still returns the original response")
+		require.Equal(t, "alice@example.com", original.GetLogin().GetUser().GetEmail(),
+			"the handler still returns the original user")
+	})
+
+	t.Run("the created account user contact is cleared", func(t *testing.T) {
+		t.Parallel()
+
+		original := &v1pb.CreateAccountFromOAuthResponse{
+			User:           &v1pb.User{Name: "users/2", Email: "bob@example.com", Phone: "+8613900000000"},
+			Redirect:       "/",
+			EmailGenerated: false,
+		}
+		_, raw := audit.MarshalAuditMessage(redactAuditResponse(original))
+		user, ok := raw["user"].(map[string]any)
+		require.True(t, ok)
+		require.NotContains(t, user, "email")
+		require.NotContains(t, user, "phone")
+		require.Equal(t, "bob@example.com", original.GetUser().GetEmail(),
+			"the handler still returns the original user")
 	})
 
 	t.Run("the test outcome raw identity is cleared", func(t *testing.T) {

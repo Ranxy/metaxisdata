@@ -52,7 +52,9 @@ type ExternalAccountServiceClient interface {
 	ListExternalAccounts(ctx context.Context, in *ListExternalAccountsRequest, opts ...grpc.CallOption) (*ListExternalAccountsResponse, error)
 	// Update one external account's login or recognition capability. Self-service
 	// or an administrator with metaxisdata.users.update. Disabling the last login
-	// method is refused.
+	// method is refused. When both paths are named, they are applied in one
+	// transaction against the final state; a generic OAuth2 account cannot enable
+	// recognition.
 	UpdateExternalAccount(ctx context.Context, in *UpdateExternalAccountRequest, opts ...grpc.CallOption) (*ExternalAccount, error)
 	// Delete one external account, removing its login and recognition
 	// capabilities and every identifier it owns. Self-service or an administrator
@@ -151,7 +153,9 @@ type ExternalAccountServiceServer interface {
 	ListExternalAccounts(context.Context, *ListExternalAccountsRequest) (*ListExternalAccountsResponse, error)
 	// Update one external account's login or recognition capability. Self-service
 	// or an administrator with metaxisdata.users.update. Disabling the last login
-	// method is refused.
+	// method is refused. When both paths are named, they are applied in one
+	// transaction against the final state; a generic OAuth2 account cannot enable
+	// recognition.
 	UpdateExternalAccount(context.Context, *UpdateExternalAccountRequest) (*ExternalAccount, error)
 	// Delete one external account, removing its login and recognition
 	// capabilities and every identifier it owns. Self-service or an administrator

@@ -317,7 +317,8 @@ type ExternalAccount struct {
 	Status      ExternalAccountStatus `protobuf:"varint,5,opt,name=status,proto3,enum=metaxisdata.v1.ExternalAccountStatus" json:"status,omitempty"`
 	// Whether the account can sign in through OAuth.
 	LoginEnabled bool `protobuf:"varint,6,opt,name=login_enabled,json=loginEnabled,proto3" json:"login_enabled,omitempty"`
-	// Whether agent channels may recognize the account.
+	// Whether agent channels may recognize the account. Only a Feishu account
+	// can enable recognition; setting it on a generic OAuth2 account is refused.
 	RecognitionEnabled  bool                      `protobuf:"varint,7,opt,name=recognition_enabled,json=recognitionEnabled,proto3" json:"recognition_enabled,omitempty"`
 	LoginSource         ExternalLoginSource       `protobuf:"varint,8,opt,name=login_source,json=loginSource,proto3,enum=metaxisdata.v1.ExternalLoginSource" json:"login_source,omitempty"`
 	RecognitionSource   ExternalRecognitionSource `protobuf:"varint,9,opt,name=recognition_source,json=recognitionSource,proto3,enum=metaxisdata.v1.ExternalRecognitionSource" json:"recognition_source,omitempty"`

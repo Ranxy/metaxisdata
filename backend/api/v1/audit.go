@@ -196,16 +196,26 @@ func redactAuditResponse(message proto.Message) proto.Message {
 		}
 		// The test outcome reports the raw provider identity (Feishu union_id /
 		// open_id, generic subject) which must not enter the permanent ledger. The
-		// login outcome keeps the user (parity with the audited password Login) and
-		// the account choice's token is redacted generically as a "token" field; its
-		// provider email claim is cleared, as is the raw identity data in the test
-		// outcome.
+		// login outcome keeps the user's product identity but drops its email and
+		// phone, and the account choice's token is redacted generically as a "token"
+		// field; its provider email claim is cleared, as is the raw identity data in
+		// the test outcome.
 		if test := cloned.GetTest(); test != nil {
 			test.UserInfo = nil
 		}
-		if login := cloned.GetLogin(); login != nil && login.GetAccountChoice() != nil {
-			login.GetAccountChoice().Email = ""
+		if login := cloned.GetLogin(); login != nil {
+			stripAuditUserContact(login.User)
+			if login.GetAccountChoice() != nil {
+				login.GetAccountChoice().Email = ""
+			}
 		}
+		return cloned
+	case *v1pb.CreateAccountFromOAuthResponse:
+		cloned, ok := proto.Clone(response).(*v1pb.CreateAccountFromOAuthResponse)
+		if !ok {
+			return message
+		}
+		stripAuditUserContact(cloned.User)
 		return cloned
 	case *v1pb.QualityAgentSessionMessage:
 		cloned, ok := proto.Clone(response).(*v1pb.QualityAgentSessionMessage)
@@ -237,6 +247,17 @@ func redactAuditResponse(message proto.Message) proto.Message {
 	default:
 		return message
 	}
+}
+
+// stripAuditUserContact drops the contact fields of a user embedded in an
+// OAuth audit response: the permanent ledger records who acted, not the
+// provider email claim or phone number.
+func stripAuditUserContact(user *v1pb.User) {
+	if user == nil {
+		return
+	}
+	user.Email = ""
+	user.Phone = ""
 }
 
 // redactAuditRequest strips request fields the generic field-name redactor

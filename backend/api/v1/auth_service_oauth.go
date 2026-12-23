@@ -115,29 +115,17 @@ func validateGenericIDPSubjectMapping(mapping *storepb.FieldMapping) error {
 }
 
 // genericIDPEmail derives a usable email from a generic OAuth2 userinfo. The
-// identifier claim is normally the address; when it is not an address the
-// provider's configured domain is tried as a fallback, and an unusable result
-// is empty (the login then falls to the choice page).
-func genericIDPEmail(identityProvider *store.IdentityProviderMessage, userInfo *storepb.IdentityProviderUserInfo) string {
+// identifier claim is normally the address; only a valid address is accepted,
+// because auto-claim trusts a provider-returned email and must not synthesize
+// one from a mutable username and a configured domain. An unusable result is
+// empty (the login falls to the choice page and, on creation, gets a placeholder
+// address).
+func genericIDPEmail(userInfo *storepb.IdentityProviderUserInfo) string {
 	identifier := strings.ToLower(strings.TrimSpace(userInfo.GetIdentifier()))
-	if identifier == "" {
+	if identifier == "" || validateEmail(identifier) != nil {
 		return ""
 	}
-	if validateEmail(identifier) == nil {
-		return identifier
-	}
-	if strings.Contains(identifier, "@") {
-		return ""
-	}
-	domain := strings.ToLower(strings.TrimSpace(extractDomain(identityProvider.Domain)))
-	if domain == "" {
-		return ""
-	}
-	candidate := identifier + "@" + domain
-	if validateEmail(candidate) != nil {
-		return ""
-	}
-	return candidate
+	return identifier
 }
 
 // externalProviderFromIDPType maps a stored identity provider type onto the
@@ -355,7 +343,7 @@ func exchangeOAuthIdentity(ctx context.Context, identityProvider *store.Identity
 			Issuer:      identityProvider.ResourceID,
 			Subject:     subject,
 			DisplayName: strings.TrimSpace(userInfo.GetDisplayName()),
-			Email:       genericIDPEmail(identityProvider, userInfo),
+			Email:       genericIDPEmail(userInfo),
 			Phone:       userInfo.GetPhone(),
 			Groups:      userInfo.GetGroups(),
 			HasGroups:   userInfo.GetHasGroups(),
@@ -584,7 +572,7 @@ func (s *AuthService) completeOAuthConnect(ctx context.Context, flow state.OAuth
 	}
 	if identity.HasGroups {
 		if err := s.syncUserGroups(ctx, caller, identity.Groups); err != nil {
-			return nil, err
+			slog.Error("failed to sync user groups after OAuth connect", log.WithError(err), slog.Int("user_id", caller.ID))
 		}
 	}
 	workspaceID, err := s.oauthStore().GetWorkspaceID(ctx)
@@ -604,6 +592,11 @@ func (s *AuthService) completeOAuthConnect(ctx context.Context, flow state.OAuth
 // completeOAuthLogin resolves a login: an existing account or an email claim
 // signs in with a web session; no match starts the account choice page without
 // issuing a session.
+// completeOAuthLogin resolves the sign-in or hands the browser to the account
+// choice page. Password rotation and first-login reset belong to password
+// sign-in: OAuth sign-in and email auto-claim never trigger them (an OAuth-only
+// account has no password to rotate), and an existing account's password and
+// sessions are left untouched.
 func (s *AuthService) completeOAuthLogin(ctx context.Context, identityProvider *store.IdentityProviderMessage, flow state.OAuthFlow, identity *idp.OAuthIdentity, clearFlowCookie *http.Cookie, now time.Time) (*connect.Response[v1pb.CompleteOAuthResponse], error) {
 	result, err := s.oauthStore().ResolveOAuthLogin(ctx, &store.ResolveOAuthLoginInput{Identity: oauthIdentityInput(identity)})
 	if err != nil {
@@ -634,7 +627,7 @@ func (s *AuthService) completeOAuthLogin(ctx context.Context, identityProvider *
 	}
 	if identity.HasGroups {
 		if err := s.syncUserGroups(ctx, user, identity.Groups); err != nil {
-			return nil, err
+			slog.Error("failed to sync user groups after OAuth sign-in", log.WithError(err), slog.Int("user_id", user.ID))
 		}
 		if refreshed, err := s.oauthStore().GetUserByID(ctx, user.ID); err == nil && refreshed != nil && !refreshed.MemberDeleted {
 			user = refreshed
@@ -716,7 +709,7 @@ func (s *AuthService) BindOAuthAccountToExisting(ctx context.Context, req *conne
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("the account choice is not bound to this browser"))
 	}
 	now := s.currentTime()
-	choice, err := s.stateCfg.OAuthChoiceStore.Get(token, browserSecret, now)
+	choice, err := s.stateCfg.OAuthChoiceStore.Take(token, browserSecret, now)
 	if err != nil {
 		return nil, oauthChoiceStoreError(err)
 	}
@@ -725,16 +718,12 @@ func (s *AuthService) BindOAuthAccountToExisting(ctx context.Context, req *conne
 		Identity:    storeIdentityFromChoice(choice),
 	})
 	if err != nil {
+		s.stateCfg.OAuthChoiceStore.Restore(choice, now)
 		return nil, oauthStoreError(err)
-	}
-	// The bind committed; consume the choice so its token cannot be replayed. A
-	// failure here leaves an entry that expires on its own.
-	if _, err := s.stateCfg.OAuthChoiceStore.Consume(token, browserSecret, now); err != nil {
-		slog.Warn("failed to consume the bound OAuth account choice", log.WithError(err))
 	}
 	if choice.Identity.HasGroups {
 		if err := s.syncUserGroups(ctx, caller, choice.Identity.Groups); err != nil {
-			return nil, err
+			slog.Error("failed to sync user groups after OAuth bind", log.WithError(err), slog.Int("user_id", caller.ID))
 		}
 	}
 	workspaceID, err := s.oauthStore().GetWorkspaceID(ctx)
@@ -782,13 +771,13 @@ func (s *AuthService) CreateAccountFromOAuth(ctx context.Context, req *connect.R
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("the account choice is not bound to this browser"))
 	}
 	now := s.currentTime()
-	choice, err := s.stateCfg.OAuthChoiceStore.Get(token, browserSecret, now)
-	if err != nil {
-		return nil, oauthChoiceStoreError(err)
-	}
 	passwordHash, err := randomPasswordHash()
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	choice, err := s.stateCfg.OAuthChoiceStore.Take(token, browserSecret, now)
+	if err != nil {
+		return nil, oauthChoiceStoreError(err)
 	}
 	created, err := s.oauthStore().CreateAccountFromOAuth(ctx, &store.CreateAccountFromOAuthInput{
 		Identity:     storeIdentityFromChoice(choice),
@@ -796,17 +785,13 @@ func (s *AuthService) CreateAccountFromOAuth(ctx context.Context, req *connect.R
 		PasswordHash: passwordHash,
 	})
 	if err != nil {
+		s.stateCfg.OAuthChoiceStore.Restore(choice, now)
 		return nil, oauthStoreError(err)
-	}
-	// The account exists; consume the choice so its token cannot create a second
-	// one. A failure here leaves an entry that expires on its own.
-	if _, err := s.stateCfg.OAuthChoiceStore.Consume(token, browserSecret, now); err != nil {
-		slog.Warn("failed to consume the created OAuth account choice", log.WithError(err))
 	}
 	user := created.User
 	if choice.Identity.HasGroups {
 		if err := s.syncUserGroups(ctx, user, choice.Identity.Groups); err != nil {
-			return nil, err
+			slog.Error("failed to sync user groups after OAuth account creation", log.WithError(err), slog.Int("user_id", user.ID))
 		}
 		if refreshed, err := s.oauthStore().GetUserByID(ctx, user.ID); err == nil && refreshed != nil && !refreshed.MemberDeleted {
 			user = refreshed

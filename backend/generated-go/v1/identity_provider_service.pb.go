@@ -441,12 +441,11 @@ type IdentityProvider struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The display title, e.g. "Acme SSO". The login page shows it on the button.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// The email domain whose users this provider serves, e.g. "example.com". Used
-	// as a fallback when a provider reports an identifier that is not an address:
-	// the login then tries "{identifier}@{domain}". Empty disables the fallback.
+	// Optional descriptive email domain for this provider, e.g. "example.com".
+	// It does not synthesize an address: only a valid email claim returned by the
+	// provider can auto-claim an account or become the new account's address.
 	Domain string `protobuf:"bytes,3,opt,name=domain,proto3" json:"domain,omitempty"`
-	// The protocol. Only OAUTH2 is implemented; the login path rejects anything
-	// else and no other value can be created.
+	// The protocol: OAUTH2 or FEISHU. No other value can be created.
 	Type IdentityProviderType `protobuf:"varint,4,opt,name=type,proto3,enum=metaxisdata.v1.IdentityProviderType" json:"type,omitempty"`
 	// The protocol configuration.
 	Config        *IdentityProviderConfig `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"`
@@ -604,8 +603,8 @@ func (*IdentityProviderConfig_FeishuConfig) isIdentityProviderConfig_Config() {}
 // OAuth2IdentityProviderConfig is an OAuth2 provider's configuration.
 type OAuth2IdentityProviderConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The authorization endpoint the browser is sent to. Not used by the server:
-	// the client builds the authorize URL from it.
+	// The authorization endpoint the browser is sent to. The server builds the
+	// authorize URL from it, including state and the PKCE challenge.
 	AuthUrl string `protobuf:"bytes,1,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"`
 	// The token endpoint. Required.
 	TokenUrl string `protobuf:"bytes,2,opt,name=token_url,json=tokenUrl,proto3" json:"token_url,omitempty"`

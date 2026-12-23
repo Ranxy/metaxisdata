@@ -59,7 +59,8 @@ export declare type ExternalAccount = Message<"metaxisdata.v1.ExternalAccount"> 
   loginEnabled: boolean;
 
   /**
-   * Whether agent channels may recognize the account.
+   * Whether agent channels may recognize the account. Only a Feishu account
+   * can enable recognition; setting it on a generic OAuth2 account is refused.
    *
    * @generated from field: bool recognition_enabled = 7;
    */
@@ -614,7 +615,9 @@ export declare const ExternalAccountService: GenService<{
   /**
    * Update one external account's login or recognition capability. Self-service
    * or an administrator with metaxisdata.users.update. Disabling the last login
-   * method is refused.
+   * method is refused. When both paths are named, they are applied in one
+   * transaction against the final state; a generic OAuth2 account cannot enable
+   * recognition.
    *
    * @generated from rpc metaxisdata.v1.ExternalAccountService.UpdateExternalAccount
    */

@@ -825,12 +825,18 @@ func TestCompleteOAuthChoiceAndCreateAccount(t *testing.T) {
 
 		// A wrong browser cannot cancel somebody else's choice.
 		stateValue, flowCookie = startTestFlow(ctx, t, svc, "acme", v1pb.OAuthIntent_OAUTH_INTENT_LOGIN, "")
-		resp, _, err = completeTestFlow(ctx, t, svc, flowCookie, stateValue)
+		resp, header, err = completeTestFlow(ctx, t, svc, flowCookie, stateValue)
 		require.NoError(t, err)
 		wrongBrowser := connect.NewRequest(&v1pb.CancelOAuthAccountChoiceRequest{Token: resp.GetLogin().GetAccountChoice().GetToken()})
 		wrongBrowser.Header().Set("Cookie", "oauth_choice=not-this-browser")
 		_, err = svc.CancelOAuthAccountChoice(ctx, wrongBrowser)
-		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		require.NoError(t, err, "cancel is idempotent and does not reveal whether the token exists")
+		liveChoiceCookie := findSetCookie(header, auth.OAuthChoiceCookieName)
+		getReq := connect.NewRequest(&v1pb.GetOAuthAccountChoiceRequest{Token: resp.GetLogin().GetAccountChoice().GetToken()})
+		getReq.Header().Set("Cookie", cookieHeader(liveChoiceCookie))
+		live, err := svc.GetOAuthAccountChoice(ctx, getReq)
+		require.NoError(t, err, "the wrong browser must not cancel the real browser's choice")
+		require.Equal(t, resp.GetLogin().GetAccountChoice().GetToken(), live.Msg.GetToken())
 	})
 }
 
@@ -1144,24 +1150,21 @@ func TestValidateOAuthRedirect(t *testing.T) {
 func TestGenericIDPEmailDerivation(t *testing.T) {
 	t.Parallel()
 
-	idp := &store.IdentityProviderMessage{Domain: "Example.com"}
 	for _, tc := range []struct {
 		name       string
 		identifier string
 		want       string
 	}{
 		{"an address claim is used", "Alice@Example.com", "alice@example.com"},
-		{"a non-address identifier uses the configured domain", "alice", "alice@example.com"},
+		{"a non-address identifier is not synthesized into an address", "alice", ""},
 		{"no usable email is empty", "", ""},
 		{"an invalid address with an @ is not appended to", "bad@", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.want, genericIDPEmail(idp, &storepb.IdentityProviderUserInfo{Identifier: tc.identifier}))
+			require.Equal(t, tc.want, genericIDPEmail(&storepb.IdentityProviderUserInfo{Identifier: tc.identifier}))
 		})
 	}
-	noDomain := &store.IdentityProviderMessage{}
-	require.Empty(t, genericIDPEmail(noDomain, &storepb.IdentityProviderUserInfo{Identifier: "alice"}))
 }
 
 func TestNewOAuthAccountName(t *testing.T) {

@@ -98,16 +98,16 @@ func TestOAuthChoiceIsBrowserBoundAndSingleUse(t *testing.T) {
 
 	_, err = store.Get(choice.Token, "another-browser", now.Add(time.Second))
 	require.ErrorIs(t, err, ErrOAuthChoiceBrowserMismatch)
-	_, err = store.Consume(choice.Token, "another-browser", now.Add(time.Second))
+	_, err = store.Take(choice.Token, "another-browser", now.Add(time.Second))
 	require.ErrorIs(t, err, ErrOAuthChoiceBrowserMismatch)
 
-	consumed, err := store.Consume(choice.Token, browserSecret, now.Add(time.Second))
+	consumed, err := store.Take(choice.Token, browserSecret, now.Add(time.Second))
 	require.NoError(t, err)
 	require.Equal(t, choice.Token, consumed.Token)
 	_, err = store.Get(choice.Token, browserSecret, now.Add(2*time.Second))
 	require.ErrorIs(t, err, ErrOAuthChoiceNotFound, "a choice is consumed once")
 
-	_, err = store.Consume(choice.Token, browserSecret, now.Add(2*time.Second))
+	_, err = store.Take(choice.Token, browserSecret, now.Add(2*time.Second))
 	require.ErrorIs(t, err, ErrOAuthChoiceNotFound)
 }
 
@@ -131,8 +131,42 @@ func TestOAuthChoiceExpiresAndCancels(t *testing.T) {
 
 	cancelled, secret, err := store.Create(OAuthChoiceInput{Identity: identity}, now)
 	require.NoError(t, err)
-	require.ErrorIs(t, store.Cancel(cancelled.Token, "another-browser", now), ErrOAuthChoiceBrowserMismatch)
+	require.ErrorIs(t, store.Cancel(cancelled.Token, "another-browser", now), ErrOAuthChoiceNotFound,
+		"a cancel from another browser cannot probe whether the token exists")
 	require.NoError(t, store.Cancel(cancelled.Token, secret, now))
 	_, err = store.Get(cancelled.Token, secret, now)
 	require.ErrorIs(t, err, ErrOAuthChoiceNotFound)
+}
+
+func TestOAuthChoiceTakeAndRestore(t *testing.T) {
+	t.Parallel()
+
+	store := newOAuthChoiceStore()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	choice, secret, err := store.Create(OAuthChoiceInput{
+		ProviderTitle: "Feishu",
+		Identity: OAuthChoiceIdentity{
+			Provider: storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
+			Issuer:   "tenant-1",
+			Subject:  "union-1",
+		},
+	}, now)
+	require.NoError(t, err)
+
+	_, err = store.Take(choice.Token, "another-browser", now)
+	require.ErrorIs(t, err, ErrOAuthChoiceBrowserMismatch)
+	claimed, err := store.Take(choice.Token, secret, now)
+	require.NoError(t, err)
+	require.Equal(t, choice.Token, claimed.Token)
+	_, err = store.Take(choice.Token, secret, now)
+	require.ErrorIs(t, err, ErrOAuthChoiceNotFound, "a claimed choice cannot be taken twice")
+
+	store.Restore(claimed, now.Add(time.Second))
+	again, err := store.Take(choice.Token, secret, now.Add(2*time.Second))
+	require.NoError(t, err)
+	require.Equal(t, claimed.Identity.Subject, again.Identity.Subject)
+
+	store.Restore(again, now.Add(OAuthChoiceTTL))
+	_, err = store.Get(again.Token, secret, now.Add(OAuthChoiceTTL))
+	require.ErrorIs(t, err, ErrOAuthChoiceNotFound, "an expired choice is not restored")
 }

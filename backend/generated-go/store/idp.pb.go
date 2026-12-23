@@ -21,9 +21,9 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// IdentityProviderType is the type of a configured identity provider. Only
-// OAuth2 is implemented: the login path rejects anything else, and
-// IdentityProviderService creates nothing else.
+// IdentityProviderType is the type of a configured identity provider: generic
+// OAuth2 or a Feishu self-built application. The login path rejects anything
+// else, and IdentityProviderService creates nothing else.
 type IdentityProviderType int32
 
 const (
