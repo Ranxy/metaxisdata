@@ -1,6 +1,8 @@
 package agentrunner
 
 import (
+	"context"
+	"errors"
 	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
@@ -70,63 +72,34 @@ type wakeControl struct {
 	// replies. It follows the workspace's Agent sandbox switch, like the owner
 	// conversation's file tools.
 	fileDelivery bool
-	// fileLimits is the workspace's effective file delivery quota for this wake,
-	// resolved by the runner from the data quality settings and copied in at wake
-	// start. The upload tool and the attachment check both read it, so one wake
-	// never enforces two different settings.
-	fileLimits dataquality.AgentFileLimits
-	// reportLimits is the workspace's effective report publication quota for this
-	// wake, resolved the same way as fileLimits.
-	reportLimits dataquality.AgentReportLimits
 	// toolUsage records the model usage a tool call spent inside itself (the triage
 	// drafting call), keyed by tool call id. The engine writes it on the tool's
 	// transcript row so the wake's turns and a tool's nested calls share one ledger.
 	// A drafting call never joins a parallel-safe batch, so this map needs no lock.
 	toolUsage map[string]*llm.Usage
+	// beforeModelCall is the wake's workspace monthly token-limit guard. A tool that
+	// spends model tokens inside itself (the drafting call) runs it before starting;
+	// a refusal stops the wake with token-budget instead of another model call.
+	beforeModelCall func(context.Context) error
+	// tokenBudgetExhausted records that the guard refused a model call during this
+	// wake, so the wake reports token-budget even when the loop ended before another
+	// model turn could observe the refusal.
+	tokenBudgetExhausted bool
 }
 
-// agentFileLimits returns the wake's resolved quota. A control a test or an embedded
-// caller built without one falls back to the server defaults field by field, because
-// a zero is "unset" here and a half-filled struct must not turn a cap into zero
-// (which would refuse every upload or attachment). A quota is never silently
-// unbounded.
-func (c *wakeControl) agentFileLimits() dataquality.AgentFileLimits {
-	limits := dataquality.DefaultAgentFileLimits()
-	if c == nil {
-		return limits
+// checkModelCall runs the workspace token-limit guard before a tool-internal model
+// call and remembers a refusal for the wake outcome.
+func (c *wakeControl) checkModelCall(ctx context.Context) error {
+	if c == nil || c.beforeModelCall == nil {
+		return nil
 	}
-	if c.fileLimits.MaxBytes > 0 {
-		limits.MaxBytes = c.fileLimits.MaxBytes
+	if err := c.beforeModelCall(ctx); err != nil {
+		if errors.Is(err, dataquality.ErrWorkspaceTokenBudgetExhausted) {
+			c.tokenBudgetExhausted = true
+		}
+		return err
 	}
-	if c.fileLimits.MaxAttachmentsPerMessage > 0 {
-		limits.MaxAttachmentsPerMessage = c.fileLimits.MaxAttachmentsPerMessage
-	}
-	if c.fileLimits.MaxUploadsPerWake > 0 {
-		limits.MaxUploadsPerWake = c.fileLimits.MaxUploadsPerWake
-	}
-	if c.fileLimits.DailyFiles > 0 {
-		limits.DailyFiles = c.fileLimits.DailyFiles
-	}
-	if c.fileLimits.DailyBytes > 0 {
-		limits.DailyBytes = c.fileLimits.DailyBytes
-	}
-	return limits
-}
-
-// agentReportLimits returns the wake's resolved report quota, defaulting the
-// fields a zero control left unset.
-func (c *wakeControl) agentReportLimits() dataquality.AgentReportLimits {
-	limits := dataquality.DefaultAgentReportLimits()
-	if c == nil {
-		return limits
-	}
-	if c.reportLimits.DailyCount > 0 {
-		limits.DailyCount = c.reportLimits.DailyCount
-	}
-	if c.reportLimits.DailyBytes > 0 {
-		limits.DailyBytes = c.reportLimits.DailyBytes
-	}
-	return limits
+	return nil
 }
 
 // recordToolUsage keeps one tool's internal model spend for the transcript row the

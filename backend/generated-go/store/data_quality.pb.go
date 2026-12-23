@@ -2234,7 +2234,7 @@ type QualityAgentEnrollmentState int32
 
 const (
 	QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_UNSPECIFIED QualityAgentEnrollmentState = 0
-	// Discovered and waiting for admission (a budget, a person or a dependency).
+	// Discovered and waiting for admission.
 	QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_PENDING QualityAgentEnrollmentState = 1
 	// Admitted: a session exists and is triaging or monitoring the target.
 	QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_ACTIVE QualityAgentEnrollmentState = 2
@@ -8237,7 +8237,7 @@ type QualityAgentEnrollment struct {
 	Priority int32 `protobuf:"varint,8,opt,name=priority,proto3" json:"priority,omitempty"`
 	// Human-readable signals behind the score, for example "rules,failing".
 	PriorityReason string `protobuf:"bytes,9,opt,name=priority_reason,json=priorityReason,proto3" json:"priority_reason,omitempty"`
-	// Why the row is not progressing (a budget, a person or a missing dependency).
+	// Why the row is not progressing.
 	BlockedReason string                 `protobuf:"bytes,10,opt,name=blocked_reason,json=blockedReason,proto3" json:"blocked_reason,omitempty"`
 	SessionId     int64                  `protobuf:"varint,11,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	TriageCount   int32                  `protobuf:"varint,12,opt,name=triage_count,json=triageCount,proto3" json:"triage_count,omitempty"`

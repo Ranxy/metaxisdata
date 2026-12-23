@@ -559,8 +559,8 @@ type DataQualityServiceClient interface {
 	// the background. The owner and administrators may read; it is not audited.
 	GetQualityAgentActivity(context.Context, *connect.Request[v1.GetQualityAgentActivityRequest]) (*connect.Response[v1.QualityAgentActivity], error)
 	// Read one agent's model-token consumption: today's totals and per-session
-	// breakdown, the daily history, the live runtime snapshot, and the hourly budgets
-	// that bound it. The owner and administrators may read; it is a product read, so
+	// breakdown, the daily history, the live runtime snapshot, and the workspace
+	// monthly token limit that bounds it. The owner and administrators may read; it is a product read, so
 	// it is not audited. The counts are provider-reported and are a lower bound, not
 	// a bill.
 	GetQualityAgentUsage(context.Context, *connect.Request[v1.GetQualityAgentUsageRequest]) (*connect.Response[v1.QualityAgentUsage], error)
@@ -578,7 +578,7 @@ type DataQualityServiceClient interface {
 	// record of a check it could not settle by itself; the owner and administrators may read
 	// it to see what the agent is working on and what it has given up on.
 	ListQualityAgentCases(context.Context, *connect.Request[v1.ListQualityAgentCasesRequest]) (*connect.Response[v1.ListQualityAgentCasesResponse], error)
-	// List the writes one agent made to checks, newest first: the ledger behind the write budget
+	// List the writes one agent made to checks, newest first: the applied-write ledger
 	// and the answer to "what has it changed". A case narrows it to one work item's history.
 	ListQualityAgentCaseActions(context.Context, *connect.Request[v1.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1.ListQualityAgentCaseActionsResponse], error)
 	// List one agent's check drafts, newest first: what its target subagents proposed, pending and
@@ -2018,8 +2018,8 @@ type DataQualityServiceHandler interface {
 	// the background. The owner and administrators may read; it is not audited.
 	GetQualityAgentActivity(context.Context, *connect.Request[v1.GetQualityAgentActivityRequest]) (*connect.Response[v1.QualityAgentActivity], error)
 	// Read one agent's model-token consumption: today's totals and per-session
-	// breakdown, the daily history, the live runtime snapshot, and the hourly budgets
-	// that bound it. The owner and administrators may read; it is a product read, so
+	// breakdown, the daily history, the live runtime snapshot, and the workspace
+	// monthly token limit that bounds it. The owner and administrators may read; it is a product read, so
 	// it is not audited. The counts are provider-reported and are a lower bound, not
 	// a bill.
 	GetQualityAgentUsage(context.Context, *connect.Request[v1.GetQualityAgentUsageRequest]) (*connect.Response[v1.QualityAgentUsage], error)
@@ -2037,7 +2037,7 @@ type DataQualityServiceHandler interface {
 	// record of a check it could not settle by itself; the owner and administrators may read
 	// it to see what the agent is working on and what it has given up on.
 	ListQualityAgentCases(context.Context, *connect.Request[v1.ListQualityAgentCasesRequest]) (*connect.Response[v1.ListQualityAgentCasesResponse], error)
-	// List the writes one agent made to checks, newest first: the ledger behind the write budget
+	// List the writes one agent made to checks, newest first: the applied-write ledger
 	// and the answer to "what has it changed". A case narrows it to one work item's history.
 	ListQualityAgentCaseActions(context.Context, *connect.Request[v1.ListQualityAgentCaseActionsRequest]) (*connect.Response[v1.ListQualityAgentCaseActionsResponse], error)
 	// List one agent's check drafts, newest first: what its target subagents proposed, pending and

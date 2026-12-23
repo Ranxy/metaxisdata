@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"context"
+
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/metrics"
 )
@@ -100,6 +102,17 @@ type Config struct {
 
 	// MaxTurns limits the number of LLM calls (default DefaultMaxTurns).
 	MaxTurns int
+
+	// BeforeModelCall runs before every LLM call. A non-nil error ends the loop
+	// with an EventError carrying that error; the quality-agent runner uses it to
+	// enforce the workspace token limit between turns of one wake.
+	BeforeModelCall func(ctx context.Context) error
+
+	// BeforeToolCall runs before a tool batch executes, with the usage of the model
+	// turn that requested it. A non-nil error ends the loop with an EventError
+	// carrying that error; the quality-agent runner uses it to enforce the
+	// workspace token limit before a tool-internal model call starts.
+	BeforeToolCall func(ctx context.Context, turn int, usage *llm.Usage, calls []llm.ToolCall) error
 
 	// MaxConversationBytes limits the conversation kept in memory (default
 	// DefaultMaxConversationBytes).

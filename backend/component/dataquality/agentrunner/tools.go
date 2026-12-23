@@ -309,6 +309,9 @@ func (e *Engine) executeTool(
 		if isCollabSession(session) {
 			return e.collabDraftChecks(ctx, session, agent, arguments, control, callID)
 		}
+		if err := control.checkModelCall(ctx); err != nil {
+			return "", err
+		}
 		content, usage, err := tools.DraftChecks(ctx, agentSession, arguments)
 		// The drafting call is the agent's own model spend even though it happens
 		// inside a tool; the caller writes it on the tool's transcript row.

@@ -241,8 +241,8 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
 
   /**
    * Whether the built-in quality agent runner may run sessions. Off by default:
-   * turning it off stops agent wakes, reports and failure events. Per-agent
-   * budgets and scope live on the agent.
+   * turning it off stops agent wakes, reports and failure events. Scope lives on
+   * the agent; the workspace's single monthly token limit bounds its spend.
    *
    * @generated from field: bool agent_runner_enabled = 15;
    */
@@ -258,48 +258,6 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
   agentSandboxEnabled: boolean;
 
   /**
-   * The largest file one upload may store, in bytes. Zero means the default
-   * (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox
-   * workspace's own single-file read limit (4 MiB), so this setting can only
-   * lower the limit, never raise it.
-   *
-   * @generated from field: int64 agent_file_max_bytes = 32;
-   */
-  agentFileMaxBytes: bigint;
-
-  /**
-   * How many files one owner-visible message may attach. Zero means the default
-   * (5); accepted range 0-20.
-   *
-   * @generated from field: int32 agent_file_max_attachments_per_message = 33;
-   */
-  agentFileMaxAttachmentsPerMessage: number;
-
-  /**
-   * How many files one wake may upload. Zero means the default (5); accepted
-   * range 0-20.
-   *
-   * @generated from field: int32 agent_file_max_uploads_per_wake = 34;
-   */
-  agentFileMaxUploadsPerWake: number;
-
-  /**
-   * How many files one agent may upload in a rolling day. Zero means the default
-   * (20); accepted range 0-500.
-   *
-   * @generated from field: int32 agent_file_daily_file_limit = 35;
-   */
-  agentFileDailyFileLimit: number;
-
-  /**
-   * How many bytes one agent may upload in a rolling day. Zero means the default
-   * (128 MiB); accepted range 0 or 1 MiB-10 GiB.
-   *
-   * @generated from field: int64 agent_file_daily_byte_limit = 36;
-   */
-  agentFileDailyByteLimit: bigint;
-
-  /**
    * Whether the workspace allows anonymous public links to reports. Off by
    * default: a public link is readable by anyone holding it, so an
    * administrator opts in deliberately. Turning it off makes every existing
@@ -308,23 +266,6 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: bool report_public_links_enabled = 37;
    */
   reportPublicLinksEnabled: boolean;
-
-  /**
-   * How many reports one agent may publish in a rolling day. Zero means the
-   * server default (10); accepted range 0-50. A report is persisted forever, so
-   * this quota and explicit deletion are the only growth bounds.
-   *
-   * @generated from field: int32 agent_report_daily_count = 38;
-   */
-  agentReportDailyCount: number;
-
-  /**
-   * How many report bytes one agent may publish in a rolling day. Zero means the
-   * default (32 MiB); accepted range 0 or 1 MiB-256 MiB.
-   *
-   * @generated from field: int64 agent_report_daily_bytes = 39;
-   */
-  agentReportDailyBytes: bigint;
 
   /**
    * The defaults a check's learned baseline falls back to when the check itself
@@ -397,6 +338,17 @@ export declare type DataQualitySetting = Message<"metaxisdata.v1.DataQualitySett
    * @generated from field: bool im_guest_read_only = 48;
    */
   imGuestReadOnly: boolean;
+
+  /**
+   * The workspace's monthly token limit for every quality agent. Zero means the
+   * server default (1,000,000,000). It covers every model call of every agent in
+   * the workspace and resets at the start of each calendar month in time_zone.
+   * Once spent, no further model call starts until an administrator raises the
+   * limit or the month rolls over. Negative values are rejected.
+   *
+   * @generated from field: int64 agent_monthly_token_limit = 49;
+   */
+  agentMonthlyTokenLimit: bigint;
 };
 
 /**

@@ -85,6 +85,79 @@ func TestRunLoopEnforcesMaxTurns(t *testing.T) {
 	require.True(t, IsMaxTurns(lastErr), "the turn limit must be identifiable, not only legible")
 }
 
+// BeforeModelCall is checked before every LLM call, not only at the start of the
+// loop: a guard that trips after the first turn stops the second call and reports
+// its own error instead of making the request.
+func TestRunLoopChecksBeforeEveryModelCall(t *testing.T) {
+	t.Parallel()
+
+	server := toolCallingProvider(t)
+	guardErr := errors.New("the monthly token limit is spent")
+	calls := 0
+	cfg := Config{
+		Provider: llm.ResolvedConfig{BaseURL: server.URL, ModelName: "test-model", APIKey: "key"},
+		MaxTurns: 5,
+		Tools:    []llm.ToolDef{{Type: "function"}},
+		Executor: func(llm.ToolCall) ([]llm.ToolResult, error) {
+			return []llm.ToolResult{{Content: "result"}}, nil
+		},
+		BeforeModelCall: func(context.Context) error {
+			calls++
+			if calls == 2 {
+				return guardErr
+			}
+			return nil
+		},
+	}
+
+	events := collectEvents(t, RunLoop(context.Background(), cfg))
+	require.Equal(t, 2, calls, "the guard runs before the second call too")
+	var reported error
+	for _, event := range events {
+		if event.Type == EventError {
+			reported = event.Error
+		}
+	}
+	require.ErrorIs(t, reported, guardErr)
+}
+
+// BeforeToolCall runs before a tool batch executes, with the model turn that
+// requested it. A refusal ends the loop before the executor runs any tool.
+func TestRunLoopChecksBeforeAToolBatch(t *testing.T) {
+	t.Parallel()
+
+	server := usageAcrossTurnsProvider(t)
+	guardErr := errors.New("the workspace monthly token limit is spent")
+	executorCalls := 0
+	cfg := Config{
+		Provider:     llm.ResolvedConfig{BaseURL: server.URL, ModelName: "test-model", APIKey: "key"},
+		MaxTurns:     5,
+		Tools:        []llm.ToolDef{{Type: "function"}},
+		IncludeUsage: true,
+		Executor: func(llm.ToolCall) ([]llm.ToolResult, error) {
+			executorCalls++
+			return []llm.ToolResult{{Content: "result"}}, nil
+		},
+		BeforeToolCall: func(_ context.Context, turn int, usage *llm.Usage, calls []llm.ToolCall) error {
+			require.Equal(t, 1, turn)
+			require.NotNil(t, usage)
+			require.Equal(t, int64(12), usage.TotalTokens)
+			require.Len(t, calls, 1)
+			return guardErr
+		},
+	}
+
+	events := collectEvents(t, RunLoop(context.Background(), cfg))
+	require.Zero(t, executorCalls, "a refused tool batch must not run")
+	var reported error
+	for _, event := range events {
+		if event.Type == EventError {
+			reported = event.Error
+		}
+	}
+	require.ErrorIs(t, reported, guardErr)
+}
+
 // The conversation the loop keeps is capped: every turn resends it, so one
 // oversized tool result must fail the explanation instead of growing memory and
 // request size without limit. A conversation that lands exactly on the cap is

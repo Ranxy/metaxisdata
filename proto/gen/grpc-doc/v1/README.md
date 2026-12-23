@@ -477,7 +477,6 @@
     - [QualityAgentAdoptionStatus](#metaxisdata-v1-QualityAgentAdoptionStatus)
     - [QualityAgentAnswer](#metaxisdata-v1-QualityAgentAnswer)
     - [QualityAgentAsk](#metaxisdata-v1-QualityAgentAsk)
-    - [QualityAgentBudget](#metaxisdata-v1-QualityAgentBudget)
     - [QualityAgentCase](#metaxisdata-v1-QualityAgentCase)
     - [QualityAgentCaseAction](#metaxisdata-v1-QualityAgentCaseAction)
     - [QualityAgentCheckRef](#metaxisdata-v1-QualityAgentCheckRef)
@@ -493,12 +492,12 @@
     - [QualityAgentSessionContextUsage](#metaxisdata-v1-QualityAgentSessionContextUsage)
     - [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage)
     - [QualityAgentUsage](#metaxisdata-v1-QualityAgentUsage)
-    - [QualityAgentUsageBudget](#metaxisdata-v1-QualityAgentUsageBudget)
     - [QualityAgentUsageDay](#metaxisdata-v1-QualityAgentUsageDay)
     - [QualityAgentUsageLive](#metaxisdata-v1-QualityAgentUsageLive)
     - [QualityAgentUsageSession](#metaxisdata-v1-QualityAgentUsageSession)
     - [QualityAgentUsageTotals](#metaxisdata-v1-QualityAgentUsageTotals)
     - [QualityAgentViewerPermissions](#metaxisdata-v1-QualityAgentViewerPermissions)
+    - [QualityAgentWorkspaceTokenBudget](#metaxisdata-v1-QualityAgentWorkspaceTokenBudget)
     - [QualityBaseline](#metaxisdata-v1-QualityBaseline)
     - [QualityCodeTable](#metaxisdata-v1-QualityCodeTable)
     - [QualityConsumptionGap](#metaxisdata-v1-QualityConsumptionGap)
@@ -5916,16 +5915,9 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | llm_concurrency_limit | [int32](#int32) |  | How many data quality LLM analyses may run at once in this process. Zero means the server default (8); accepted range 1-64. |
 | weekly_digest | [QualityDigestSetting](#metaxisdata-v1-QualityDigestSetting) |  | The weekly data quality digest. The digest is one workspace-level summary delivered through the outbound channels that name NOTIFICATION_TYPE_DATA_QUALITY_DIGEST explicitly; it has no per-recipient inbox copy. A data_quality update that omits this nested message keeps the stored schedule (so a client that predates the digest cannot clear it); sending the message explicitly replaces it, including with enabled=false. |
 | time_zone | [string](#string) |  | The IANA time zone (for example &#34;Asia/Shanghai&#34;) the time variables of check filters and custom SQL are resolved in: ${today}, ${yesterday} and the ${now} family. Empty means UTC. It does not affect a check&#39;s schedule, which belongs to the target. |
-| agent_runner_enabled | [bool](#bool) |  | Whether the built-in quality agent runner may run sessions. Off by default: turning it off stops agent wakes, reports and failure events. Per-agent budgets and scope live on the agent. |
+| agent_runner_enabled | [bool](#bool) |  | Whether the built-in quality agent runner may run sessions. Off by default: turning it off stops agent wakes, reports and failure events. Scope lives on the agent; the workspace&#39;s single monthly token limit bounds its spend. |
 | agent_sandbox_enabled | [bool](#bool) |  | Whether quality agents may use the sandbox workspace (file tools and report publishing). Off by default: agent tool sets do not grow unless an administrator turns it on. |
-| agent_file_max_bytes | [int64](#int64) |  | The largest file one upload may store, in bytes. Zero means the default (4 MiB); accepted range 0 or 64 KiB-4 MiB. The ceiling is the sandbox workspace&#39;s own single-file read limit (4 MiB), so this setting can only lower the limit, never raise it. |
-| agent_file_max_attachments_per_message | [int32](#int32) |  | How many files one owner-visible message may attach. Zero means the default (5); accepted range 0-20. |
-| agent_file_max_uploads_per_wake | [int32](#int32) |  | How many files one wake may upload. Zero means the default (5); accepted range 0-20. |
-| agent_file_daily_file_limit | [int32](#int32) |  | How many files one agent may upload in a rolling day. Zero means the default (20); accepted range 0-500. |
-| agent_file_daily_byte_limit | [int64](#int64) |  | How many bytes one agent may upload in a rolling day. Zero means the default (128 MiB); accepted range 0 or 1 MiB-10 GiB. |
 | report_public_links_enabled | [bool](#bool) |  | Whether the workspace allows anonymous public links to reports. Off by default: a public link is readable by anyone holding it, so an administrator opts in deliberately. Turning it off makes every existing link answer NotFound without revoking it. |
-| agent_report_daily_count | [int32](#int32) |  | How many reports one agent may publish in a rolling day. Zero means the server default (10); accepted range 0-50. A report is persisted forever, so this quota and explicit deletion are the only growth bounds. |
-| agent_report_daily_bytes | [int64](#int64) |  | How many report bytes one agent may publish in a rolling day. Zero means the default (32 MiB); accepted range 0 or 1 MiB-256 MiB. |
 | default_baseline_sensitivity | [QualityBaselineSensitivity](#metaxisdata-v1-QualityBaselineSensitivity) |  | The defaults a check&#39;s learned baseline falls back to when the check itself leaves the policy unset. Zero and UNSPECIFIED each mean the server default (STANDARD sensitivity, a 14-day window, seven observations), so an unset field never narrows the policy a check inherits. |
 | default_baseline_window_days | [int32](#int32) |  |  |
 | default_baseline_min_samples | [int32](#int32) |  |  |
@@ -5935,6 +5927,7 @@ DataQualitySetting configures the data quality subsystem for the workspace.
 | quality_agent_event_retention_days | [int32](#int32) |  | How many days terminal inbound event rows are kept after processing. Zero means the server default (30); accepted range 0-3650. |
 | quality_agent_outbound_retention_days | [int32](#int32) |  | How many days terminal outbound message rows are kept after their last send attempt. Zero means the server default (30); accepted range 0-3650. |
 | im_guest_read_only | [bool](#bool) |  | Whether unlinked members of an internal group may read an agent as a guest when the group binding also allows guests. Off by default. A stored legacy feishu_guest_read_only=true is read as true. |
+| agent_monthly_token_limit | [int64](#int64) |  | The workspace&#39;s monthly token limit for every quality agent. Zero means the server default (1,000,000,000). It covers every model call of every agent in the workspace and resets at the start of each calendar month in time_zone. Once spent, no further model call starts until an administrator raises the limit or the month rolls over. Negative values are rejected. |
 
 
 
@@ -6737,7 +6730,6 @@ they are returned, so a wide text column cannot bloat the response.
 | capabilities | [string](#string) | repeated | Capability ids; at least one is required. |
 | report_schedule | [QualityAgentReportSchedule](#metaxisdata-v1-QualityAgentReportSchedule) |  |  |
 | adoption | [QualityAgentAdoptionSetting](#metaxisdata-v1-QualityAgentAdoptionSetting) |  |  |
-| budget | [QualityAgentBudget](#metaxisdata-v1-QualityAgentBudget) |  |  |
 | start | [bool](#bool) |  | Whether to start the agent immediately; default false keeps it DRAFT. |
 | language | [string](#string) |  | BCP-47 language for owner-visible prose; empty defaults to the owner&#39;s profile language, then en-US. |
 | provider_profile | [string](#string) |  | The LLM provider profile the agent runs on (&#34;llm-provider-profiles/{id}&#34;). Required and set together with provider_model; that profile must currently enable the model. |
@@ -8686,7 +8678,6 @@ an administrator edits. There is no token or external API surface.
 | capabilities | [string](#string) | repeated | Capability ids: &#34;suggest&#34;, &#34;adopt&#34;, &#34;patrol&#34;; extensible server-side. |
 | report_schedule | [QualityAgentReportSchedule](#metaxisdata-v1-QualityAgentReportSchedule) |  |  |
 | adoption | [QualityAgentAdoptionSetting](#metaxisdata-v1-QualityAgentAdoptionSetting) |  |  |
-| budget | [QualityAgentBudget](#metaxisdata-v1-QualityAgentBudget) |  |  |
 | conversation | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentSessions/{session}. The agent&#39;s conversation session, created lazily. |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | language | [string](#string) |  | BCP-47 tag of the language the agent writes owner-visible prose in. Empty follows the owner&#39;s profile language; supported values are en-US and zh-CN. |
@@ -8819,31 +8810,6 @@ requests through their ask link.
 
 
 
-<a name="metaxisdata-v1-QualityAgentBudget"></a>
-
-### QualityAgentBudget
-QualityAgentBudget is one agent&#39;s runtime budget. Zero fields mean the server
-default; the workspace hard caps still apply.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| tokens_per_hour | [int64](#int64) |  |  |
-| wakes_per_hour | [int32](#int32) |  |  |
-| max_concurrent_sessions | [int32](#int32) |  |  |
-| max_new_sessions_per_hour | [int32](#int32) |  |  |
-| max_active_sessions | [int32](#int32) |  |  |
-| conversation_messages_per_hour | [int32](#int32) |  |  |
-| repair_max_per_day | [int32](#int32) |  | How many writes to checks the agent may make per rolling day, across its whole scope. This is the ceiling that stops &#34;repair, freeze, reopen, repair&#34; from looping on the agent&#39;s own. |
-| run_max_per_rule_per_day | [int32](#int32) |  | How many immediate runs the agent may request per check per rolling day. A run is its diagnostic, so the ceiling is per check rather than per agent. |
-| max_triage_sessions | [int32](#int32) |  | How many uncovered targets may be triaged at once. Zero uses the server default. |
-| max_new_triage_sessions_per_hour | [int32](#int32) |  | How many uncovered targets may enter triage per hour. Zero uses the server default. |
-
-
-
-
-
-
 <a name="metaxisdata-v1-QualityAgentCase"></a>
 
 ### QualityAgentCase
@@ -8882,7 +8848,7 @@ produce a verdict becomes a case.
 ### QualityAgentCaseAction
 QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
 which definition revision to which, and which execution it planned. Only applied writes are
-recorded — a refused write is a metric, not a spent budget.
+recorded — a refused write is a metric, not a ledger row.
 
 
 | Field | Type | Label | Description |
@@ -9243,29 +9209,6 @@ attributed, so the totals are a lower bound rather than a bill.
 
 
 
-<a name="metaxisdata-v1-QualityAgentUsageBudget"></a>
-
-### QualityAgentUsageBudget
-QualityAgentUsageBudget resolves the configured budgets (zero means the server
-default) and reports the numbers that actually block a subagent.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| tokens_per_hour | [int64](#int64) |  |  |
-| subagent_token_limit | [int64](#int64) |  | tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt from the reserve, so it can still answer the owner. |
-| subagent_tokens_last_hour | [int64](#int64) |  | The subagent spend the ceiling above is enforced against. |
-| wakes_per_hour | [int32](#int32) |  |  |
-| wakes_last_hour | [int32](#int32) |  | Subagent wakes only: the budget counts those, not the lead&#39;s. |
-| retry_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When a budget-blocked session retries. The window is rolling, so spend frees up continuously; this is the retry instant, not a reset of the counters. |
-| writes_per_day | [int32](#int32) |  | The rolling-day write budget: a repair or a control action spends it, a run, a proposal or an escalation does not. writes_last_day is what the agent spent in the last 24 hours. |
-| writes_last_day | [int32](#int32) |  |  |
-
-
-
-
-
-
 <a name="metaxisdata-v1-QualityAgentUsageDay"></a>
 
 ### QualityAgentUsageDay
@@ -9295,8 +9238,8 @@ QualityAgentUsageLive is the runtime snapshot beside the day&#39;s accounting.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | running_sessions | [int32](#int32) |  | Sessions with a live lease right now, the lead included. |
-| blocked_sessions | [int32](#int32) |  | Blocked sessions that are not currently leased: a session retrying inside its budget window is not parked. |
-| budget | [QualityAgentUsageBudget](#metaxisdata-v1-QualityAgentUsageBudget) |  |  |
+| blocked_sessions | [int32](#int32) |  | Blocked sessions that are not currently leased. |
+| workspace_token_budget | [QualityAgentWorkspaceTokenBudget](#metaxisdata-v1-QualityAgentWorkspaceTokenBudget) |  | The workspace&#39;s monthly quality-agent token limit and its month-to-date spend. |
 
 
 
@@ -9366,6 +9309,26 @@ It is computed on every read and never stored.
 | can_manage_group_bindings | [bool](#bool) |  | The caller may suspend or revoke group bindings as an emergency action. |
 | can_approve_group_bindings | [bool](#bool) |  | The caller may approve a pending group binding. The owner, or an administrator when the agent has no active owner. |
 | can_approve_action_approvals | [bool](#bool) |  | The caller may approve or deny an action approval. The current owner, or an administrator when the agent has no active owner. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-QualityAgentWorkspaceTokenBudget"></a>
+
+### QualityAgentWorkspaceTokenBudget
+QualityAgentWorkspaceTokenBudget is the one workspace-wide spend limit all
+quality agents share. The window is the calendar month in the workspace check
+time zone.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| limit | [int64](#int64) |  | Effective monthly limit; zero in the stored setting means the server default. |
+| used | [int64](#int64) |  | Tokens all quality agents in the workspace spent since period_start. |
+| period_start | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | First instant of the current month in the workspace check time zone. |
+| resets_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | First instant of the next month, when the limit resets. |
 
 
 
@@ -11381,7 +11344,7 @@ UpdateQualityAgentRequest replaces the masked configuration fields.
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | quality_agent | [QualityAgent](#metaxisdata-v1-QualityAgent) |  |  |
-| update_mask | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | Fields to replace: display_name, description, owner, language, databases, capabilities, provider_profile, provider_model, report_schedule, adoption, budget. |
+| update_mask | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | Fields to replace: display_name, description, owner, language, databases, capabilities, provider_profile, provider_model, report_schedule, adoption. |
 
 
 
@@ -11593,8 +11556,8 @@ QualityAgentAskStatus is the ask&#39;s lifecycle.
 <a name="metaxisdata-v1-QualityAgentCaseActionKind"></a>
 
 ### QualityAgentCaseActionKind
-QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check, so it
-spends no repair budget; it is listed because &#34;what did the agent decide&#34; is part of the record.
+QualityAgentCaseActionKind is the write one ledger row records. A proposal writes no check; it is
+listed because &#34;what did the agent decide&#34; is part of the record.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |
@@ -12607,12 +12570,12 @@ The report includes real sample values from failed checks (capped), so it is a w
 | CreateQualityAgent | [CreateQualityAgentRequest](#metaxisdata-v1-CreateQualityAgentRequest) | [CreateQualityAgentResponse](#metaxisdata-v1-CreateQualityAgentResponse) | Create an internal quality agent with its runtime configuration. The agent&#39;s service-account principal exists only as the IAM/audit actor for the in-process runner; there is no external bearer-token surface. Administrator only. |
 | GetQualityAgent | [GetQualityAgentRequest](#metaxisdata-v1-GetQualityAgentRequest) | [QualityAgent](#metaxisdata-v1-QualityAgent) | Read one agent with its runtime configuration. |
 | GetQualityAgentActivity | [GetQualityAgentActivityRequest](#metaxisdata-v1-GetQualityAgentActivityRequest) | [QualityAgentActivity](#metaxisdata-v1-QualityAgentActivity) | Read what an agent&#39;s lead conversation is doing right now: whether a wake is in flight, which phase it is in, why it is idle, and how many targets are working in the background. The owner and administrators may read; it is not audited. |
-| GetQualityAgentUsage | [GetQualityAgentUsageRequest](#metaxisdata-v1-GetQualityAgentUsageRequest) | [QualityAgentUsage](#metaxisdata-v1-QualityAgentUsage) | Read one agent&#39;s model-token consumption: today&#39;s totals and per-session breakdown, the daily history, the live runtime snapshot, and the hourly budgets that bound it. The owner and administrators may read; it is a product read, so it is not audited. The counts are provider-reported and are a lower bound, not a bill. |
+| GetQualityAgentUsage | [GetQualityAgentUsageRequest](#metaxisdata-v1-GetQualityAgentUsageRequest) | [QualityAgentUsage](#metaxisdata-v1-QualityAgentUsage) | Read one agent&#39;s model-token consumption: today&#39;s totals and per-session breakdown, the daily history, the live runtime snapshot, and the workspace monthly token limit that bounds it. The owner and administrators may read; it is a product read, so it is not audited. The counts are provider-reported and are a lower bound, not a bill. |
 | SendQualityAgentMessage | [SendQualityAgentMessageRequest](#metaxisdata-v1-SendQualityAgentMessageRequest) | [QualityAgentSessionMessage](#metaxisdata-v1-QualityAgentSessionMessage) | Append the owner&#39;s message to the agent&#39;s conversation and wake it. Only the agent&#39;s owner may send; administrators may read but not talk. |
 | ListQualityAgentConversationMessages | [ListQualityAgentConversationMessagesRequest](#metaxisdata-v1-ListQualityAgentConversationMessagesRequest) | [ListQualityAgentConversationMessagesResponse](#metaxisdata-v1-ListQualityAgentConversationMessagesResponse) | Read the agent&#39;s front-office conversation. The owner and administrators may read; only the owner may send. It pages like a work-session transcript: the newest page first, after_seq to poll for new replies, before_seq to walk older history while a live reply appends rows. |
 | ListQualityAgentReports | [ListQualityAgentReportsRequest](#metaxisdata-v1-ListQualityAgentReportsRequest) | [ListQualityAgentReportsResponse](#metaxisdata-v1-ListQualityAgentReportsResponse) | List one agent&#39;s patrol reports, newest period first. |
 | ListQualityAgentCases | [ListQualityAgentCasesRequest](#metaxisdata-v1-ListQualityAgentCasesRequest) | [ListQualityAgentCasesResponse](#metaxisdata-v1-ListQualityAgentCasesResponse) | List one agent&#39;s work items, the ones still open first. A case is the agent&#39;s durable record of a check it could not settle by itself; the owner and administrators may read it to see what the agent is working on and what it has given up on. |
-| ListQualityAgentCaseActions | [ListQualityAgentCaseActionsRequest](#metaxisdata-v1-ListQualityAgentCaseActionsRequest) | [ListQualityAgentCaseActionsResponse](#metaxisdata-v1-ListQualityAgentCaseActionsResponse) | List the writes one agent made to checks, newest first: the ledger behind the write budget and the answer to &#34;what has it changed&#34;. A case narrows it to one work item&#39;s history. |
+| ListQualityAgentCaseActions | [ListQualityAgentCaseActionsRequest](#metaxisdata-v1-ListQualityAgentCaseActionsRequest) | [ListQualityAgentCaseActionsResponse](#metaxisdata-v1-ListQualityAgentCaseActionsResponse) | List the writes one agent made to checks, newest first: the applied-write ledger and the answer to &#34;what has it changed&#34;. A case narrows it to one work item&#39;s history. |
 | ListQualityAgentDrafts | [ListQualityAgentDraftsRequest](#metaxisdata-v1-ListQualityAgentDraftsRequest) | [ListQualityAgentDraftsResponse](#metaxisdata-v1-ListQualityAgentDraftsResponse) | List one agent&#39;s check drafts, newest first: what its target subagents proposed, pending and already decided. It is the review queue&#39;s rows filtered by proposing agent, not a second queue, so a draft listed here is the same proposal a reviewer decides there. The owner and administrators may read. The read deliberately does not require the suggest permission the review queue asks for: approving a draft does not require it either, and an owner who could approve without being able to see what they were approving was the reason this read exists. |
 | ListQualityAgentRequests | [ListQualityAgentRequestsRequest](#metaxisdata-v1-ListQualityAgentRequestsRequest) | [ListQualityAgentRequestsResponse](#metaxisdata-v1-ListQualityAgentRequestsResponse) | List one agent&#39;s decision requests. The owner and administrators may read; the requests are written by the agent&#39;s own tools. |
 | GetQualityAgentDecisionRequest | [GetQualityAgentDecisionRequestRequest](#metaxisdata-v1-GetQualityAgentDecisionRequestRequest) | [QualityAgentRequest](#metaxisdata-v1-QualityAgentRequest) | Read one decision request. |

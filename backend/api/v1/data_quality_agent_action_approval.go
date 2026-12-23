@@ -212,9 +212,6 @@ func (s *DataQualityService) planRunAgentAction(ctx context.Context, agent *stor
 	if rule.State != storepb.QualityRuleState_QUALITY_RULE_STATE_ENABLED {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the check is paused, so it cannot run"))
 	}
-	if err := s.requireAgentRunBudget(ctx, agent, rule.ID); err != nil {
-		return nil, err
-	}
 	policy, err := s.agentPolicy(ctx, agent, openCase.TargetGUID)
 	if err != nil {
 		return nil, err
@@ -222,7 +219,7 @@ func (s *DataQualityService) planRunAgentAction(ctx context.Context, agent *stor
 	plan := qualityAgentCaseActionPlan(openCase, rule, policy)
 	plan.Summary = fmt.Sprintf("Run check %s now", qualityAgentCheckLabel(rule))
 	plan.Impact = "Plans one immediate execution; the check's verdict closes or advances the case."
-	plan.Risk = "Executes the check and spends one run from the agent's daily run budget for this check."
+	plan.Risk = "Executes the check now."
 	return plan, nil
 }
 
@@ -298,9 +295,6 @@ func (s *DataQualityService) planRepairAgentAction(ctx context.Context, agent *s
 			"the change would turn failing runs into passes (%s), so it is not a repair; propose it instead",
 			strings.Join(replay.Loosened, ", ")))
 	}
-	if err := s.requireAgentRepairBudget(ctx, agent); err != nil {
-		return nil, err
-	}
 	plan := qualityAgentCaseActionPlan(openCase, rule, policy)
 	if field != "" {
 		current := qualityAgentConfigFieldValue(rule.Config, field)
@@ -310,7 +304,7 @@ func (s *DataQualityService) planRepairAgentAction(ctx context.Context, agent *s
 		plan.Summary = fmt.Sprintf("Change %s on check %s from %s to %s",
 			field, qualityAgentCheckLabel(rule), qualityAgentValueOrUnset(current), request.Value)
 		plan.Impact = "Rewrites the check definition; a verification run follows."
-		plan.Risk = "Changes what the check accepts or how it measures; the agent's daily repair budget is spent and the next run verifies it."
+		plan.Risk = "Changes what the check accepts or how it measures; the next run verifies it."
 		return plan, nil
 	}
 	plan.CurrentValue = qualityAgentSchemaSnapshotSummary(rule.Config)
@@ -320,7 +314,7 @@ func (s *DataQualityService) planRepairAgentAction(ctx context.Context, agent *s
 	}
 	plan.Summary = fmt.Sprintf("Align check %s column snapshot with the registry", qualityAgentCheckLabel(rule))
 	plan.Impact = "Updates the check's expected column snapshot so it can run against the current registry."
-	plan.Risk = "Rewrites the check definition's column snapshot; the agent's daily repair budget is spent and the next run verifies it."
+	plan.Risk = "Rewrites the check definition's column snapshot; the next run verifies it."
 	return plan, nil
 }
 
@@ -361,14 +355,11 @@ func (s *DataQualityService) planControlAgentAction(ctx context.Context, agent *
 	if !verdict.Allowed {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New(verdict.Reason))
 	}
-	if err := s.requireAgentRepairBudget(ctx, agent); err != nil {
-		return nil, err
-	}
 	plan := qualityAgentCaseActionPlan(openCase, rule, policy)
 	plan.ControlAction = action
 	plan.Summary = fmt.Sprintf("Pause check %s", qualityAgentCheckLabel(rule))
 	plan.Impact = "Pauses the check and escalates its case so a person decides whether to resume, archive or replace it."
-	plan.Risk = "The check stops running immediately; the agent's daily repair budget is spent."
+	plan.Risk = "The check stops running immediately; the case escalates for a person to decide."
 	return plan, nil
 }
 
@@ -529,9 +520,9 @@ func qualityAgentCaseActionPlan(openCase *store.QualityAgentCaseMessage, rule *s
 }
 
 // ExecuteQualityAgentActionApproval runs one claimed approval exactly once. It
-// re-validates the frozen plan and the owner's budget before applying it; a
-// changed plan is STALE, a budget or validation refusal is FAILED. A transient
-// error is returned so the runner retries after the claim lease.
+// re-validates the frozen plan before applying it; a changed plan is STALE and a
+// validation refusal is FAILED. A transient error is returned so the runner
+// retries after the claim lease.
 func (s *DataQualityService) ExecuteQualityAgentActionApproval(ctx context.Context, approval *store.QualityAgentActionApprovalMessage) error {
 	if approval == nil || approval.ID == 0 {
 		return common.Errorf(common.Invalid, "an action approval is required")

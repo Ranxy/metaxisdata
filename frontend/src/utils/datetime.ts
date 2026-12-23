@@ -14,6 +14,8 @@ export interface DateTimeFormatOptions {
   /** `short` renders a month name (`Sep`) instead of a zero-padded number (`09`). */
   month?: "2-digit" | "short";
   seconds?: boolean;
+  /** An IANA zone to render the instant in; omitted uses the browser's zone. */
+  timeZone?: string;
   /** Returned when the value is missing or unparsable. Defaults to `-`. */
   fallback?: string;
 }
@@ -83,6 +85,7 @@ export function formatDateTime(
     hour: "2-digit",
     minute: "2-digit",
     ...(options.seconds ? { second: "2-digit" } : {}),
+    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
     hour12: false,
   }).format(date);
 }

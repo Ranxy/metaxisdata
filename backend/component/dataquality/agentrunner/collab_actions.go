@@ -177,6 +177,9 @@ func (e *Engine) collabDraftChecks(ctx context.Context, session *store.QualityAg
 	if err != nil {
 		return "", err
 	}
+	if err := control.checkModelCall(ctx); err != nil {
+		return "", err
+	}
 	content, usage, draftErr := e.agentTools().DraftChecks(ctx, targetSession, cleaned)
 	if control != nil {
 		control.recordToolUsage(callID, usage)

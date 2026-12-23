@@ -29,7 +29,6 @@ func TestParseQualityAgentConfigDefaults(t *testing.T) {
 	require.Equal(t, store.QualityAgentAdoptionModeActive, config.AdoptionMode)
 	require.InDelta(t, 0.7, config.AdoptionConfidenceThreshold, 1e-9)
 	require.Equal(t, int32(10), config.AdoptionMaxPerDay)
-	require.Equal(t, int32(60), config.ConversationMessagesPerHour)
 	require.Empty(t, config.Language, "an omitted language follows the owner")
 }
 
@@ -165,7 +164,6 @@ func TestApplyQualityAgentUpdateKeepsUnmaskedFields(t *testing.T) {
 		ProviderModel:               "reasoner",
 		AdoptionConfidenceThreshold: 0.7,
 		AdoptionMaxPerDay:           10,
-		ConversationMessagesPerHour: 60,
 	}
 	next, databases, err := applyQualityAgentUpdate(&v1pb.QualityAgent{
 		Capabilities: []string{"suggest", "patrol"},
@@ -212,7 +210,6 @@ func TestConvertQualityAgentToV1(t *testing.T) {
 		AdoptionMode:                store.QualityAgentAdoptionModeActive,
 		AdoptionConfidenceThreshold: 0.7,
 		AdoptionMaxPerDay:           10,
-		ConversationMessagesPerHour: 60,
 	}
 	view := convertQualityAgentToV1("ws", agent, []string{"instances/i/databases/d"})
 	require.Equal(t, "workspaces/ws/qualityAgents/abc", view.GetName())

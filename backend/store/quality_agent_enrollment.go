@@ -550,44 +550,6 @@ func (s *Store) ListPendingTriageQualityAgentEnrollments(ctx context.Context, wo
 	return enrollments, nil
 }
 
-// CountActiveTriageQualityAgentEnrollments counts the triage targets currently holding
-// a slot. Monitor targets have their own, effectively unlimited, existence.
-func (s *Store) CountActiveTriageQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64) (int, error) {
-	var total int
-	// A session parked for a person (needs-human, restart-limit) must not keep a triage
-	// slot. Only a session that can still run counts; a retryable budget block does,
-	// because the window will reopen.
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quality_agent_enrollment e
-		JOIN quality_agent_session s ON s.id = e.session_id
-		WHERE e.workspace_id = $1 AND e.agent_id = $2
-			AND e.state = $3 AND e.mode = $4 AND s.archived_at IS NULL
-			AND (s.state = $5 OR (s.state = $6 AND s.blocked_code = ANY($7)))`,
-		workspaceID, agentID,
-		int16(storepb.QualityAgentEnrollmentState_QUALITY_AGENT_ENROLLMENT_STATE_ACTIVE),
-		int16(storepb.QualityAgentSessionMode_QUALITY_AGENT_SESSION_MODE_TRIAGE),
-		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_ENABLED),
-		int16(storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED),
-		pq.Array(retryableSessionBlockedCodes())).Scan(&total); err != nil {
-		return 0, errors.Wrap(err, "failed to count the active triage enrollments")
-	}
-	return total, nil
-}
-
-// CountQualityAgentTriageStartsSince counts the targets that entered triage in a
-// window. Counting session activity instead let a previously triaged target's event
-// wake consume the hourly admission rate and starve the real queue.
-func (s *Store) CountQualityAgentTriageStartsSince(ctx context.Context, agentID int64, since time.Time) (int, error) {
-	var total int
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quality_agent_enrollment
-		WHERE agent_id = $1 AND triage_started_at IS NOT NULL AND triage_started_at > $2`,
-		agentID, since).Scan(&total); err != nil {
-		return 0, errors.Wrap(err, "failed to count the triage starts")
-	}
-	return total, nil
-}
-
 // ListDueDormantQualityAgentEnrollments returns dormant rows whose review is due.
 func (s *Store) ListDueDormantQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64, now time.Time, limit int) ([]*QualityAgentEnrollmentMessage, error) {
 	if limit <= 0 {

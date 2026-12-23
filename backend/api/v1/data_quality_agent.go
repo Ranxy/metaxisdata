@@ -41,7 +41,6 @@ func (s *DataQualityService) CreateQualityAgent(ctx context.Context, req *connec
 		Capabilities:    req.Msg.GetCapabilities(),
 		ReportSchedule:  req.Msg.GetReportSchedule(),
 		Adoption:        req.Msg.GetAdoption(),
-		Budget:          req.Msg.GetBudget(),
 		ProviderProfile: req.Msg.GetProviderProfile(),
 		ProviderModel:   req.Msg.GetProviderModel(),
 	})

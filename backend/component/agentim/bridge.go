@@ -386,8 +386,8 @@ func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.Quality
 	if receiveErr == nil {
 		return EventOutcome{}, nil
 	}
-	// A permanent refusal on a channel turn (hourly budget, a closed or
-	// multi-part ask) must reach the owner as a short message instead of
+	// A permanent refusal on a channel turn (the workspace token limit, a closed
+	// or multi-part ask) must reach the owner as a short message instead of
 	// retrying forever. A storage or concurrency error is retried.
 	code := connect.CodeOf(receiveErr)
 	switch code {
@@ -395,8 +395,10 @@ func (b *Bridge) processOwnerMessage(ctx context.Context, channel *store.Quality
 		connect.CodePermissionDenied, connect.CodeResourceExhausted, connect.CodeAlreadyExists:
 		reply := "I could not accept that message. Open metaxisdata to continue this conversation."
 		switch code {
-		case connect.CodeResourceExhausted:
-			reply = "The agent reached its hourly message limit. Please try again later."
+		case connect.CodeFailedPrecondition:
+			if strings.Contains(receiveErr.Error(), dataquality.ErrWorkspaceTokenBudgetExhausted.Error()) {
+				reply = "The workspace reached its monthly agent token limit. Ask an administrator to raise it in metaxisdata, or try again next month."
+			}
 		case connect.CodePermissionDenied:
 			reply = "Only the agent's owner may send direct messages to this bot."
 		case connect.CodeInvalidArgument:

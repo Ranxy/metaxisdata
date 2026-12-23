@@ -786,7 +786,7 @@ func (t *AgentTools) GetTableContext(ctx context.Context, session AgentSession) 
 // DraftChecks drafts checks for the target from the model's intent and columns.
 // It returns the tool result and the drafting call's model usage separately: the
 // result is what the model sees, while the usage belongs on the tool's transcript
-// row so the agent's token ledger and its hourly budget both count the call.
+// row so the agent's token ledger and the workspace budget read both count the call.
 func (t *AgentTools) DraftChecks(ctx context.Context, session AgentSession, arguments string) (string, *llm.Usage, error) {
 	if t.deps.DraftChecks == nil {
 		return "", nil, errors.New("check drafting is not configured in this process")

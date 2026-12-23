@@ -8,7 +8,6 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
-	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
@@ -158,7 +157,7 @@ func askQuestionParameters() map[string]any {
 		"questions": map[string]any{
 			"type":        "array",
 			"minItems":    1,
-			"maxItems":    dataquality.MaxAgentFileMaxAttachments,
+			"maxItems":    maxAskQuestions,
 			"description": "the decisions to put to the owner. Related decisions may share one ask; each question names its own requests when it decides a subset.",
 			"items": map[string]any{
 				"type":       "object",
@@ -399,7 +398,7 @@ func targetToolSpecs() []toolSpec {
 		},
 		{
 			name: "block_session",
-			description: "Park this session on an infrastructure failure only: a spend or wake budget, a transient internal error, a concurrency " +
+			description: "Park this session on an infrastructure failure only: a spent workspace token limit, a transient internal error, or a concurrency " +
 				"limit. The same code must persist for three consecutive wakes before the session parks. A decision about a check goes to " +
 				"escalate_case instead, because a parked session stops every target it covers.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
@@ -599,7 +598,7 @@ func conversationToolSpecs() []toolSpec {
 			description: "Tell the owner one settled update on a wake that was not an owner question. Use it only for the final conclusion of the current investigation, with every claim backed by a tool result read in this wake; do not use it for progress, for a hypothesis, or for a correction you have not verified. A wake delivers at most one owner message.",
 			parameters: map[string]any{"type": "object", "properties": map[string]any{
 				"message": map[string]any{"type": "string", "description": "what to tell the owner; may be empty when files are attached"},
-				"files":   deliverableFilesParameters("File ids returned by upload_workspace_file, in the order the owner should see them. The workspace's per-message limit applies (5 by default). The message may be empty when files are given."),
+				"files":   deliverableFilesParameters("File ids returned by upload_workspace_file, in the order the owner should see them. A message carries at most 20 files. The message may be empty when files are given."),
 			}},
 			meta: internalMeta(),
 		},
@@ -719,7 +718,7 @@ func collabToolSpecs() []toolSpec {
 				"files": map[string]any{
 					"type":        "array",
 					"maxItems":    20,
-					"description": "optional generated files to attach; each is {name, content}. The workspace's per-message file limit (5 by default) applies, with at most 256 KiB per file and 512 KiB total. Files require reply_to to a linked workspace member's request message.",
+					"description": "optional generated files to attach; each is {name, content}. A reply carries at most 20 files, at most 256 KiB per file and 512 KiB total. Files require reply_to to a linked workspace member's request message.",
 					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{

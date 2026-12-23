@@ -878,12 +878,39 @@ func TestQualityAgentCollabSessionAndCountersStore(t *testing.T) {
 	require.Equal(t, collab.ID, again.ID)
 
 	// The collab wake hint makes the group lane due without touching a running
-	// lease or a blocked session.
+	// lease. A retryable block is advanced so the runner re-checks it; a
+	// non-retryable block stays parked.
 	require.NoError(t, testEnv.Store.WakeQualityAgentCollabSession(ctx, workspaceID, agentID, time.Now().UTC()))
 	due, err := testEnv.Store.GetQualityAgentCollabSession(ctx, agentID)
 	require.NoError(t, err)
 	require.NotNil(t, due.NextWakeAt)
 	require.False(t, due.NextWakeAt.After(time.Now().UTC().Add(time.Second)))
+
+	future := time.Now().UTC().Add(time.Hour)
+	blocked, applied, err := testEnv.Store.UpdateQualityAgentSessionState(ctx, collab.ResourceID, due.Revision,
+		storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED,
+		"token-budget", "the workspace reached its monthly agent token limit", &future)
+	require.NoError(t, err)
+	require.True(t, applied)
+	require.NotNil(t, blocked)
+	require.NoError(t, testEnv.Store.WakeQualityAgentCollabSession(ctx, workspaceID, agentID, time.Now().UTC()))
+	retried, err := testEnv.Store.GetQualityAgentCollabSession(ctx, agentID)
+	require.NoError(t, err)
+	require.Equal(t, "token-budget", retried.BlockedCode)
+	require.NotNil(t, retried.NextWakeAt)
+	require.False(t, retried.NextWakeAt.After(time.Now().UTC().Add(time.Second)))
+
+	guarded, applied, err := testEnv.Store.UpdateQualityAgentSessionState(ctx, collab.ResourceID, retried.Revision,
+		storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED,
+		"wake-guard", "this subagent exceeded its wake guard", nil)
+	require.NoError(t, err)
+	require.True(t, applied)
+	require.NotNil(t, guarded)
+	require.NoError(t, testEnv.Store.WakeQualityAgentCollabSession(ctx, workspaceID, agentID, time.Now().UTC()))
+	parked, err := testEnv.Store.GetQualityAgentCollabSession(ctx, agentID)
+	require.NoError(t, err)
+	require.Equal(t, "wake-guard", parked.BlockedCode)
+	require.Nil(t, parked.NextWakeAt, "a non-retryable block is not advanced")
 
 	lead, err := testEnv.Store.GetQualityAgentConversation(ctx, agentID)
 	require.NoError(t, err)
@@ -896,6 +923,9 @@ func TestQualityAgentCollabSessionAndCountersStore(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, leadDue)
 
+	since := time.Now().UTC().Add(-time.Hour)
+	beforeTokens, err := testEnv.Store.SumQualityAgentWorkspaceTokensSince(ctx, workspaceID, since)
+	require.NoError(t, err)
 	_, err = testEnv.Store.AppendQualityAgentTranscriptMessage(ctx, &store.QualityAgentTranscriptMessage{
 		SessionID:      collab.ID,
 		WorkspaceID:    workspaceID,
@@ -908,14 +938,10 @@ func TestQualityAgentCollabSessionAndCountersStore(t *testing.T) {
 		IdempotencyKey: "collab-wake:1",
 	})
 	require.NoError(t, err)
-	since := time.Now().UTC().Add(-time.Hour)
-	wakes, err := testEnv.Store.CountQualityAgentCollabWakesSince(ctx, workspaceID, agentID, since)
+	wakes, err := testEnv.Store.CountQualityAgentSessionWakesSinceForSession(ctx, collab.ID, since)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), wakes)
-	tokens, err := testEnv.Store.SumQualityAgentCollabTokensSince(ctx, workspaceID, agentID, since)
+	afterTokens, err := testEnv.Store.SumQualityAgentWorkspaceTokensSince(ctx, workspaceID, since)
 	require.NoError(t, err)
-	require.Equal(t, int64(120), tokens)
-	subagentTokens, err := testEnv.Store.SumQualityAgentSubagentTokensSince(ctx, workspaceID, agentID, since)
-	require.NoError(t, err)
-	require.Zero(t, subagentTokens, "group spend is not counted as subagent spend")
+	require.Equal(t, int64(120), afterTokens-beforeTokens, "the workspace limit includes group-lane spend")
 }

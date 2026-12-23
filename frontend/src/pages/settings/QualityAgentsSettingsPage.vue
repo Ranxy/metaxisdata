@@ -64,24 +64,53 @@
             {{ t("common.retry") }}
           </Button>
         </template>
-        <!-- The switch is only rendered once its value was read. Before that
-             (and after a failed read) a click would write a default-filled
-             data_quality message over the stored settings. -->
-        <div
-          v-else-if="settingLoaded"
-          class="flex items-start gap-3"
-        >
-          <Checkbox
-            id="qa-runner-enabled"
-            :checked="!switches.runnerEnabled"
-            :disabled="!canManage || savingSwitch"
-            @update:checked="saveSwitch('runner', $event !== true)"
-          />
-          <div>
-            <Label for="qa-runner-enabled">{{ t("qualityAgents.pauseAll") }}</Label>
-            <p class="text-sm text-muted-foreground">{{ t("qualityAgents.pauseAllHint") }}</p>
+        <!-- The switch and the token limit are only rendered once their values
+             were read. Before that (and after a failed read) a click would
+             write a default-filled data_quality message over the stored
+             settings. -->
+        <template v-else-if="settingLoaded">
+          <div class="flex items-start gap-3">
+            <Checkbox
+              id="qa-runner-enabled"
+              :checked="!switches.runnerEnabled"
+              :disabled="!canManage || savingSwitch || savingTokenLimit"
+              @update:checked="saveSwitch('runner', $event !== true)"
+            />
+            <div>
+              <Label for="qa-runner-enabled">{{ t("qualityAgents.pauseAll") }}</Label>
+              <p class="text-sm text-muted-foreground">{{ t("qualityAgents.pauseAllHint") }}</p>
+            </div>
           </div>
-        </div>
+          <div class="flex flex-wrap items-start gap-3 border-t pt-3">
+            <div class="min-w-0 flex-1">
+              <FormField
+                id="qa-monthly-token-limit"
+                v-model="tokenLimitInput"
+                type="text"
+                class="max-w-xs tabular-nums"
+                autocomplete="off"
+                inputmode="numeric"
+                :disabled="!canManage || savingTokenLimit || savingSwitch"
+                :label="t('qualityAgents.monthlyTokenLimit')"
+                :hint="t('qualityAgents.monthlyTokenLimitHint')"
+                :error="tokenLimitError"
+                @keyup.enter="saveTokenLimit"
+              />
+            </div>
+            <Button
+              size="sm"
+              class="mt-7 shrink-0"
+              :disabled="!canSaveTokenLimit"
+              @click="saveTokenLimit"
+            >
+              <Loader2
+                v-if="savingTokenLimit"
+                class="mr-2 h-4 w-4 animate-spin"
+              />
+              {{ t("qualityAgents.monthlyTokenLimitSave") }}
+            </Button>
+          </div>
+        </template>
       </CardContent>
     </Card>
 
@@ -816,105 +845,6 @@
           </label>
         </div>
 
-        <div
-          role="group"
-          aria-labelledby="qa-budget-label"
-          class="space-y-2 rounded-md border p-3"
-        >
-          <Label id="qa-budget-label">{{ t("qualityAgents.budgetSection") }}</Label>
-          <p class="text-xs text-muted-foreground">{{ t("qualityAgents.budgetHint") }}</p>
-          <div class="grid gap-3 sm:grid-cols-3">
-            <div class="space-y-1">
-              <Label for="qa-budget-tokens">{{ t("qualityAgents.budgetTokens") }}</Label>
-              <Input
-                id="qa-budget-tokens"
-                v-model.number="form.budgetTokensPerHour"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-budget-wakes">{{ t("qualityAgents.budgetWakes") }}</Label>
-              <Input
-                id="qa-budget-wakes"
-                v-model.number="form.budgetWakesPerHour"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-budget-concurrency">{{ t("qualityAgents.budgetConcurrency") }}</Label>
-              <Input
-                id="qa-budget-concurrency"
-                v-model.number="form.budgetMaxConcurrentSessions"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-budget-triage-concurrency">{{ t("qualityAgents.budgetTriageSessions") }}</Label>
-              <Input
-                id="qa-budget-triage-concurrency"
-                v-model.number="form.budgetMaxTriageSessions"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-budget-triage-rate">{{ t("qualityAgents.budgetNewTriageSessions") }}</Label>
-              <Input
-                id="qa-budget-triage-rate"
-                v-model.number="form.budgetMaxNewTriageSessionsPerHour"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-budget-conversation">{{ t("qualityAgents.budgetConversation") }}</Label>
-              <Input
-                id="qa-budget-conversation"
-                v-model.number="form.budgetConversationMessagesPerHour"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-budget-repairs">{{ t("qualityAgents.budgetRepairs") }}</Label>
-              <Input
-                id="qa-budget-repairs"
-                v-model.number="form.budgetRepairMaxPerDay"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-              />
-            </div>
-            <div class="space-y-1">
-              <Label for="qa-budget-runs">{{ t("qualityAgents.budgetRunsPerRule") }}</Label>
-              <Input
-                id="qa-budget-runs"
-                v-model.number="form.budgetRunMaxPerRulePerDay"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-              />
-            </div>
-          </div>
-        </div>
-
         <template #footer>
           <div class="w-full space-y-3">
             <Alert
@@ -1030,7 +960,7 @@ import {
   RefreshCcw,
   Search,
 } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   createQualityAgent,
@@ -1080,6 +1010,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import FormField from "@/components/ui/form-field/FormField.vue";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -1105,7 +1036,6 @@ import {
   type QualityAgent,
   QualityAgentAdoptionMode,
   QualityAgentAdoptionSettingSchema,
-  QualityAgentBudgetSchema,
   QualityAgentReportFrequency,
   QualityAgentReportScheduleSchema,
   QualityAgentSchema,
@@ -1200,6 +1130,27 @@ const providerOptions = ref<ProviderOption[]>([]);
 const profilesLoaded = ref(false);
 const profilesError = ref(false);
 const dataQualityLoaded = ref(false);
+const savingTokenLimit = ref(false);
+const tokenLimitInput = ref("");
+const tokenLimitSaved = ref("");
+const tokenLimitError = ref("");
+/** The largest value the server's int64 field accepts. */
+const MAX_TOKEN_LIMIT = 9_223_372_036_854_775_807n;
+
+const tokenLimitDirty = computed(
+  () => tokenLimitInput.value.trim() !== tokenLimitSaved.value
+);
+const canSaveTokenLimit = computed(
+  () =>
+    canManage.value &&
+    dataQualityLoaded.value &&
+    !settingLoading.value &&
+    !settingError.value &&
+    settingLoaded.value &&
+    !savingTokenLimit.value &&
+    !savingSwitch.value &&
+    tokenLimitDirty.value
+);
 
 interface DatabaseGroup {
   instance: string;
@@ -1279,16 +1230,6 @@ const form = ref({
   adoptionConfidence: 0.7,
   adoptionAllowCritical: false,
   adoptionRuleTypes: [] as number[],
-  budgetTokensPerHour: 0,
-  budgetWakesPerHour: 0,
-  budgetMaxConcurrentSessions: 0,
-  budgetMaxNewSessionsPerHour: 0,
-  budgetMaxActiveSessions: 0,
-  budgetMaxTriageSessions: 0,
-  budgetMaxNewTriageSessionsPerHour: 0,
-  budgetConversationMessagesPerHour: 60,
-  budgetRepairMaxPerDay: 0,
-  budgetRunMaxPerRulePerDay: 0,
 });
 
 const modelOptions = computed(() =>
@@ -1556,11 +1497,17 @@ async function loadSetting() {
     switches.value = {
       runnerEnabled: dataQuality.value.agentRunnerEnabled,
     };
+    tokenLimitInput.value = String(dataQuality.value.agentMonthlyTokenLimit);
+    tokenLimitSaved.value = tokenLimitInput.value;
+    tokenLimitError.value = "";
     settingLoaded.value = true;
   } catch (err) {
     dataQuality.value = create(DataQualitySettingSchema, {});
     dataQualityLoaded.value = false;
     switches.value = { runnerEnabled: false };
+    tokenLimitInput.value = "";
+    tokenLimitSaved.value = "";
+    tokenLimitError.value = "";
     settingError.value = formatError(err, "qualityAgents.settingLoadFailed");
   } finally {
     settingLoading.value = false;
@@ -1650,9 +1597,22 @@ async function saveSwitch(kind: "runner", value: boolean) {
     !dataQualityLoaded.value ||
     settingLoading.value ||
     settingError.value ||
-    !settingLoaded.value
+    !settingLoaded.value ||
+    savingTokenLimit.value
   ) {
     return;
+  }
+  // The whole data_quality message goes out under one mask, so a dirty limit
+  // belongs in this save too: leaving it out would drop the edit and still
+  // report "saved". An unusable limit stops the switch rather than lose either.
+  const limitDirty = tokenLimitDirty.value;
+  const text = tokenLimitInput.value;
+  if (limitDirty) {
+    const error = tokenLimitErrorFor(text);
+    if (error) {
+      tokenLimitError.value = error;
+      return;
+    }
   }
   savingSwitch.value = true;
   try {
@@ -1660,11 +1620,17 @@ async function saveSwitch(kind: "runner", value: boolean) {
     if (kind === "runner") {
       next.agentRunnerEnabled = value;
     }
+    if (limitDirty) {
+      next.agentMonthlyTokenLimit = text === "" ? 0n : BigInt(text);
+    }
     const updated = await updateDataQualitySetting(next);
     dataQuality.value = updated.dataQuality ?? next;
     switches.value = {
       runnerEnabled: dataQuality.value.agentRunnerEnabled,
     };
+    tokenLimitInput.value = String(dataQuality.value.agentMonthlyTokenLimit);
+    tokenLimitSaved.value = tokenLimitInput.value;
+    tokenLimitError.value = "";
     notify.success(t("qualityAgents.saved"));
   } catch (err) {
     notify.error(formatError(err));
@@ -1672,6 +1638,66 @@ async function saveSwitch(kind: "runner", value: boolean) {
     savingSwitch.value = false;
   }
 }
+
+/** The inline message for a token-limit input, or empty when it is usable. */
+function tokenLimitErrorFor(value: string): string {
+  // Validate the raw text: the form keeps what the user typed, so "1,000",
+  // " 100 ", "1e9" or a fraction must be refused instead of silently coerced.
+  if (value === "") {
+    return "";
+  }
+  if (!/^\d+$/.test(value)) {
+    return t("qualityAgents.monthlyTokenLimitInvalid");
+  }
+  return BigInt(value) <= MAX_TOKEN_LIMIT
+    ? ""
+    : t("qualityAgents.monthlyTokenLimitTooLarge");
+}
+
+async function saveTokenLimit() {
+  // The button is disabled while clean, but Enter can still call this.
+  if (!tokenLimitDirty.value) {
+    return;
+  }
+  // A failed or unfinished setting read leaves `dataQuality` at its defaults;
+  // writing those would clear the workspace's other data quality settings.
+  if (
+    !canManage.value ||
+    !dataQualityLoaded.value ||
+    settingLoading.value ||
+    settingError.value ||
+    !settingLoaded.value ||
+    savingTokenLimit.value ||
+    savingSwitch.value
+  ) {
+    return;
+  }
+  const text = tokenLimitInput.value;
+  const error = tokenLimitErrorFor(text);
+  if (error) {
+    tokenLimitError.value = error;
+    return;
+  }
+  tokenLimitError.value = "";
+  savingTokenLimit.value = true;
+  try {
+    const next = create(DataQualitySettingSchema, { ...dataQuality.value });
+    next.agentMonthlyTokenLimit = text === "" ? 0n : BigInt(text);
+    const updated = await updateDataQualitySetting(next);
+    dataQuality.value = updated.dataQuality ?? next;
+    tokenLimitInput.value = String(dataQuality.value.agentMonthlyTokenLimit);
+    tokenLimitSaved.value = tokenLimitInput.value;
+    notify.success(t("qualityAgents.saved"));
+  } catch (err) {
+    notify.error(formatError(err));
+  } finally {
+    savingTokenLimit.value = false;
+  }
+}
+
+watch(tokenLimitInput, () => {
+  tokenLimitError.value = "";
+});
 
 function openCreate() {
   editingAgent.value = undefined;
@@ -1699,16 +1725,6 @@ function openCreate() {
     adoptionConfidence: 0.7,
     adoptionAllowCritical: false,
     adoptionRuleTypes: [],
-    budgetTokensPerHour: 0,
-    budgetWakesPerHour: 0,
-    budgetMaxConcurrentSessions: 0,
-    budgetMaxNewSessionsPerHour: 0,
-    budgetMaxActiveSessions: 0,
-    budgetMaxTriageSessions: 0,
-    budgetMaxNewTriageSessionsPerHour: 0,
-    budgetConversationMessagesPerHour: 60,
-    budgetRepairMaxPerDay: 0,
-    budgetRunMaxPerRulePerDay: 0,
   };
   overlapAcknowledged.value = false;
   databaseSearch.value = "";
@@ -1740,18 +1756,6 @@ function openEdit(agent: QualityAgent) {
     adoptionConfidence: agent.adoption?.confidenceThreshold || 0.7,
     adoptionAllowCritical: agent.adoption?.allowCritical ?? false,
     adoptionRuleTypes: [...(agent.adoption?.ruleTypes ?? [])],
-    budgetTokensPerHour: Number(agent.budget?.tokensPerHour ?? 0n),
-    budgetWakesPerHour: agent.budget?.wakesPerHour ?? 0,
-    budgetMaxConcurrentSessions: agent.budget?.maxConcurrentSessions ?? 0,
-    budgetMaxNewSessionsPerHour: agent.budget?.maxNewSessionsPerHour ?? 0,
-    budgetMaxActiveSessions: agent.budget?.maxActiveSessions ?? 0,
-    budgetMaxTriageSessions: agent.budget?.maxTriageSessions ?? 0,
-    budgetMaxNewTriageSessionsPerHour:
-      agent.budget?.maxNewTriageSessionsPerHour ?? 0,
-    budgetConversationMessagesPerHour:
-      agent.budget?.conversationMessagesPerHour ?? 60,
-    budgetRepairMaxPerDay: agent.budget?.repairMaxPerDay ?? 0,
-    budgetRunMaxPerRulePerDay: agent.budget?.runMaxPerRulePerDay ?? 0,
   };
   overlapAcknowledged.value = false;
   databaseSearch.value = "";
@@ -1833,24 +1837,6 @@ async function submitEdit() {
       maxPerDay: form.value.adoptionMaxPerDay,
       allowCritical: form.value.adoptionAllowCritical,
     });
-    next.budget = create(QualityAgentBudgetSchema, {
-      tokensPerHour: BigInt(
-        Math.max(0, Number(form.value.budgetTokensPerHour) || 0)
-      ),
-      wakesPerHour: Number(form.value.budgetWakesPerHour) || 0,
-      maxConcurrentSessions:
-        Number(form.value.budgetMaxConcurrentSessions) || 0,
-      maxNewSessionsPerHour:
-        Number(form.value.budgetMaxNewSessionsPerHour) || 0,
-      maxActiveSessions: Number(form.value.budgetMaxActiveSessions) || 0,
-      maxTriageSessions: Number(form.value.budgetMaxTriageSessions) || 0,
-      maxNewTriageSessionsPerHour:
-        Number(form.value.budgetMaxNewTriageSessionsPerHour) || 0,
-      conversationMessagesPerHour:
-        Number(form.value.budgetConversationMessagesPerHour) || 0,
-      repairMaxPerDay: Number(form.value.budgetRepairMaxPerDay) || 0,
-      runMaxPerRulePerDay: Number(form.value.budgetRunMaxPerRulePerDay) || 0,
-    });
     const paths = [
       "display_name",
       "description",
@@ -1859,7 +1845,6 @@ async function submitEdit() {
       "capabilities",
       "report_schedule",
       "adoption",
-      "budget",
     ];
     // Only write the pair when it actually changed. Resending the value this dialog loaded
     // would revert a provider change another administrator made meanwhile.
@@ -1934,24 +1919,6 @@ async function submitCreate() {
             allowCritical: form.value.adoptionAllowCritical,
           }
         : { mode: QualityAgentAdoptionMode.OFF },
-      budget: {
-        tokensPerHour: BigInt(
-          Math.max(0, Number(form.value.budgetTokensPerHour) || 0)
-        ),
-        wakesPerHour: Number(form.value.budgetWakesPerHour) || 0,
-        maxConcurrentSessions:
-          Number(form.value.budgetMaxConcurrentSessions) || 0,
-        maxNewSessionsPerHour:
-          Number(form.value.budgetMaxNewSessionsPerHour) || 0,
-        maxActiveSessions: Number(form.value.budgetMaxActiveSessions) || 0,
-        maxTriageSessions: Number(form.value.budgetMaxTriageSessions) || 0,
-        maxNewTriageSessionsPerHour:
-          Number(form.value.budgetMaxNewTriageSessionsPerHour) || 0,
-        conversationMessagesPerHour:
-          Number(form.value.budgetConversationMessagesPerHour) || 0,
-        repairMaxPerDay: Number(form.value.budgetRepairMaxPerDay) || 0,
-        runMaxPerRulePerDay: Number(form.value.budgetRunMaxPerRulePerDay) || 0,
-      },
     };
     await createQualityAgent({
       config,

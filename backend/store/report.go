@@ -203,24 +203,6 @@ func (s *Store) DeletePendingReport(ctx context.Context, reportID int64) error {
 	return nil
 }
 
-// CountAgentReportsSince counts one agent's reports and bytes created since a
-// cutoff. It is the agent report quota's read: every row counts, READY or not,
-// deleted or not, so deleting a report inside the window cannot refill the day's
-// budget.
-func (s *Store) CountAgentReportsSince(ctx context.Context, agentID int64, since time.Time) (int64, int64, error) {
-	if agentID <= 0 {
-		return 0, 0, nil
-	}
-	var count, bytes int64
-	if err := s.GetDB().QueryRowContext(ctx, `
-		SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM report
-		WHERE agent_id = $1 AND source = $2 AND created_at >= $3`,
-		agentID, ReportSourceAgent, since).Scan(&count, &bytes); err != nil {
-		return 0, 0, errors.Wrap(err, "failed to count the agent's reports")
-	}
-	return count, bytes, nil
-}
-
 // GetReportByID reads one report by its numeric id; nil means absent.
 func (s *Store) GetReportByID(ctx context.Context, reportID int64) (*ReportMessage, error) {
 	if reportID <= 0 {

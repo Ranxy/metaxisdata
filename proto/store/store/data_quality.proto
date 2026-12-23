@@ -1294,7 +1294,7 @@ enum QualityAgentActivityState {
 // when the row is admitted.
 enum QualityAgentEnrollmentState {
   QUALITY_AGENT_ENROLLMENT_STATE_UNSPECIFIED = 0;
-  // Discovered and waiting for admission (a budget, a person or a dependency).
+  // Discovered and waiting for admission.
   QUALITY_AGENT_ENROLLMENT_STATE_PENDING = 1;
   // Admitted: a session exists and is triaging or monitoring the target.
   QUALITY_AGENT_ENROLLMENT_STATE_ACTIVE = 2;
@@ -1472,7 +1472,7 @@ message QualityAgentEnrollment {
   int32 priority = 8;
   // Human-readable signals behind the score, for example "rules,failing".
   string priority_reason = 9;
-  // Why the row is not progressing (a budget, a person or a missing dependency).
+  // Why the row is not progressing.
   string blocked_reason = 10;
   int64 session_id = 11;
   int32 triage_count = 12;

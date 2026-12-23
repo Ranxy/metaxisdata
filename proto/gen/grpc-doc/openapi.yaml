@@ -6131,8 +6131,7 @@ paths:
                   in: query
                   description: |-
                     Fields to replace: display_name, description, owner, language, databases,
-                     capabilities, provider_profile, provider_model, report_schedule, adoption,
-                     budget.
+                     capabilities, provider_profile, provider_model, report_schedule, adoption.
                   schema:
                     type: string
                     format: field-mask
@@ -6473,7 +6472,7 @@ paths:
             tags:
                 - DataQualityService
             description: |-
-                List the writes one agent made to checks, newest first: the ledger behind the write budget
+                List the writes one agent made to checks, newest first: the applied-write ledger
                  and the answer to "what has it changed". A case narrows it to one work item's history.
             operationId: DataQualityService_ListQualityAgentCaseActions
             parameters:
@@ -7315,8 +7314,8 @@ paths:
                 - DataQualityService
             description: |-
                 Read one agent's model-token consumption: today's totals and per-session
-                 breakdown, the daily history, the live runtime snapshot, and the hourly budgets
-                 that bound it. The owner and administrators may read; it is a product read, so
+                 breakdown, the daily history, the live runtime snapshot, and the workspace
+                 monthly token limit that bounds it. The owner and administrators may read; it is a product read, so
                  it is not audited. The counts are provider-reported and are a lower bound, not
                  a bill.
             operationId: DataQualityService_GetQualityAgentUsage
@@ -12466,8 +12465,6 @@ components:
                     $ref: '#/components/schemas/QualityAgentReportSchedule'
                 adoption:
                     $ref: '#/components/schemas/QualityAgentAdoptionSetting'
-                budget:
-                    $ref: '#/components/schemas/QualityAgentBudget'
                 start:
                     type: boolean
                     description: Whether to start the agent immediately; default false keeps it DRAFT.
@@ -12849,47 +12846,17 @@ components:
                     type: boolean
                     description: |-
                         Whether the built-in quality agent runner may run sessions. Off by default:
-                         turning it off stops agent wakes, reports and failure events. Per-agent
-                         budgets and scope live on the agent.
+                         turning it off stops agent wakes, reports and failure events. Scope lives on
+                         the agent; the workspace's single monthly token limit bounds its spend.
                 agentSandboxEnabled:
                     type: boolean
                     description: |-
                         Whether quality agents may use the sandbox workspace (file tools and
                          report publishing). Off by default: agent tool sets do not grow unless an
                          administrator turns it on.
-                agentFileMaxBytes:
-                    type: string
-                    description: |-
-                        The stored file delivery quotas; zero means the server default. Kept field
-                         for field in step with the v1 DataQualitySetting, because the setting
-                         service converts between the two shapes field by field.
-
-                         Largest file one upload may store, bytes (default 4 MiB, range 64 KiB-4 MiB).
-                agentFileMaxAttachmentsPerMessage:
-                    type: integer
-                    description: Files one owner-visible message may attach (default 5, range 1-20).
-                    format: int32
-                agentFileMaxUploadsPerWake:
-                    type: integer
-                    description: Files one wake may upload (default 5, range 1-20).
-                    format: int32
-                agentFileDailyFileLimit:
-                    type: integer
-                    description: Files one agent may upload per rolling day (default 20, range 1-500).
-                    format: int32
-                agentFileDailyByteLimit:
-                    type: string
-                    description: Bytes one agent may upload per rolling day (default 128 MiB, range 1 MiB-10 GiB).
                 reportPublicLinksEnabled:
                     type: boolean
                     description: Whether the workspace allows anonymous public links to reports (default off).
-                agentReportDailyCount:
-                    type: integer
-                    description: Reports one agent may publish per rolling day (default 10, range 1-50).
-                    format: int32
-                agentReportDailyBytes:
-                    type: string
-                    description: Report bytes one agent may publish per rolling day (default 32 MiB, range 1 MiB-256 MiB).
                 defaultBaselineSensitivity:
                     enum:
                         - QUALITY_BASELINE_SENSITIVITY_UNSPECIFIED
@@ -12945,6 +12912,12 @@ components:
                         Whether unlinked members of an internal group may read an agent as a guest
                          when the group binding also allows guests. Off by default. A stored legacy
                          feishu_guest_read_only=true is read as true.
+                agentMonthlyTokenLimit:
+                    type: string
+                    description: |-
+                        The workspace's monthly token limit for every quality agent; zero reads as the
+                         server default and the API rejects negative values. Mirrors
+                         metaxisdata.v1.DataQualitySetting.
             description: |-
                 DataQualitySetting is the stored form of the data quality settings; it mirrors
                  metaxisdata.v1.DataQualitySetting.
@@ -17082,8 +17055,6 @@ components:
                     $ref: '#/components/schemas/QualityAgentReportSchedule'
                 adoption:
                     $ref: '#/components/schemas/QualityAgentAdoptionSetting'
-                budget:
-                    $ref: '#/components/schemas/QualityAgentBudget'
                 conversation:
                     type: string
                     description: |-
@@ -17631,49 +17602,6 @@ components:
             description: |-
                 QualityAgentAskDetail reports one owner-facing question from the lead. The client
                  renders the prose; the server stores only identities and the bounded text.
-        QualityAgentBudget:
-            type: object
-            properties:
-                tokensPerHour:
-                    type: string
-                wakesPerHour:
-                    type: integer
-                    format: int32
-                maxConcurrentSessions:
-                    type: integer
-                    format: int32
-                maxNewSessionsPerHour:
-                    type: integer
-                    format: int32
-                maxActiveSessions:
-                    type: integer
-                    format: int32
-                conversationMessagesPerHour:
-                    type: integer
-                    format: int32
-                repairMaxPerDay:
-                    type: integer
-                    description: |-
-                        How many writes to checks the agent may make per rolling day, across its whole scope. This is
-                         the ceiling that stops "repair, freeze, reopen, repair" from looping on the agent's own.
-                    format: int32
-                runMaxPerRulePerDay:
-                    type: integer
-                    description: |-
-                        How many immediate runs the agent may request per check per rolling day. A run is its
-                         diagnostic, so the ceiling is per check rather than per agent.
-                    format: int32
-                maxTriageSessions:
-                    type: integer
-                    description: How many uncovered targets may be triaged at once. Zero uses the server default.
-                    format: int32
-                maxNewTriageSessionsPerHour:
-                    type: integer
-                    description: How many uncovered targets may enter triage per hour. Zero uses the server default.
-                    format: int32
-            description: |-
-                QualityAgentBudget is one agent's runtime budget. Zero fields mean the server
-                 default; the workspace hard caps still apply.
         QualityAgentCase:
             type: object
             properties:
@@ -17801,7 +17729,7 @@ components:
             description: |-
                 QualityAgentCaseAction is one write an agent made to one check: what it did, to which field, from
                  which definition revision to which, and which execution it planned. Only applied writes are
-                 recorded — a refused write is a metric, not a spent budget.
+                 recorded — a refused write is a metric, not a ledger row.
         QualityAgentChannel:
             type: object
             properties:
@@ -18820,45 +18748,6 @@ components:
                  a compaction call, or the drafting call inside draft_checks. A provider that
                  reported no usage contributes zero, and a failed or dropped call may not be
                  attributed, so the totals are a lower bound rather than a bill.
-        QualityAgentUsageBudget:
-            type: object
-            properties:
-                tokensPerHour:
-                    type: string
-                subagentTokenLimit:
-                    type: string
-                    description: |-
-                        tokens_per_hour * 4 / 5: the enforced subagent ceiling. The lead is exempt
-                         from the reserve, so it can still answer the owner.
-                subagentTokensLastHour:
-                    type: string
-                    description: The subagent spend the ceiling above is enforced against.
-                wakesPerHour:
-                    type: integer
-                    format: int32
-                wakesLastHour:
-                    type: integer
-                    description: 'Subagent wakes only: the budget counts those, not the lead''s.'
-                    format: int32
-                retryAt:
-                    type: string
-                    description: |-
-                        When a budget-blocked session retries. The window is rolling, so spend frees
-                         up continuously; this is the retry instant, not a reset of the counters.
-                    format: date-time
-                writesPerDay:
-                    type: integer
-                    description: |-
-                        The rolling-day write budget: a repair or a control action spends it, a run, a
-                         proposal or an escalation does not. writes_last_day is what the agent spent in
-                         the last 24 hours.
-                    format: int32
-                writesLastDay:
-                    type: integer
-                    format: int32
-            description: |-
-                QualityAgentUsageBudget resolves the configured budgets (zero means the server
-                 default) and reports the numbers that actually block a subagent.
         QualityAgentUsageDay:
             type: object
             properties:
@@ -18889,12 +18778,12 @@ components:
                     format: int32
                 blockedSessions:
                     type: integer
-                    description: |-
-                        Blocked sessions that are not currently leased: a session retrying inside its
-                         budget window is not parked.
+                    description: Blocked sessions that are not currently leased.
                     format: int32
-                budget:
-                    $ref: '#/components/schemas/QualityAgentUsageBudget'
+                workspaceTokenBudget:
+                    allOf:
+                        - $ref: '#/components/schemas/QualityAgentWorkspaceTokenBudget'
+                    description: The workspace's monthly quality-agent token limit and its month-to-date spend.
             description: QualityAgentUsageLive is the runtime snapshot beside the day's accounting.
         QualityAgentUsageSession:
             type: object
@@ -19001,6 +18890,27 @@ components:
             description: |-
                 QualityAgentViewerPermissions is what the calling user may do with one agent.
                  It is computed on every read and never stored.
+        QualityAgentWorkspaceTokenBudget:
+            type: object
+            properties:
+                limit:
+                    type: string
+                    description: Effective monthly limit; zero in the stored setting means the server default.
+                used:
+                    type: string
+                    description: Tokens all quality agents in the workspace spent since period_start.
+                periodStart:
+                    type: string
+                    description: First instant of the current month in the workspace check time zone.
+                    format: date-time
+                resetsAt:
+                    type: string
+                    description: First instant of the next month, when the limit resets.
+                    format: date-time
+            description: |-
+                QualityAgentWorkspaceTokenBudget is the one workspace-wide spend limit all
+                 quality agents share. The window is the calendar month in the workspace check
+                 time zone.
         QualityBaseline:
             type: object
             properties:

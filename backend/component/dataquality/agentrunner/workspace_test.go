@@ -15,7 +15,6 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
 	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
-	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
@@ -450,9 +449,9 @@ func uploadWorkspaceTestFile(t *testing.T, engine *Engine, session *store.Qualit
 	return payload
 }
 
-// fileTestControl is a wake control with the server default file quota.
+// fileTestControl is a fresh wake control for the fixed file caps.
 func fileTestControl() *wakeControl {
-	return &wakeControl{wake: 2, fileLimits: dataquality.DefaultAgentFileLimits()}
+	return &wakeControl{wake: 2}
 }
 
 // ownerMessages lists the owner-visible assistant rows of a transcript.
@@ -519,91 +518,47 @@ func TestUploadPerWakeCap(t *testing.T) {
 	writeWorkspaceTestFile(t, engine, session, "a.md", "a")
 	writeWorkspaceTestFile(t, engine, session, "b.md", "b")
 
-	limits := dataquality.DefaultAgentFileLimits()
-	limits.MaxUploadsPerWake = 1
-	control := &wakeControl{wake: 2, fileLimits: limits}
+	// The nineteenth upload is still admitted; the one that would reach the cap is
+	// refused and writes no file row.
+	control := &wakeControl{wake: 2, uploads: agentFileMaxUploadsPerWake - 1}
 	uploadWorkspaceTestFile(t, engine, session, control, "a.md")
+	require.Equal(t, agentFileMaxUploadsPerWake, control.uploads)
 
 	_, err := engine.uploadWorkspaceFile(context.Background(), session, `{"path":"b.md"}`, control)
 	var toolErr *tool.Error
 	require.ErrorAs(t, err, &toolErr)
 	require.Equal(t, tool.CodeInvalidArgument, toolErr.Code)
-	require.Contains(t, err.Error(), "this wake already uploaded its maximum number of files (1)")
-	require.Len(t, stores.files, 1)
+	require.Contains(t, err.Error(), fmt.Sprintf("this wake already uploaded its maximum number of files (%d)", agentFileMaxUploadsPerWake))
+	require.Equal(t, int64(1), countFileRows(stores), "a refused upload writes no file row")
 }
 
-// A retried upload is resolved before the quotas: after the first call spent the last
-// file of the day, the retry must return the row it already wrote, not be refused
-// because the retry itself would add nothing to the budget.
-func TestUploadRetryIsNotRefusedByASpentQuota(t *testing.T) {
+// A retried upload is resolved before the per-wake counter: even when the counter is
+// already at its ceiling, the retry returns the row it already wrote and charges no
+// second upload.
+func TestUploadRetryIsNotCountedTwice(t *testing.T) {
 	t.Parallel()
 
 	engine, stores, _ := newWorkspaceFileEngine(t, nil)
 	session := fileTestSession()
 	writeWorkspaceTestFile(t, engine, session, "results.csv", "a,b\n1,2\n")
 
-	limits := dataquality.DefaultAgentFileLimits()
-	limits.MaxUploadsPerWake = 1
-	limits.DailyFiles = 1
-	control := &wakeControl{wake: 2, fileLimits: limits}
+	control := fileTestControl()
 	first := uploadWorkspaceTestFile(t, engine, session, control, "results.csv")
 	require.Equal(t, 1, control.uploads)
 	require.Equal(t, int64(1), countFileRows(stores))
 
-	// The retry runs in a fresh control for the same wake, exactly like a wake the
-	// engine restarted after a crash: its counters are zero, the budget is spent.
-	retryControl := &wakeControl{wake: 2, fileLimits: limits}
+	// The retry runs in a fresh control whose counter is already at the per-wake cap,
+	// like a wake the engine restarted after a crash.
+	retryControl := &wakeControl{wake: 2, uploads: agentFileMaxUploadsPerWake}
 	retried := uploadWorkspaceTestFile(t, engine, session, retryControl, "results.csv")
 
 	require.Equal(t, first.File, retried.File)
 	require.Equal(t, int64(1), countFileRows(stores), "the retry wrote no second row")
-	require.Equal(t, 0, retryControl.uploads, "returning an existing file charges no upload")
+	require.Equal(t, agentFileMaxUploadsPerWake, retryControl.uploads, "returning an existing file charges no upload")
 }
 
 func countFileRows(stores *fakeStore) int64 {
 	return int64(len(stores.files))
-}
-
-// The rolling-day budget refuses the upload with an actionable message instead of
-// letting the model retry a call that cannot succeed.
-func TestUploadDailyQuotaRefusesWithResourceExhausted(t *testing.T) {
-	t.Parallel()
-
-	countLimits := dataquality.DefaultAgentFileLimits()
-	countLimits.DailyFiles = 1
-	byteLimits := dataquality.DefaultAgentFileLimits()
-	byteLimits.DailyBytes = 10
-
-	for _, testCase := range []struct {
-		label      string
-		limits     dataquality.AgentFileLimits
-		priorBytes int64
-	}{
-		{label: "daily file count", limits: countLimits, priorBytes: 0},
-		{label: "daily byte budget", limits: byteLimits, priorBytes: 6},
-	} {
-		t.Run(testCase.label, func(t *testing.T) {
-			t.Parallel()
-			engine, stores, _ := newWorkspaceFileEngine(t, nil)
-			session := fileTestSession()
-			writeWorkspaceTestFile(t, engine, session, "data.csv", "0123456789")
-
-			stores.files = append(stores.files, &store.QualityAgentFile{
-				ID: 1, ResourceID: "prior", AgentID: session.AgentID, SessionID: session.ID,
-				SizeBytes: testCase.priorBytes, CreatedAt: time.Now().UTC(),
-			})
-			stores.nextFileID = 1
-
-			control := &wakeControl{wake: 2, fileLimits: testCase.limits}
-			_, err := engine.uploadWorkspaceFile(context.Background(), session, `{"path":"data.csv"}`, control)
-			var toolErr *tool.Error
-			require.ErrorAs(t, err, &toolErr)
-			require.Equal(t, tool.CodeResourceExhausted, toolErr.Code)
-			require.Contains(t, err.Error(), "daily upload budget is spent")
-			require.Contains(t, err.Error(), "deliver files uploaded earlier")
-			require.Len(t, stores.files, 1, "a refused upload writes no file row")
-		})
-	}
 }
 
 // Uploading stores the bytes but shows the owner nothing; only attaching the id to
@@ -689,21 +644,21 @@ func TestReplyOwnerIdempotencyIncludesFiles(t *testing.T) {
 	require.Equal(t, second.File, common.FormatQualityAgentFile("ws", owner[1].Attachments[0].ResourceID))
 }
 
-// One owner message carries at most the workspace's attachment bound; the refusal
-// names the limit instead of silently dropping files.
+// One owner message carries at most the fixed attachment limit; the refusal names
+// the limit instead of silently dropping files.
 func TestReplyOwnerAttachmentCap(t *testing.T) {
 	t.Parallel()
 
 	engine, stores, _ := newWorkspaceFileEngine(t, nil)
 	session := fileTestSession()
-	limits := dataquality.DefaultAgentFileLimits()
-	limits.MaxUploadsPerWake = limits.MaxAttachmentsPerMessage + 1
-	control := &wakeControl{wake: 2, fileLimits: limits}
-	addresses := make([]string, 0, limits.MaxAttachmentsPerMessage+1)
-	for index := 0; index <= limits.MaxAttachmentsPerMessage; index++ {
+	control := &wakeControl{wake: 2}
+	addresses := make([]string, 0, agentFileMaxAttachmentsPerMessage+1)
+	for index := 0; index <= agentFileMaxAttachmentsPerMessage; index++ {
 		name := fmt.Sprintf("file%d.csv", index)
 		writeWorkspaceTestFile(t, engine, session, name, name)
 		addresses = append(addresses, fmt.Sprintf("%q", uploadWorkspaceTestFile(t, engine, session, control, name).File))
+		// Reset only the per-wake counter so the case isolates the attachment cap.
+		control.uploads = 0
 	}
 
 	_, err := engine.replyOwner(context.Background(), session,
@@ -711,7 +666,7 @@ func TestReplyOwnerAttachmentCap(t *testing.T) {
 	var toolErr *tool.Error
 	require.ErrorAs(t, err, &toolErr)
 	require.Equal(t, tool.CodeInvalidArgument, toolErr.Code)
-	require.Contains(t, err.Error(), fmt.Sprintf("attach at most %d files per message", limits.MaxAttachmentsPerMessage))
+	require.Contains(t, err.Error(), fmt.Sprintf("attach at most %d files per message", agentFileMaxAttachmentsPerMessage))
 	require.Empty(t, ownerMessages(stores.messages))
 }
 

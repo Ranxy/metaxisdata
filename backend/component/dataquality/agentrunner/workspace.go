@@ -18,7 +18,6 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/agent"
 	"github.com/Ranxy/metaxisdata/backend/component/agent/tool"
 	"github.com/Ranxy/metaxisdata/backend/component/agentsandbox"
-	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
@@ -63,12 +62,12 @@ func workspaceProfile() capabilityProfile {
 				"- Do not put a number or a fact in the report that you did not read from a tool result. Check the draft against the tool results before publishing.",
 				"- Publish only the final report with publish_report, and attach the data files that belong with it via its files parameter. The report card is the report's product delivery, so do not also upload the report file itself as an attachment; when the owner's Feishu direct message is connected, the report is also sent there as a file. The owner reads the published report; do not repeat it in your reply.",
 				"- A Markdown report starts with a heading. An HTML report must be a static self-contained document: inline CSS and inline SVG only, no scripts, event handlers, iframes, forms, meta refresh or base tags.",
-				"- A report holds at most 256 KiB, and the workspace's daily report quota limits how many reports and bytes you may publish (10 reports and 32 MiB per rolling day unless an administrator changed it). A larger report has to be split across reports or trimmed before publishing; the tool refuses a publish that would exceed the quota.",
+				"- A report holds at most 256 KiB. A larger report has to be split across reports or trimmed before publishing.",
 				"- The workspace is temporary and may be reset when the server restarts. Anything the owner must keep has to be published before the wake ends.",
 				"",
 				"Files to the owner:",
 				"- upload_workspace_file copies one workspace file into durable storage and returns a file id. Uploading alone shows the owner nothing.",
-				"- Attach the ids to the message that should deliver them: reply_owner for a message, publish_report for the data files delivered with the report. A message carries at most the workspace's per-message file limit (5 unless an administrator changed it).",
+				"- Attach the ids to the message that should deliver them: reply_owner for a message, publish_report for the data files delivered with the report. A message carries at most 20 files.",
 				"- Upload each file once, in the same wake you deliver it. A file you never attach is discarded after about a day, and its id cannot be recovered.",
 				"- A message may carry only files. Give every file a clear display name, and put the explanation in the message when there is one. Attached files also reach the owner's Feishu direct message as file messages when the channel is connected.",
 			}, "\n")}}
@@ -238,7 +237,7 @@ func publishReportSpec() toolSpec {
 			"path":    map[string]any{"type": "string", "description": "workspace-relative path of the final report"},
 			"title":   map[string]any{"type": "string", "description": "optional report title; the first heading or the file name is used when omitted"},
 			"summary": map[string]any{"type": "string", "description": "optional one-paragraph summary for the report list and card"},
-			"files":   deliverableFilesParameters("File ids returned by upload_workspace_file to deliver with the report as supporting data, in display order; never the report file itself. The workspace's per-message limit applies (5 by default)."),
+			"files":   deliverableFilesParameters("File ids returned by upload_workspace_file to deliver with the report as supporting data, in display order; never the report file itself. A message carries at most 20 files."),
 		}, "required": []string{"path"}},
 		meta: publishReportMeta(),
 	}
@@ -497,8 +496,7 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 	if err != nil {
 		return "", uploadReadError(err, input.Path)
 	}
-	limits := control.agentFileLimits()
-	maxBytes := min(limits.MaxBytes, int64(agentsandbox.MaxUploadBytes))
+	maxBytes := agentFileMaxBytes
 	if int64(len(data)) > maxBytes {
 		tooLargeErr := tool.NewError(tool.CodeResourceExhausted,
 			fmt.Sprintf("the file is %s; this workspace allows at most %s per upload", humanBytes(int64(len(data))), humanBytes(maxBytes)))
@@ -511,9 +509,9 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 		uploads = control.uploads
 		wake = control.wake
 	}
-	// The retry key is computed before the quota checks: a retried call must finish
+	// The retry key is computed before the per-wake check: a retried call must finish
 	// or return the row it already wrote, never be refused because the retry itself
-	// would add nothing to the budget.
+	// would add nothing to the counter.
 	sum := sha256.Sum256(data)
 	key := fmt.Sprintf("upload:%d:%s:%x", wake, uploadIdempotencyPath(input.Path), sum)
 	existing, findErr := e.store.GetQualityAgentFileBySessionKey(ctx, session.ID, key)
@@ -525,27 +523,13 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 	if existing != nil {
 		return e.finishQualityAgentFileUpload(ctx, session, existing, backend, data, control)
 	}
-	if uploads >= limits.MaxUploadsPerWake {
+	if uploads >= agentFileMaxUploadsPerWake {
 		slog.Warn("Refused a quality agent file upload: per-wake cap reached",
-			slog.Int64("sessionID", session.ID), slog.Int("limit", limits.MaxUploadsPerWake))
+			slog.Int64("sessionID", session.ID), slog.Int("limit", agentFileMaxUploadsPerWake))
 		limitErr := tool.NewError(tool.CodeInvalidArgument,
-			fmt.Sprintf("this wake already uploaded its maximum number of files (%d)", limits.MaxUploadsPerWake))
+			fmt.Sprintf("this wake already uploaded its maximum number of files (%d)", agentFileMaxUploadsPerWake))
 		limitErr.Hint = "deliver the files you already uploaded and upload the rest in a later wake"
 		return "", limitErr
-	}
-	count, bytes, err := e.store.CountQualityAgentFilesSince(ctx, session.AgentID, e.now().Add(-24*time.Hour))
-	if err != nil {
-		return "", tool.NewError(tool.CodeInternal, "the daily upload budget could not be checked; try the upload again")
-	}
-	if count >= int64(limits.DailyFiles) || bytes+int64(len(data)) > limits.DailyBytes {
-		slog.Warn("Refused a quality agent file upload: daily budget spent",
-			slog.Int64("agentID", session.AgentID), slog.Int64("filesToday", count),
-			slog.Int64("bytesToday", bytes), slog.Int("fileLimit", limits.DailyFiles), slog.Int64("byteLimit", limits.DailyBytes))
-		quotaErr := tool.NewError(tool.CodeResourceExhausted,
-			"the daily upload budget is spent; it resets tomorrow and you can still deliver files uploaded earlier")
-		quotaErr.Hint = fmt.Sprintf("this agent uploaded %d of %d files (%s of %s) in the last day",
-			count, limits.DailyFiles, humanBytes(bytes), humanBytes(limits.DailyBytes))
-		return "", quotaErr
 	}
 	displayName := strings.TrimSpace(input.Name)
 	if displayName == "" {
@@ -573,7 +557,7 @@ func (e *Engine) uploadWorkspaceFile(ctx context.Context, session *store.Quality
 
 // finishQualityAgentFileUpload stores the bytes of a row that is not READY yet and
 // returns the model-facing result. A row that is already READY is returned as is: a
-// retried upload must not copy the bytes twice or charge the budget twice.
+// retried upload must not copy the bytes twice or charge the upload counter twice.
 func (e *Engine) finishQualityAgentFileUpload(ctx context.Context, session *store.QualityAgentSessionMessage, row *store.QualityAgentFile, backend filestore.Store, data []byte, control *wakeControl) (string, error) {
 	if row.ReadyAt == nil {
 		if putErr := backend.Put(ctx, row.BlobKey, data); putErr != nil {
@@ -663,7 +647,7 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 		return "", tool.NewError(tool.CodeInvalidArgument,
 			fmt.Sprintf("unsupported report format %q; supported: .md, .html", filepath.Ext(input.Path)))
 	}
-	files, err := e.resolveDeliverableFiles(ctx, session, control, input.Files)
+	files, err := e.resolveDeliverableFiles(ctx, session, input.Files)
 	if err != nil {
 		return "", err
 	}
@@ -700,7 +684,6 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 		ContentType:          format.ContentType,
 		Content:              reportContent,
 		IdempotencyKey:       fmt.Sprintf("report-card:%s:%d:%s", session.ResourceID, session.WakeCount+1, hex.EncodeToString(sum[:])),
-		Quota:                reportQuota(control.agentReportLimits()),
 	})
 	if err != nil {
 		return "", reportToolError(err)
@@ -718,8 +701,8 @@ func (e *Engine) executePublishReport(ctx context.Context, session *store.Qualit
 }
 
 // reportToolError maps the report component's application errors onto the
-// model-facing tool vocabulary, so an unsupported format or a spent quota reads
-// as something the model can act on.
+// model-facing tool vocabulary, so an unsupported format or a refused report
+// reads as something the model can act on.
 func reportToolError(err error) error {
 	if err == nil {
 		return nil
@@ -752,9 +735,4 @@ func humanBytes(size int64) string {
 	default:
 		return fmt.Sprintf("%d B", size)
 	}
-}
-
-// reportQuota copies the wake's resolved report quota into the component's shape.
-func reportQuota(limits dataquality.AgentReportLimits) *reportcomponent.AgentReportQuota {
-	return &reportcomponent.AgentReportQuota{DailyCount: limits.DailyCount, DailyBytes: limits.DailyBytes}
 }

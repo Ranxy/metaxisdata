@@ -18,7 +18,7 @@ import (
 
 const (
 	// maxRoomReplyFileBytes keeps a group reply file small enough that the model
-	// can carry it in one tool call; the workspace quota can lower it further.
+	// can carry it in one tool call.
 	maxRoomReplyFileBytes = 256 << 10
 	// maxRoomReplyTotalBytes bounds all files one group reply may attach.
 	maxRoomReplyTotalBytes = 512 << 10
@@ -67,15 +67,11 @@ func (e *Engine) createRoomReplyFiles(
 	if control == nil {
 		return nil, 0, nil, common.Errorf(common.Invalid, "file replies need an active wake")
 	}
-	limits := control.agentFileLimits()
-	if len(specs) > limits.MaxAttachmentsPerMessage {
+	if len(specs) > agentFileMaxAttachmentsPerMessage {
 		return nil, 0, nil, common.Errorf(common.Invalid,
-			"a reply can carry at most %d files", limits.MaxAttachmentsPerMessage)
+			"a reply can carry at most %d files", agentFileMaxAttachmentsPerMessage)
 	}
 	perFileLimit := int64(maxRoomReplyFileBytes)
-	if limits.MaxBytes > 0 && limits.MaxBytes < perFileLimit {
-		perFileLimit = limits.MaxBytes
-	}
 	backend, err := e.fileStore.For(filestore.BackendPostgres)
 	if err != nil {
 		return nil, 0, nil, common.Errorf(common.Invalid, "file delivery is not available on this deployment")
@@ -92,7 +88,6 @@ func (e *Engine) createRoomReplyFiles(
 	var (
 		totalBytes int64
 		newCount   int
-		newBytes   int64
 	)
 	for index, spec := range specs {
 		if strings.TrimSpace(spec.Name) == "" {
@@ -128,7 +123,6 @@ func (e *Engine) createRoomReplyFiles(
 		}
 		if existing == nil {
 			newCount++
-			newBytes += int64(len(data))
 		}
 		planned = append(planned, plannedFile{
 			displayName: displayName,
@@ -139,21 +133,9 @@ func (e *Engine) createRoomReplyFiles(
 			existing:    existing,
 		})
 	}
-	if control.uploads+newCount > limits.MaxUploadsPerWake {
+	if control.uploads+newCount > agentFileMaxUploadsPerWake {
 		return nil, 0, nil, common.Errorf(common.SizeExceeded,
-			"this wake already used its file upload allowance (%d files)", limits.MaxUploadsPerWake)
-	}
-	if newCount > 0 {
-		count, bytes, countErr := e.store.CountQualityAgentFilesSince(ctx, session.AgentID, e.now().Add(-24*time.Hour))
-		if countErr != nil {
-			slog.Error("Failed to check the group reply file upload quota",
-				slog.Int64("agentID", session.AgentID), log.WithError(countErr))
-			return nil, 0, nil, common.Errorf(common.Internal, "the upload budget could not be checked; try the reply again")
-		}
-		if count+int64(newCount) > int64(limits.DailyFiles) || bytes+newBytes > limits.DailyBytes {
-			return nil, 0, nil, common.Errorf(common.SizeExceeded,
-				"the agent's daily upload quota is spent; try again tomorrow")
-		}
+			"this wake already used its file upload allowance (%d files)", agentFileMaxUploadsPerWake)
 	}
 	files := make([]*store.QualityAgentFile, 0, len(planned))
 	created := make([]*store.QualityAgentFile, 0, newCount)

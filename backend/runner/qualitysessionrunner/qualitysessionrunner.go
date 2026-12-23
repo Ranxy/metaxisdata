@@ -46,8 +46,13 @@ const (
 	restartEscalationLimit = 100
 	// reviewConcurrency bounds deterministic reviews. They do not call a model, so they
 	// must not wait behind model wakes: ten thousand healthy targets review in a day,
-	// and the old model concurrency (two) would turn that into a crawl.
+	// and model wakes would turn that into a crawl.
 	reviewConcurrency = 32
+	// modelWakeClaimConcurrency bounds sessions claimed for model wakes across all
+	// agents. The per-agent model concurrency is fixed at
+	// dataquality.AgentModelConcurrency; claiming twice that many lets a second agent
+	// run while one is saturated, without turning the process into an unbounded pool.
+	modelWakeClaimConcurrency = dataquality.AgentModelConcurrency * 2
 	// reviewRetryWake is how soon a review deferred for lack of a review slot is looked
 	// at again.
 	reviewRetryWake = 2 * time.Second
@@ -106,12 +111,9 @@ type SessionStore interface {
 	UpdateQualityAgentSessionState(ctx context.Context, resourceID string, expectedRevision int32, state storepb.QualityAgentSessionState, blockedCode, blockedReason string, nextWakeAt *time.Time) (*store.QualityAgentSessionMessage, bool, error)
 	ClearQualityAgentSessionRetryableBlock(ctx context.Context, resourceID string, expectedRevision int32) (*store.QualityAgentSessionMessage, bool, error)
 	ReleaseQualityAgentSessionLease(ctx context.Context, resourceID string, nextWakeAt *time.Time) (bool, error)
-	SumQualityAgentSessionTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
-	SumQualityAgentSubagentTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
-	SumQualityAgentCollabTokensSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
+	SumQualityAgentWorkspaceTokensSince(ctx context.Context, workspaceID string, since time.Time) (int64, error)
+	CountQualityAgentSessionWakesSinceForSession(ctx context.Context, sessionID int64, since time.Time) (int64, error)
 	ClearQualityAgentSessionManualResume(ctx context.Context, resourceID string) error
-	CountQualityAgentSessionWakesSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
-	CountQualityAgentCollabWakesSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
 	HasQualityAgentUnreadGroupWork(ctx context.Context, agentID int64, includeGuests bool) (bool, error)
 	HasDueQualityAgentLeadSession(ctx context.Context, agentID int64, now time.Time) (bool, error)
 	MaxQualityAgentInputSeqAfter(ctx context.Context, sessionID int64, afterSeq int64) (int64, error)
@@ -142,7 +144,7 @@ type Runner struct {
 	reviewInFlight         atomic.Int32
 	wg                     sync.WaitGroup
 	// agentSlots counts the sessions this process is running for one agent, so a
-	// claim batch larger than the agent's concurrent budget does not make every
+	// claim batch larger than the fixed per-agent concurrency does not make every
 	// session of the batch park at once.
 	agentSlotsMu sync.Mutex
 	agentSlots   map[int64]int
@@ -359,7 +361,7 @@ func (r *Runner) runOnce(ctx context.Context) {
 	}
 	// Model wakes are bounded by the workspace hard cap; deterministic reviews get
 	// their own review slots, so a healthy backlog does not wait behind model calls.
-	slots := dataquality.MaxAgentRunnerConcurrentSessions + reviewConcurrency - int(r.inFlight.Load())
+	slots := modelWakeClaimConcurrency + reviewConcurrency - int(r.inFlight.Load())
 	if slots <= 0 {
 		return
 	}
@@ -382,7 +384,7 @@ func (r *Runner) runOnce(ctx context.Context) {
 // host runs one wake of one claimed session and persists its outcome.
 func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMessage, settings dataquality.Settings) {
 	// The claim already stamped the session STARTING; the ticker covers the whole
-	// claimed window, including the scope and budget checks.
+	// claimed window, including the scope, token-limit and wake-guard checks.
 	stopHeartbeat := r.startActivityHeartbeat(ctx, session)
 	defer stopHeartbeat()
 	isCollab := isCollabSession(session)
@@ -483,14 +485,8 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		}
 		defer r.releaseAgentLane(agent.ID, lane)
 	}
-	concurrencyLimit := agent.MaxConcurrentSessions
-	if concurrencyLimit <= 0 {
-		concurrencyLimit = dataquality.DefaultAgentRunnerMaxConcurrentSessions
-	}
-	if concurrencyLimit < 1 {
-		concurrencyLimit = 1
-	}
-	// The lead and the group lane each get one slot beyond the subagent budget so
+	concurrencyLimit := dataquality.AgentModelConcurrency
+	// The lead and the group lane each get one slot beyond the fixed subagent limit so
 	// a burst of subagent wakes cannot make the owner's question or a group room
 	// wait; the lane serialization keeps the two from running together.
 	if isLead || isCollab {
@@ -505,87 +501,72 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		return
 	}
 	defer r.releaseAgentSlot(agent.ID)
-	tokenLimit := agent.TokensPerHour
-	if tokenLimit <= 0 {
-		tokenLimit = dataquality.DefaultAgentRunnerTokensPerHour
-	}
-	// A person pressed "resume". The budgets still describe the hour, but the decision to run now is
-	// theirs, so the marker is spent here and the wake proceeds. It is cleared immediately: one wake,
-	// not a standing exemption.
+	// A person pressed "resume". The wake guard is an anti-runaway stop, so the
+	// marker buys this one wake past it and is cleared immediately: one wake, not a
+	// standing exemption. The workspace token limit is a hard spend boundary and
+	// never bypassed by a resume.
 	manual := session.ManualResumeAt != nil
 	if manual {
 		if clearErr := r.store.ClearQualityAgentSessionManualResume(ctx, session.ResourceID); clearErr != nil {
 			slog.Warn("failed to clear a manual resume", slog.String("session", session.ResourceID), log.WithError(clearErr))
 		}
 	}
-	wakeLimit := int64(agent.WakesPerHour)
-	if wakeLimit <= 0 {
-		wakeLimit = int64(dataquality.DefaultAgentRunnerWakesPerHour)
-	}
-	if isCollab {
-		// The group lane has its own hourly share: at most half the agent's token
-		// budget and the wake budget, counted on the group lane alone. Neither the
-		// subagent four-fifths reserve nor the owner's spend blocks it.
-		spent, spentErr := r.store.SumQualityAgentCollabTokensSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
-		if spentErr != nil {
-			r.block(ctx, session, "internal-error", "the group lane token spend could not be read",
-				ptrTime(r.now().Add(retryWake)))
-			return
-		}
-		collabTokenLimit := tokenLimit / 2
-		if collabTokenLimit < 1 {
-			collabTokenLimit = 1
-		}
-		if spent >= collabTokenLimit && !manual {
-			nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
-			r.block(ctx, session, "token-budget", "the group lane's hourly token share is spent", &nextWindow)
-			return
-		}
-		wakes, wakesErr := r.store.CountQualityAgentCollabWakesSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
+	// A subagent's runaway loop is silent: it reports to the lead, not to the owner
+	// or a group. Each subagent gets its own fixed guard so a 100-target agent is
+	// never capped by another target's activity. The lead and the group lane are not
+	// guarded; their messages are visible to the owner or the group.
+	if !isLead && !isCollab && !manual {
+		wakes, wakesErr := r.store.CountQualityAgentSessionWakesSinceForSession(ctx, session.ID,
+			r.now().Add(-dataquality.AgentWakeGuardWindow))
 		if wakesErr != nil {
-			r.block(ctx, session, "internal-error", "the group lane wake count could not be read",
+			r.block(ctx, session, "internal-error", "the subagent wake guard could not be read",
 				ptrTime(r.now().Add(retryWake)))
 			return
 		}
-		if wakes >= wakeLimit && !manual {
-			nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
-			r.block(ctx, session, "wake-budget", "the group lane's hourly wake budget is spent", &nextWindow)
-			return
-		}
-	} else {
-		// A person's question and the lead's coordination are the reserve: subagents may
-		// spend at most four fifths of the hourly token budget, so the lead always has a
-		// fifth left to answer the owner. The lead itself is not blocked by that reserve.
-		spent, spentErr := r.store.SumQualityAgentSubagentTokensSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
-		if spentErr != nil {
-			r.block(ctx, session, "internal-error", "the agent token spend could not be read",
-				ptrTime(r.now().Add(retryWake)))
-			return
-		}
-		if !isLead && spent >= tokenLimit*4/5 && !manual {
-			nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
-			r.block(ctx, session, "token-budget", "the hourly token budget reserved for the lead is spent", &nextWindow)
-			return
-		}
-		wakes, wakesErr := r.store.CountQualityAgentSessionWakesSince(ctx, session.WorkspaceID, session.AgentID, r.now().Add(-time.Hour))
-		if wakesErr != nil {
-			r.block(ctx, session, "internal-error", "the agent wake count could not be read",
-				ptrTime(r.now().Add(retryWake)))
-			return
-		}
-		if !isLead && wakes >= wakeLimit && !manual {
-			nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
-			r.block(ctx, session, "wake-budget", "the hourly agent wake budget is spent", &nextWindow)
+		if wakes >= dataquality.AgentWakeGuardLimit {
+			r.block(ctx, session, "wake-guard",
+				"this subagent exceeded its wake guard; check it before resuming", nil)
 			return
 		}
 	}
+	// One workspace-wide monthly token limit covers every agent and every session
+	// role. A session that reaches it parks until the limit is raised or the month
+	// rolls over; the hourly retry re-checks without calling a model.
+	monthlyLimit := settings.AgentMonthlyTokenLimit
+	if monthlyLimit <= 0 {
+		monthlyLimit = dataquality.DefaultAgentMonthlyTokenLimit
+	}
+	monthStart, _ := dataquality.AgentTokenBudgetWindowFor(r.now(), settings.TimeZoneLocation())
+	used, spentErr := r.store.SumQualityAgentWorkspaceTokensSince(ctx, session.WorkspaceID, monthStart)
+	if spentErr != nil {
+		r.block(ctx, session, "internal-error", "the workspace token spend could not be read",
+			ptrTime(r.now().Add(retryWake)))
+		return
+	}
+	if used >= monthlyLimit {
+		nextWindow := r.now().Truncate(time.Hour).Add(time.Hour)
+		r.block(ctx, session, "token-budget", "the workspace reached its monthly agent token limit", &nextWindow)
+		return
+	}
+	checkBudget := func(ctx context.Context, extraTokens int64) error {
+		spent, err := r.store.SumQualityAgentWorkspaceTokensSince(ctx, session.WorkspaceID, monthStart)
+		if err != nil {
+			return err
+		}
+		if spent+extraTokens >= monthlyLimit {
+			return dataquality.ErrWorkspaceTokenBudgetExhausted
+		}
+		return nil
+	}
+	beforeModelCall := func(ctx context.Context) error { return checkBudget(ctx, 0) }
+	beforeToolCall := func(ctx context.Context, extraTokens int64) error { return checkBudget(ctx, extraTokens) }
 
 	wakeCtx, cancel := context.WithTimeout(ctx, wakeDeadline)
 	defer cancel()
 	outcome, err := r.engine.Wake(wakeCtx, session, agentrunner.Options{
-		SandboxEnabled: settings.AgentSandboxEnabled,
-		FileLimits:     settings.FileLimits,
-		ReportLimits:   settings.ReportLimits,
+		SandboxEnabled:  settings.AgentSandboxEnabled,
+		BeforeModelCall: beforeModelCall,
+		BeforeToolCall:  beforeToolCall,
 	})
 	if err != nil {
 		slog.Error("quality agent session wake failed",
@@ -606,12 +587,12 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 			slog.String("session", session.ResourceID), log.WithError(err))
 		return
 	}
-	// A retryable budget or infrastructure block buys one deferral, not a permanent
+	// A retryable token-budget or infrastructure block buys one deferral, not a permanent
 	// state: the wake just ran, so the session is healthy again. Without this clear, a
 	// blocked session stays BLOCKED even after the window reopens, and
-	// AdvanceQualityAgentSessionWake (which requires ENABLED) can no longer pull it
-	// forward for a new event. The clear leaves the lease and the next wake alone: the
-	// release below owns both, and a state write would leave the release with no lease.
+	// AdvanceQualityAgentSessionWake can no longer pull a non-retryable block forward
+	// for a new event. The clear leaves the lease and the next wake alone: the release
+	// below owns both, and a state write would leave the release with no lease.
 	if !outcome.Blocked && session.State == storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED &&
 		store.QualityAgentSessionBlockedCodeRetryable(session.BlockedCode) {
 		if _, applied, stateErr := r.store.ClearQualityAgentSessionRetryableBlock(ctx, progress.ResourceID, progress.Revision); stateErr != nil {
@@ -670,9 +651,16 @@ func (r *Runner) host(ctx context.Context, session *store.QualityAgentSessionMes
 		r.parkEnrollmentAfterTriage(ctx, session)
 	}
 	if outcome.Blocked {
+		// A spent workspace token limit retries on the next hour boundary even when
+		// an open case asked for an earlier look: no model call can run before the
+		// limit frees, and the hourly retry re-checks without calling a model.
+		next := outcome.NextWakeAt
+		if outcome.BlockedCode == "token-budget" {
+			next = ptrTime(r.now().Truncate(time.Hour).Add(time.Hour))
+		}
 		_, parked, parkErr := r.store.UpdateQualityAgentSessionState(ctx, progress.ResourceID, progress.Revision,
 			storepb.QualityAgentSessionState_QUALITY_AGENT_SESSION_STATE_BLOCKED,
-			outcome.BlockedCode, outcome.BlockedReason, nil)
+			outcome.BlockedCode, outcome.BlockedReason, next)
 		if parkErr != nil {
 			slog.Error("failed to park the quality agent session",
 				slog.String("session", session.ResourceID), log.WithError(parkErr))
@@ -912,7 +900,7 @@ func (r *Runner) block(ctx context.Context, session *store.QualityAgentSessionMe
 }
 
 // attentionWorthy reports whether a blocked code needs a person rather than the next
-// retry. Retryable budget/concurrency codes and runner-managed scope
+// retry. Retryable token-budget/concurrency codes and runner-managed scope
 // or disabled-agent parks stay silent.
 func attentionWorthy(code string) bool {
 	if store.QualityAgentSessionBlockedCodeRetryable(code) {

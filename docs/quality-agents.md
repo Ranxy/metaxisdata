@@ -2,7 +2,7 @@
 
 A **quality agent** is the built-in autonomous runtime for this workspace. It is not an API client and it has no token:
 an agent is one identity with one configuration — an owner, databases, capabilities, a report schedule, adoption
-guardrails and budgets — and the server runs it in-process. Everything it does is scoped to the databases you give it;
+guardrails — and the server runs it in-process. Everything it does is scoped to the databases you give it;
 it discovers their tables and views, watches them on a schedule, reacts to failed checks, drafts checks into the review
 queue and escalates to its owner when it needs a person.
 
@@ -57,9 +57,9 @@ each replica has its own value. Turn it off again when you are done. The main ag
 the same session reads the Team view uses, but only to administrators in debug mode; a target subagent keeps its
 owner-or-administrator rule.
 - **Usage** (`/data-quality/agents/{workspace}/{id}/usage`) shows the agent's model-token spend: today's total split by
-the lead and its subagents, the last 7/30/90 days by day, the sessions running or parked now, and the hourly token/wake
-ceilings a subagent is held to. The numbers are provider-reported — a lower bound, not a bill — and the owner and
-administrators can read them.
+the lead and its subagents, the last 7/30/90 days by day, the sessions running or parked now, and the workspace's monthly
+token limit — month-to-date spend, the limit, period start and reset. The numbers are provider-reported — a lower
+bound, not a bill — and the owner and administrators can read them.
 - **Settings → Quality agents** (`/settings/quality-agents`) is the administrator control panel; see [Settings](#settings).
 
 ## Turning the runtime on
@@ -70,10 +70,9 @@ paused without stopping the others. Under Settings → Data Quality, **Agent san
 the *Sandbox workspace* capability draft a report in a private temporary workspace, publish the finished text as a
 durable report, and deliver files the workspace wrote; nothing in the workspace survives a restart, but a published
 report and an uploaded file do. A published report has its own page, sharing and comments and persists until its owner
-or an administrator deletes it; its size is capped at 256 KiB, and a report published from a wake spends the workspace's
-report quota for how many reports and bytes one agent may publish per rolling day (default 10 reports / 32 MiB, at most
-50 / 256 MiB, configured under Settings → Data Quality). Scheduled patrol reports are bounded by the patrol schedule
-instead: one report per agent and period, and they do not spend that quota. Delivered files render as cards under the message and download the exact bytes on click; only the agent's owner
+or an administrator deletes it; each report is capped at 256 KiB and a wake publishes at most one report. Reports have no
+daily count or byte quota: an agent publish is bounded by the workspace's monthly token limit, while scheduled patrol
+reports are bounded by the patrol schedule — one report per agent and period. Delivered files render as cards under the message and download the exact bytes on click; only the agent's owner
 and workspace administrators can fetch a delivered file, an undelivered upload is invisible and reclaimed after a day,
 and delivered bytes live in the metadata database (so backups include them) for as long as the transcript, which is not
 pruned. Report bytes are stored the same way and persist until a report is deleted. When the channel is enabled and the owner has an active Feishu
@@ -82,10 +81,11 @@ file messages after the rich-text copy; the product cards and report page remain
 subject to Feishu's access and retention rules, and a report shared into a group never carries a file. A group reply can also
 attach generated Markdown or CSV files when the agent has the *Sandbox workspace* capability, the workspace **Agent sandbox**
 switch is on and file storage is available; those files are Feishu-only, have no product card or download, and are subject to the
-group file limits. See [quality-agent-im.md](quality-agent-im.md) for ordering, limits and retries. The five quotas sit with the
-same sandbox card: largest file, files per message, uploads per wake, files and bytes per day (defaults 4 MiB, 5, 5, 20 and
-128 MiB). They are validated on save: zero means the server default, an out-of-range value is refused, the per-file limit
-cannot exceed the sandbox's 4 MiB read limit, and lowering a quota never hides a delivered file.
+group file limits. See [quality-agent-im.md](quality-agent-im.md) for ordering, limits and retries. File delivery and the
+sandbox workspace keep fixed technical limits, not workspace settings: 4 MiB per file, 20 files per message, 20 uploads per
+wake, a sandbox workspace of 32 MiB and 200 files, 256 KiB for one sandbox write, one published report or one group reply file,
+and 512 KiB for a group reply's files in total. There is no daily file or report quota; the workspace **Agent sandbox**
+switch sits under Settings → Data Quality, which has no file or report quota fields.
 
 Agents reason only while **LLM analysis** is on under Settings → Data Quality; that switch is independent of the
 provider and model you give an agent. With it off, an agent still surveys deterministic evidence and keeps its
@@ -129,12 +129,10 @@ the scope and its reports) and *Sandbox workspace* (draft a report in a temporar
 the workspace, and attach generated Markdown or CSV files to a Feishu group reply; needs **Agent sandbox**).
 A capability change takes effect on the next wake; nothing restarts.
 - **Report schedule** — off, daily or weekly, with a time, a time zone and (for weekly) a weekday.
-- **Adoption guardrails** — off, paused or active; the eligible rule types, a minimum model confidence, a daily ceiling, and whether
+- **Adoption guardrails** — off, paused or active; the eligible rule types, a minimum model confidence, a daily adoption ceiling, and whether
 critical assets may be adopted. *Paused* creates an adopted check disabled for the owner to enable; *Active* creates it enabled. The
 owner can turn adoption off or back to paused; the rest is administrator-managed. A draft carries no dimension of its own: the adopted
 check takes the dimension its rule type measures, the same default the check editor offers.
-- **Budgets** — tokens and wakes per hour, concurrent sessions, new sessions per hour, active sessions and conversation messages per
-hour. Zero means the server default; the server's hard cap still applies.
 
 Saving keeps the agent in **Draft** until an administrator starts it. An **Active** agent runs; a **Paused** agent keeps its
 configuration and identity but wakes nothing; a **Disabled** agent is permanent — create a new one instead.
@@ -186,21 +184,17 @@ approved, drafts that failed to write, and drafts still pending — plus the mos
 creates the agent's pending drafts as your decision: the approval writes through the internal create path, so it needs no rule-write
 permission of your own, the check is attributed to you and owned by the agent's owner (or by you when the agent has none), and the
 check starts enabled. Neither the rule-type allowlist, the confidence threshold, the critical-asset switch nor the agent's daily
-autonomous ceiling applies, but the agent's current database scope still does: an out-of-scope draft is skipped and waits for an
+adoption ceiling applies, but the agent's current database scope still does: an out-of-scope draft is skipped and waits for an
 administrator to widen the agent. Each draft is still validated; a draft whose rule cannot be written
 is reported, recorded as a failure in the last 24 hours, and stays pending.
 The owner and administrators may use it whether or not adoption is enabled, and it narrows to one target from a proposal
 item. The owner can also ask the agent in conversation to adopt pending drafts: with no drafts
 named the agent applies its guardrails to the target the conversation names, while drafts the owner names count as the owner's
 explicit decision — bypassing the allow-list, confidence and critical-asset switch, but never the database scope, the daily
-ceiling or rule validation. The daily ceiling therefore bounds what the agent adopts on its own or through that conversation
+adoption ceiling or rule validation. The daily adoption ceiling therefore bounds what the agent adopts on its own or through that conversation
 tool; a person's approval is recorded under its own origin but never spends it.
 - **Can object to or retract its own drafts.** A draft it distrusts is flagged and waits. A draft it judges wrong — a check the target
   cannot run, a misread intent — is withdrawn with its reason: no decider, no rejection, and a corrected draft may be proposed again.
-- **Runs on a write budget.** Each agent has two daily ceilings: writes to checks per day across its scope, and runs of one check
-  per day; zero means the server default (twenty writes, five runs per check). At a ceiling the agent does not stall: proposing,
-  recording a fact and escalating still work, and the window rolls, so spend frees up continuously. Every write is recorded, so
-  "what changed" is answerable.
 - **Tells you about a check once.** A check that runs without concluding is a **work item** the agent keeps across wakes — except
   an empty target, which is a fact and cannot be paused; the daily "no verdict" event only arrives when no work item already carries
   that check. A `FAIL` is a finding in the problem ledger, not a work item: the agent reports it, and the checks, runs and drafts it
@@ -212,20 +206,20 @@ tool; a person's approval is recorded under its own origin but never spends it.
   baseline is not this case: it is work the agent may repair, propose or escalate like any other.
 - **Escalates one question, not a whole target.** When the agent cannot settle a work item it hands that item to you — the case
   becomes escalated and you get an ask — and keeps working on everything else. A session stops only on the runtime or a scope condition
-  (a spent budget, a transient error, an out-of-scope target or a disabled agent), not on a target's work.
+  (the spent workspace token limit, a subagent wake guard, a transient error, an out-of-scope target or a disabled agent), not on a target's work.
 - **Keeps a readable record.** Every work item on the agent's home opens into its own story: the check it is about (citation number,
   title and target), the diagnosis, each write the agent made — the field, the revision it produced and the run it planned — and how
   the item ended. The board opens on the unfinished items, and escalated, frozen and settled ones are one filter away. The repair and
-  control rows are what the rolling-day write budget counts, and the **Usage** view shows that spend against the ceiling. Every tool
+  control rows record what the agent changed on a check; every tool
   call the agent makes is also audited, in the deployment's audit log, which an administrator can read.
 - **Can be held back, check by check.** Each row in the checks list has a lock: locking a check tells the agent it may read the
   check and propose changes but never write it, and unlocking hands it back. Pinning a single field (for example only
   `range.min`) is the same metadata, set through the API. A lock is recorded in the audit log, changes no definition, and is the
   only way to take a check away from the agent — editing a check yourself never does.
 - **Does not write freely.** An agent never approves on its own. It may adopt drafts the owner explicitly asks for — applying the
-configured guardrails, or accepting the drafts the owner names — bounded by its database scope and the daily ceiling, always
+configured guardrails, or accepting the drafts the owner names — bounded by its database scope and the daily adoption ceiling, always
 through the normal check path with rule validation and the audit ledger. The agent page's **Approve pending drafts** is the
-person's own decision: it turns the agent's queued drafts into checks without the guardrails or the ceiling, but with rule
+person's own decision: it turns the agent's queued drafts into checks without the guardrails or the daily adoption ceiling, but with rule
 validation, the audit ledger and the person's attribution. Publishing a contract, editing a check's definition,
 archiving or resuming a check, rejecting a draft a person is reviewing and changing settings remain human-only — the
 proposing agent may still withdraw its own undecided draft, which is a retraction rather than a decision; the agent's
@@ -266,15 +260,32 @@ Neither entry takes a user id or looks up another person; both return no email, 
 
 **What the agent does not know or do.** These are deliberate limits, not gaps: the agent does not accept direct messages from non-owners; does not address asks, approval cards or notifications to a linked member other than the owner; does not filter group data or choose a language by who is speaking; has no per-user memory; has no administrator marker, member directory, user lookup or member list; does not run tools as the person who asked; and does not turn a speaker relation or a check owner into permission. Beyond the sender's kind and current display name, the only group identity signal is the owner mark described in [quality-agent-im.md](quality-agent-im.md), plus what `whoami` returns for one request message.
 
-## Budgets, blocks and work sessions
+## Limits, blocks and work sessions
 
-A target session that spends the agent's hourly token or wake budget is **blocked** with `token-budget` or `wake-budget` and
-recovers at the hour boundary; the owner conversation is exempt from those two ceilings so the owner always keeps a channel, and it
-is bounded by the wake it is running. The **Usage** view shows the same rolling-hour numbers, today's spend and the split. A target whose database
-left the agent's scope is blocked with `out-of-scope`, and a target of a disabled agent with
-`agent-disabled`; both recover on their own once the cause is cleared. Other blocks need the owner. Blocked states appear in the
-agent's **Needs you** and **Team** surfaces. Its transcript is read-only for the owner; an administrator can resume a stuck
-session there, and the resume action is recorded in the audit log.
+There is one workspace-wide monthly token limit for quality agents, configured under **Settings → Quality agents** and
+defaulting to 1,000,000,000 tokens per calendar month in the workspace check time zone. It covers every quality-agent model
+call — the lead, target subagents, the group lane, and triage and drafting calls — across every agent in the workspace.
+The limit is checked before each wake, before each model turn, and before a drafting or compaction call starts; the server
+refuses an owner message before storing it when the limit is spent. Zero or blank uses the default; a negative limit is
+rejected. There is no per-agent token or hourly budget, no separate group-lane or subagent token share.
+
+When the limit is spent, a session is **blocked** with `token-budget` and retries hourly without making a model call; it
+recovers at the start of the next month, or within the next hourly check after an administrator raises the limit (a new
+owner, group or agent input can wake it sooner). An owner message sent while the limit is spent is refused with a message
+naming the limit and **Settings → Quality agents**. A group message sent while the limit is spent stays in the room history;
+the group lane is blocked the same way and processes the backlog once the limit frees. The **Usage** view shows the workspace
+limit, month-to-date spend, period start and reset.
+
+Each target subagent also has a fixed wake guard: it may perform at most 10 wakes in any 10 minutes. The next wake parks that
+one subagent with `wake-guard` for a person to inspect; a manual resume buys one wake past the guard, and only that subagent
+is affected. The guard is not configurable and does not apply to the lead or the group lane, whose output is visible to the
+owner or the group. Model concurrency is fixed at 8 wakes per agent, with the lead and the group lane each getting one extra
+slot so a subagent burst cannot make the owner or a group wait.
+
+A target whose database left the agent's scope is blocked with `out-of-scope`, and a target of a disabled agent with
+`agent-disabled`; both recover on their own once the cause is cleared. Other blocks need a person. Blocked states appear in
+the agent's **Needs you** and **Team** surfaces. Its transcript is read-only for the owner; an administrator can resume a
+stuck session there, and the resume action is recorded in the audit log.
 
 ## External consumers
 
@@ -285,8 +296,9 @@ create, change or run anything. See [mcp.md](mcp.md).
 
 ## Settings
 
-Settings → Quality agents (`/settings/quality-agents`) is the agent control panel: the **Pause all agents** switch, the agent list, and
-the create/edit dialog for each agent, including the provider profile and model each agent runs on. A model can be pinned only when its
+Settings → Quality agents (`/settings/quality-agents`) is the agent control panel: the **Pause all agents** switch, the workspace's
+monthly quality-agent token limit, the agent list, and the create/edit dialog for each agent, including the provider profile and model
+each agent runs on. The agent edit dialog has no per-agent token or quota section. A model can be pinned only when its
 output budget is at least 2,048 tokens and its capacities leave at least 32,768 tokens of compaction budget; a model too small for an
 agent is reported as unavailable rather than silently swapped. The agent's home is where its owner talks to it, reads its reports and
 answers its asks. Model capacities themselves — context window and output budget — are set under Settings → LLM providers, described in
@@ -326,8 +338,8 @@ A group reply can attach generated Markdown or CSV files when the agent has the 
 member; a guest, external sender, another bot, a system note, the agent's own message or an inactive member cannot originate
 one, and the room may be READ_ONLY or COLLABORATE because a file reply is a read-only answer. The file is generated inline, not
 read from a workspace, and is posted after the reply text in the same thread; it is visible to everyone in the group under
-Feishu's access rules. A reply carries at most the workspace's per-message file limit (default 5, hard ceiling 20) files, at
-most 256 KiB per file (or the workspace's lower per-file quota) and 512 KiB in total, and the files count against the agent's per-wake and daily upload quotas; an empty
+Feishu's access rules. A reply carries at most 20 files, at most 256 KiB per file and 512 KiB in total, and the files count
+against the fixed 20-upload-per-wake limit; an empty
 or oversize file, or a request from someone who cannot originate a file reply, is refused. When file delivery is unavailable,
 the agent answers in text and says the owner can send the file from the owner conversation. Group files are Feishu-only: the
 product room keeps the reply text and has no file card or download, and the temporary file row is kept while its file
@@ -343,9 +355,12 @@ are documented in [quality-agent-im.md](quality-agent-im.md); deployment and rol
 | Symptom | Check |
 | --- | --- |
 | A file card's download fails | The card shows a generic failure toast; the API deliberately does not say whether the file exists. The usual causes are a file that was uploaded but never delivered (reclaimed after a day) and a file whose message is gone. Delivered files stay downloadable while their conversation is. |
-| An agent could not upload a file | The workspace sandbox or the *Sandbox workspace* capability is off, the file exceeds the per-file limit, or the per-wake or daily quota is spent; the agent's tool result names which. |
+| An agent could not upload a file | The workspace sandbox or the *Sandbox workspace* capability is off, the file exceeds the fixed 4 MiB limit, the wake reached its 20-upload limit, or the sandbox workspace is at its 32 MiB or 200-file capacity; the agent's tool result names which. |
 | An agent never wakes | The workspace runtime is paused, the agent is not Active, or its database scope is empty. |
-| An agent is blocked with `token-budget` or `wake-budget` | It spent its hourly budget and recovers at the hour boundary; an administrator can raise the budget. The agent's **Usage** view shows the rolling-hour spend and the subagent ceiling. |
+| An agent is blocked with `token-budget` | The workspace spent its monthly agent token limit. Sessions retry hourly without a model call and recover at the start of the next month or on the next hourly check after an administrator raises the limit under **Settings → Quality agents**; a new owner, group or agent input can wake a session sooner. The **Usage** view shows the limit, month-to-date spend and reset. |
+| A subagent is blocked with `wake-guard` | That subagent performed 10 wakes in the last 10 minutes. Inspect it and manually resume it as an administrator; the guard is fixed and only affects that subagent. |
+| The owner's message is refused by the token limit | The workspace spent its monthly agent token limit; an administrator can raise it under **Settings → Quality agents**, or wait for the next calendar month in the workspace check time zone. In Feishu the bot replies that the workspace reached its monthly agent token limit. |
+| A group chat stops answering while the limit is spent | The workspace's monthly agent token limit is spent; the group lane is blocked with `token-budget` and keeps new messages in room history, then processes the backlog once the limit resets or is raised. Check **Usage** for the limit and reset time. |
 | An agent's token usage is zero or below the provider's bill | The count covers this agent's provider-reported model calls only: a provider that reports no usage contributes nothing, a call that fails mid-stream may not be attributed, and the workspace's AI analyses are separate spend. A paused runtime or unavailable model also means no calls. |
 | An agent is blocked with `out-of-scope`, `agent-disabled` or `needs-human` | The scope changed, the agent was disabled, or the model reported the same blocker three times; fix the cause, then answer the pending ask. |
 | A wake failed and the agent tries again later | The provider call failed or the wake used its whole model-turn budget. A wake cut off by its turn budget resumes shortly, a provider failure waits ten minutes, and a streak of failures backs off up to an hour. The transcript's runner notes name the failure. |

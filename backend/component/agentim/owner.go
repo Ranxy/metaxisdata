@@ -6,8 +6,8 @@ import (
 
 // OwnerChannelMessage is one owner direct message that arrived through an
 // external channel. It has already been deduplicated by its room row; the
-// handler applies the same validation, hourly budget, ask-answer path and wake
-// as the product's SendQualityAgentMessage.
+// handler applies the same validation, workspace token limit, ask-answer path and
+// wake as the product's SendQualityAgentMessage.
 type OwnerChannelMessage struct {
 	AgentID           int64
 	PrincipalID       int32

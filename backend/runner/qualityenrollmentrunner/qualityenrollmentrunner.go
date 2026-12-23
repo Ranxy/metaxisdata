@@ -2,7 +2,7 @@
 //
 // The scope is the desired state: every table, external table, view and materialized
 // view in a selected database is discovered into quality_agent_enrollment. Admission
-// then creates (or resumes) one agent session per target by priority and budget, and
+// then creates (or resumes) one agent session per target by priority, and
 // the session runner takes over: a covered target is monitored, an uncovered one is
 // triaged once and parked until its review. The queue row is the desired state; the
 // session row stays the execution state.
@@ -71,8 +71,6 @@ type Store interface {
 	ListUnmaterializedQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64, limit int) ([]*store.QualityAgentEnrollmentMessage, error)
 	AttachQualityAgentEnrollmentSession(ctx context.Context, resourceID string, sessionID int64, mode storepb.QualityAgentSessionMode) (*store.QualityAgentEnrollmentMessage, bool, error)
 	ListPendingTriageQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64, limit int) ([]*store.QualityAgentEnrollmentMessage, error)
-	CountActiveTriageQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64) (int, error)
-	CountQualityAgentTriageStartsSince(ctx context.Context, agentID int64, since time.Time) (int, error)
 	ListDueDormantQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64, now time.Time, limit int) ([]*store.QualityAgentEnrollmentMessage, error)
 	ListCoveredDormantQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64, limit int) ([]*store.QualityAgentEnrollmentMessage, error)
 	ListRecoverableQualityAgentEnrollments(ctx context.Context, workspaceID string, agentID int64, limit int) ([]*store.QualityAgentEnrollmentMessage, error)
@@ -89,7 +87,6 @@ type Store interface {
 	UpdateQualityAgentSessionState(ctx context.Context, resourceID string, expectedRevision int32, state storepb.QualityAgentSessionState, blockedCode, blockedReason string, nextWakeAt *time.Time) (*store.QualityAgentSessionMessage, bool, error)
 	UpdateQualityAgentSessionMode(ctx context.Context, resourceID string, mode storepb.QualityAgentSessionMode) (bool, error)
 	AdvanceQualityAgentSessionWake(ctx context.Context, resourceID string, now time.Time) (bool, error)
-	CountQualityAgentSessionWakesSince(ctx context.Context, workspaceID string, agentID int64, since time.Time) (int64, error)
 	CurrentDatabaseTime(ctx context.Context) (time.Time, error)
 	ListQualityAgents(ctx context.Context) ([]*store.QualityAgentMessage, error)
 	ListQualityAgentDatabasesByAgent(ctx context.Context) (map[int64][]string, error)
@@ -637,7 +634,7 @@ func computePriority(signals prioritySignals) (int32, string) {
 }
 
 // materialize creates the fixed subagent of every pending target. It is not
-// admission: existence no longer depends on a budget. A covered target is linked as
+// admission: existence no longer depends on a triage budget. A covered target is linked as
 // an active monitor immediately; an uncovered one waits in the triage queue with the
 // session already created, so the lead can address it by name before its first run.
 func (r *Runner) materialize(ctx context.Context, workspaceID string, current *activeAgent, now time.Time) {
@@ -713,9 +710,11 @@ func (r *Runner) materializeOne(ctx context.Context, workspaceID string, agent *
 	return err
 }
 
-// admitTriage moves waiting, materialized targets into triage within the agent's
-// separate triage budget. A stuck triage cannot block the queue: completion parks the
-// enrollment DORMANT, which frees the slot for the next target.
+// admitTriage moves waiting, materialized targets into triage in bounded batches.
+// Model concurrency and the per-subagent wake guard are enforced by the session
+// runner; triage no longer has a separate admission ceiling. A stuck triage cannot
+// block the queue: completion parks the enrollment DORMANT, freeing the slot for the
+// next target.
 func (r *Runner) admitTriage(ctx context.Context, workspaceID string, current *activeAgent, now time.Time) {
 	if !slices.Contains(current.agent.Capabilities, "suggest") {
 		r.reasonTriageCandidates(ctx, workspaceID, current.agent.ID, "capability-suggest-disabled")
@@ -725,33 +724,7 @@ func (r *Runner) admitTriage(ctx context.Context, workspaceID string, current *a
 		r.reasonTriageCandidates(ctx, workspaceID, current.agent.ID, "no-model")
 		return
 	}
-	maxTriage := int(current.agent.MaxTriageSessions)
-	if maxTriage <= 0 {
-		maxTriage = dataquality.DefaultAgentRunnerMaxTriageSessions
-	}
-	maxNew := int(current.agent.MaxNewTriageSessionsPerHour)
-	if maxNew <= 0 {
-		maxNew = dataquality.DefaultAgentRunnerMaxNewTriageSessionsPerHour
-	}
-	active, err := r.store.CountActiveTriageQualityAgentEnrollments(ctx, workspaceID, current.agent.ID)
-	if err != nil {
-		slog.Error("failed to count the active triage targets", slog.Int64("agent", current.agent.ID), log.WithError(err))
-		return
-	}
-	reviewed, err := r.store.CountQualityAgentTriageStartsSince(ctx, current.agent.ID, now.Add(-time.Hour))
-	if err != nil {
-		slog.Error("failed to count the triage reviews", slog.Int64("agent", current.agent.ID), log.WithError(err))
-		return
-	}
-	remaining := min(maxTriage-active, maxNew-reviewed)
-	if remaining <= 0 {
-		r.reasonTriageCandidates(ctx, workspaceID, current.agent.ID, "triage-limit")
-		return
-	}
-	if remaining > triageBatch {
-		remaining = triageBatch
-	}
-	candidates, err := r.store.ListPendingTriageQualityAgentEnrollments(ctx, workspaceID, current.agent.ID, remaining)
+	candidates, err := r.store.ListPendingTriageQualityAgentEnrollments(ctx, workspaceID, current.agent.ID, triageBatch)
 	if err != nil {
 		slog.Error("failed to read the pending triage enrollments", slog.Int64("agent", current.agent.ID), log.WithError(err))
 		return

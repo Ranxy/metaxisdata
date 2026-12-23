@@ -199,8 +199,7 @@ func TestQualityAgentChannelStoreOwnsCredentialsLinksAndUnbind(t *testing.T) {
 }
 
 // The owner lane's transcript hook writes the room row and the outbound copy in
-// the same transaction, skips Feishu-origin messages, and counts channel turns
-// against the hourly budget.
+// the same transaction and skips Feishu-origin messages.
 func TestQualityAgentOwnerTranscriptMirrorsToRoomAndOutbox(t *testing.T) {
 	ctx := context.Background()
 	fixture := newChannelFixture(t)
@@ -294,9 +293,6 @@ func TestQualityAgentOwnerTranscriptMirrorsToRoomAndOutbox(t *testing.T) {
 		SELECT COUNT(*) FROM quality_agent_outbound_message WHERE transcript_message_id = $1`,
 		answer.ID).Scan(&answerOutbound))
 	require.Equal(t, 1, answerOutbound)
-	count, err := testEnv.Store.CountQualityAgentConversationMessagesSince(ctx, fixture.agent.agent.ID, time.Now().UTC().Add(-time.Hour))
-	require.NoError(t, err)
-	require.Equal(t, int64(2), count, "the product turn and the channel turn share the budget")
 }
 
 // A structured owner answer keeps its envelope in the transcript so the product

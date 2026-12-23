@@ -27,6 +27,7 @@ func TestDefaultSettings(t *testing.T) {
 	require.Equal(t, 50, settings.MaxColumnsPerAnalysis)
 	require.False(t, settings.SendSampleValuesToLLM)
 	require.Equal(t, DefaultTimeZone, settings.TimeZone, "check time variables default to UTC")
+	require.Equal(t, DefaultAgentMonthlyTokenLimit, settings.AgentMonthlyTokenLimit)
 }
 
 func TestSettingsFromProfileDefaultsWhenUnset(t *testing.T) {
@@ -59,7 +60,8 @@ func TestSettingsFromProfileResolvesExplicitValues(t *testing.T) {
 				Time:      "07:45",
 				Timezone:  "Asia/Shanghai",
 			},
-			TimeZone: "Asia/Shanghai",
+			TimeZone:               "Asia/Shanghai",
+			AgentMonthlyTokenLimit: 500_000_000,
 		},
 	}
 
@@ -87,9 +89,8 @@ func TestSettingsFromProfileResolvesExplicitValues(t *testing.T) {
 		QualityAgentRoomRetentionDays:     DefaultQualityAgentRoomRetentionDays,
 		QualityAgentEventRetentionDays:    DefaultQualityAgentEventRetentionDays,
 		QualityAgentOutboundRetentionDays: DefaultQualityAgentOutboundRetentionDays,
-		FileLimits:                        DefaultAgentFileLimits(),
+		AgentMonthlyTokenLimit:            500_000_000,
 		BaselineDefaults:                  DefaultBaselineDefaults(),
-		ReportLimits:                      DefaultAgentReportLimits(),
 	}, SettingsFromProfile(profile))
 }
 
@@ -379,65 +380,22 @@ func TestSettingsFromProfileResolvesTheAgentSandboxSwitch(t *testing.T) {
 	}).AgentSandboxEnabled)
 }
 
-// The file delivery quotas are workspace settings with defaults; an explicit
-// value is kept as stored.
-func TestSettingsFromProfileResolvesAgentFileLimits(t *testing.T) {
+// The monthly token limit is the one workspace spend setting: zero and negative
+// values fall back to the server default, and an explicit value is kept.
+func TestSettingsFromProfileResolvesAgentMonthlyTokenLimit(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, DefaultAgentFileLimits(), DefaultSettings().FileLimits)
-	require.Equal(t, DefaultAgentFileLimits(), SettingsFromProfile(nil).FileLimits)
-	require.Equal(t, DefaultAgentFileLimits(), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+	require.Equal(t, DefaultAgentMonthlyTokenLimit, DefaultSettings().AgentMonthlyTokenLimit)
+	require.Equal(t, DefaultAgentMonthlyTokenLimit, SettingsFromProfile(nil).AgentMonthlyTokenLimit)
+	require.Equal(t, DefaultAgentMonthlyTokenLimit, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
 		DataQuality: &storepb.DataQualitySetting{},
-	}).FileLimits)
-
-	resolved := SettingsFromProfile(&storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
-		AgentFileMaxBytes:                 1 << 20,
-		AgentFileMaxAttachmentsPerMessage: 3,
-		AgentFileMaxUploadsPerWake:        2,
-		AgentFileDailyFileLimit:           7,
-		AgentFileDailyByteLimit:           256 << 20,
-	}}).FileLimits
-	require.Equal(t, AgentFileLimits{
-		MaxBytes: 1 << 20, MaxAttachmentsPerMessage: 3, MaxUploadsPerWake: 2,
-		DailyFiles: 7, DailyBytes: 256 << 20,
-	}, resolved)
-}
-
-// A stored quota outside its range resolves to a bound, never to the raw value:
-// the settings row must not be able to smuggle an unbounded upload through.
-func TestSettingsFromProfileClampsAgentFileLimits(t *testing.T) {
-	t.Parallel()
-
-	above := SettingsFromProfile(&storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
-		AgentFileMaxBytes:                 MaxAgentFileMaxBytes * 4,
-		AgentFileMaxAttachmentsPerMessage: MaxAgentFileMaxAttachments + 1,
-		AgentFileMaxUploadsPerWake:        MaxAgentFileMaxUploadsPerWake + 1,
-		AgentFileDailyFileLimit:           MaxAgentFileDailyFiles + 1,
-		AgentFileDailyByteLimit:           MaxAgentFileDailyBytes * 4,
-	}}).FileLimits
-	require.Equal(t, AgentFileLimits{
-		MaxBytes: MaxAgentFileMaxBytes, MaxAttachmentsPerMessage: MaxAgentFileMaxAttachments,
-		MaxUploadsPerWake: MaxAgentFileMaxUploadsPerWake, DailyFiles: MaxAgentFileDailyFiles,
-		DailyBytes: MaxAgentFileDailyBytes,
-	}, above)
-
-	below := SettingsFromProfile(&storepb.WorkspaceProfileSetting{DataQuality: &storepb.DataQualitySetting{
-		AgentFileMaxBytes:       1,
-		AgentFileDailyByteLimit: 1,
-	}}).FileLimits
-	require.Equal(t, MinAgentFileMaxBytes, below.MaxBytes)
-	require.Equal(t, MinAgentFileDailyBytes, below.DailyBytes)
-
-	// A non-positive value is the proto "use the default" contract, not a clamp.
-	require.Equal(t, DefaultAgentFileLimits(), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
-		DataQuality: &storepb.DataQualitySetting{
-			AgentFileMaxBytes:                 -1,
-			AgentFileMaxAttachmentsPerMessage: -1,
-			AgentFileMaxUploadsPerWake:        -1,
-			AgentFileDailyFileLimit:           -1,
-			AgentFileDailyByteLimit:           -1,
-		},
-	}).FileLimits)
+	}).AgentMonthlyTokenLimit)
+	require.Equal(t, int64(500_000_000), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{AgentMonthlyTokenLimit: 500_000_000},
+	}).AgentMonthlyTokenLimit)
+	require.Equal(t, DefaultAgentMonthlyTokenLimit, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
+		DataQuality: &storepb.DataQualitySetting{AgentMonthlyTokenLimit: -1},
+	}).AgentMonthlyTokenLimit)
 }
 
 // Public report links are a workspace switch too, and the default is off: a
@@ -453,34 +411,6 @@ func TestSettingsFromProfileResolvesThePublicReportLinkSwitch(t *testing.T) {
 	require.True(t, SettingsFromProfile(&storepb.WorkspaceProfileSetting{
 		DataQuality: &storepb.DataQualitySetting{ReportPublicLinksEnabled: true},
 	}).ReportPublicLinksEnabled)
-}
-
-// The report publication quota is a workspace setting with defaults and hard
-// ceilings: zero means the default, and an out-of-band value is clamped when read.
-func TestSettingsFromProfileResolvesAgentReportLimits(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, AgentReportLimits{DailyCount: 10, DailyBytes: 32 << 20}, DefaultAgentReportLimits())
-	require.Equal(t, DefaultAgentReportLimits(), SettingsFromProfile(nil).ReportLimits)
-	require.Equal(t, DefaultAgentReportLimits(), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
-		DataQuality: &storepb.DataQualitySetting{},
-	}).ReportLimits)
-
-	explicit := SettingsFromProfile(&storepb.WorkspaceProfileSetting{
-		DataQuality: &storepb.DataQualitySetting{AgentReportDailyCount: 5, AgentReportDailyBytes: 8 << 20},
-	})
-	require.Equal(t, AgentReportLimits{DailyCount: 5, DailyBytes: 8 << 20}, explicit.ReportLimits)
-
-	clamped := SettingsFromProfile(&storepb.WorkspaceProfileSetting{
-		DataQuality: &storepb.DataQualitySetting{
-			AgentReportDailyCount: MaxAgentReportDailyCount + 10,
-			AgentReportDailyBytes: MaxAgentReportDailyBytes + 10,
-		},
-	})
-	require.Equal(t, AgentReportLimits{DailyCount: MaxAgentReportDailyCount, DailyBytes: MaxAgentReportDailyBytes}, clamped.ReportLimits)
-	require.Equal(t, int64(MinAgentReportDailyBytes), SettingsFromProfile(&storepb.WorkspaceProfileSetting{
-		DataQuality: &storepb.DataQualitySetting{AgentReportDailyBytes: 1},
-	}).ReportLimits.DailyBytes)
 }
 
 func TestQualityAgentRetentionDefaultsAndCutoffs(t *testing.T) {

@@ -1511,14 +1511,6 @@ CREATE TABLE IF NOT EXISTS quality_agent (
     adoption_confidence_threshold DOUBLE PRECISION NOT NULL DEFAULT 0.7,
     adoption_allow_critical BOOLEAN NOT NULL DEFAULT FALSE,
     adoption_max_per_day INT4 NOT NULL DEFAULT 10,
-    conversation_messages_per_hour INT4 NOT NULL DEFAULT 60,
-    -- Per-agent budgets; zero means the server default. The server hard caps still
-    -- apply.
-    tokens_per_hour INT8 NOT NULL DEFAULT 0,
-    wakes_per_hour INT4 NOT NULL DEFAULT 0,
-    max_concurrent_sessions INT4 NOT NULL DEFAULT 0,
-    max_new_sessions_per_hour INT4 NOT NULL DEFAULT 0,
-    max_active_sessions INT4 NOT NULL DEFAULT 0,
     created_by INT4 REFERENCES principal(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -1534,16 +1526,6 @@ COMMENT ON COLUMN quality_agent.provider_model IS 'Model the agent runs on; the 
 COMMENT ON COLUMN quality_agent.capabilities IS 'JSON array of capability ids; validated against the server capability catalog';
 COMMENT ON COLUMN quality_agent.adoption_rule_types IS 'JSON array of QualityRuleType numbers; empty means the default low-risk set';
 ALTER SEQUENCE quality_agent_id_seq RESTART WITH 101;
-
--- A: TRIAGE and MONITOR are separate workloads. max_active_sessions/max_new_sessions_per_hour
--- remain for now but no longer gate session existence after the A refactor; the triage pair
--- below is the independent budget for uncovered targets.
-ALTER TABLE quality_agent
-    ADD COLUMN IF NOT EXISTS max_triage_sessions INT4 NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS max_new_triage_sessions_per_hour INT4 NOT NULL DEFAULT 0;
-COMMENT ON COLUMN quality_agent.max_triage_sessions IS 'Concurrent TRIAGE targets; 0 means the server default';
-COMMENT ON COLUMN quality_agent.max_new_triage_sessions_per_hour IS 'TRIAGE sessions created per hour; 0 means the server default';
-
 
 -- An asset fact is what the agent knows deterministically about one target. A fact is
 -- written confirmed; a newer fact supersedes the previous one of the same subject, and
@@ -1768,14 +1750,14 @@ CREATE TABLE IF NOT EXISTS quality_agent_enrollment (
     priority INT4 NOT NULL DEFAULT 0,
     -- Human-readable signals behind the score, for example "rules,failing".
     priority_reason TEXT NOT NULL DEFAULT '',
-    -- Why the row is not progressing: a budget, a person or a missing dependency.
+    -- Why the row is not progressing.
     blocked_reason TEXT NOT NULL DEFAULT '',
     session_id INT8 REFERENCES quality_agent_session(id) ON DELETE SET NULL,
     triage_count INT4 NOT NULL DEFAULT 0,
     last_triaged_at TIMESTAMPTZ,
     -- When a dormant row is due for another look; NULL while pending or active.
     next_review_at TIMESTAMPTZ,
-    -- When this target last entered triage; the hourly triage rate's counter.
+    -- When this target last entered triage.
     triage_started_at TIMESTAMPTZ,
     discovered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -2247,17 +2229,16 @@ COMMENT ON COLUMN quality_agent_report.open_case_count IS 'Work items still in p
 -- rewrites the payload and must not erase the doubt that was raised about it.
 ALTER TABLE quality_suggestion ADD COLUMN IF NOT EXISTS concern TEXT NOT NULL DEFAULT '';
 COMMENT ON COLUMN quality_suggestion.concern IS 'The agent''s own objection to its draft; a draft carrying one is never adopted automatically';
--- One row per write an agent made to a check. The ledger answers two questions the case table
--- cannot: how many writes this agent has spent (the budget), and what it did to which check months
--- later (the audit supplement). It is append-only: a row records a write that happened, never a
--- write that was refused.
+-- One row per write an agent made to a check. The ledger is the audit supplement: what the agent did
+-- to which check months later. It is append-only: a row records a write that happened, never a write
+-- that was refused.
 CREATE TABLE IF NOT EXISTS quality_agent_case_action (
     id BIGSERIAL PRIMARY KEY,
     -- The work item the write belonged to. A write without one (an owner-requested run) keeps NULL.
     case_id INT8 REFERENCES quality_agent_case(id) ON DELETE CASCADE,
     agent_id INT4 NOT NULL REFERENCES quality_agent(id) ON DELETE CASCADE,
-    -- The check's target and instance are copied rather than joined: the budget reads by rule and by
-    -- instance, and the ledger stays readable after a rule is archived.
+    -- The check's target and instance are copied rather than joined, so the ledger stays readable
+    -- after a rule is archived.
     target_guid TEXT COLLATE "C" NOT NULL DEFAULT '',
     -- The target's registry type, copied with the GUID so the row renders without a join.
     target_type INT2 NOT NULL DEFAULT 0,
@@ -2281,39 +2262,31 @@ CREATE TABLE IF NOT EXISTS quality_agent_case_action (
 );
 CREATE INDEX IF NOT EXISTS idx_quality_agent_case_action_agent_time
     ON quality_agent_case_action(agent_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_quality_agent_case_action_budget
-    ON quality_agent_case_action(agent_id, action, rule_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_quality_agent_case_action_case
     ON quality_agent_case_action(case_id, created_at);
-COMMENT ON TABLE quality_agent_case_action IS 'Append-only ledger of the writes an agent made to checks: the budget arithmetic and the audit supplement';
+COMMENT ON TABLE quality_agent_case_action IS 'Append-only ledger of the writes an agent made to checks: the audit supplement';
 COMMENT ON COLUMN quality_agent_case_action.action IS '1 REVISE, 2 CONTROL, 3 RUN, 4 PROPOSE; only writes that happened are recorded';
 COMMENT ON COLUMN quality_agent_case_action.outcome IS '1 APPLIED; a refused write is a metric, not a ledger row';
 
--- The two write budgets an operator can raise or lower. They sit beside the other per-agent budgets
--- and keep the same convention: zero means the server default.
-ALTER TABLE quality_agent
-    ADD COLUMN IF NOT EXISTS repair_max_per_day INT4 NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS run_max_per_rule_per_day INT4 NOT NULL DEFAULT 0;
-COMMENT ON COLUMN quality_agent.repair_max_per_day IS 'Writes to checks the agent may make per rolling day; zero means the server default';
-COMMENT ON COLUMN quality_agent.run_max_per_rule_per_day IS 'Immediate runs the agent may request per check per rolling day; zero means the server default';
 -- The redesign moved "needs a person" from the session to the case. A parked session silenced every
 -- target it covered, nothing could wake it (no event, no case, no failing check), and the only way
 -- out was a person finding it in a list. Sessions parked on a decision code are released here: they
 -- wake, re-diagnose from evidence, and either act or hand one case to the owner.
 --
--- Infrastructure blocks are untouched. A budget window or a transient internal error really does stop
--- everything in the session, and those blocks are retryable by design.
+-- Infrastructure blocks are untouched. A spent workspace token limit or a transient internal error
+-- really does stop everything in the session, and those blocks are retryable by design.
 UPDATE quality_agent_session
 SET state = 1, blocked_code = '', blocked_reason = '', next_wake_at = NOW(), updated_at = NOW()
 WHERE state = 3
     AND blocked_code <> ''
     AND blocked_code NOT IN ('token-budget', 'wake-budget', 'internal-error', 'concurrency-limit');
--- A person resuming a blocked session is a decision the budget must not silently overrule: the
--- runner used to grant the resume and then re-block the session seconds later, so the button looked
--- broken. The marker records that a person asked for a wake, and the next budget check spends it
--- instead of refusing the wake. It is cleared as soon as it is used, so it buys exactly one wake.
+-- A person resuming a blocked session is a decision the subagent wake guard must not silently
+-- overrule: the runner used to re-block the session seconds later, so the button looked broken. The
+-- marker records that a person asked for a wake, and the next wake spends it instead of refusing it
+-- at the wake guard. It is cleared as soon as it is used, so it buys exactly one wake; the workspace
+-- token limit is never bypassed.
 ALTER TABLE quality_agent_session ADD COLUMN IF NOT EXISTS manual_resume_at TIMESTAMPTZ;
-COMMENT ON COLUMN quality_agent_session.manual_resume_at IS 'Set when a person resumed the session; the next wake bypasses the hourly budget once and clears it';
+COMMENT ON COLUMN quality_agent_session.manual_resume_at IS 'Set when a person resumed the session; the next wake bypasses the subagent wake guard once and clears it; the workspace token limit is never bypassed';
 
 -- One durable file an agent uploaded out of its sandbox workspace. The row is the
 -- metadata and lifecycle record; the bytes live behind the filestore interface
@@ -3034,7 +3007,7 @@ CREATE INDEX IF NOT EXISTS idx_quality_agent_outbound_message_terminal
 -- Action approvals: a group member's publish request is frozen into a plan and
 -- waits for the agent owner's decision. The independent executor applies the
 -- frozen plan once, re-validating it and recording STALE/FAILED without
--- bypassing run/repair budgets. The table also links the request message and
+-- applying a changed plan. The table also links the request message and
 -- the owner-visible decision, and its revision is the CAS token for decisions.
 CREATE TABLE IF NOT EXISTS quality_agent_action_approval (
     id BIGSERIAL PRIMARY KEY,

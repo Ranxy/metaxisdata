@@ -167,7 +167,7 @@ func TestWithdrawDraftToolReachesTheApplicationLayer(t *testing.T) {
 
 // A drafting call spends the agent's own model tokens even though it happens inside
 // a tool. The usage is recorded on the tool's transcript row, which is the one ledger
-// both the hourly token budget and the usage report read.
+// both the workspace monthly token limit and the usage report read.
 func TestDraftChecksRecordsItsModelUsageOnTheToolRow(t *testing.T) {
 	t.Parallel()
 
@@ -262,4 +262,60 @@ func TestDraftChecksFailureWritesUsageToTheToolRow(t *testing.T) {
 	require.NotNil(t, toolRow)
 	require.Equal(t, int32(40), toolRow.Tokens)
 	require.NotEmpty(t, toolRow.Error)
+}
+
+// A drafting call is a model call inside a tool; a wake whose workspace limit is
+// already spent must refuse it before the drafting pipeline starts.
+func TestDraftChecksDoesNotStartWhenTheWorkspaceTokenLimitIsSpent(t *testing.T) {
+	t.Parallel()
+
+	control := &wakeControl{beforeModelCall: func(context.Context) error {
+		return dataquality.ErrWorkspaceTokenBudgetExhausted
+	}}
+	engine := NewEngine(newFakeStore())
+	calls := 0
+	engine.draftChecks = func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
+		calls++
+		return nil, nil, nil, nil, nil
+	}
+
+	_, err := engine.executeTool(context.Background(), testSession(), nil, "draft_checks",
+		`{"intent":"check status"}`, control, "call-1")
+	require.ErrorIs(t, err, dataquality.ErrWorkspaceTokenBudgetExhausted)
+	require.Zero(t, calls, "the drafting pipeline must not start after the guard refused")
+	require.True(t, control.tokenBudgetExhausted)
+}
+
+// When a turn's own usage crosses the workspace limit, a drafting call from that
+// same turn must not start another model call, and the wake ends as token-budget.
+func TestWakeStopsBeforeADraftingCallAfterTheLimitIsCrossed(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeStore()
+	stores.agent.Capabilities = []string{"suggest"}
+	draftingCalls := 0
+	engine := NewModelEngine(stores, scriptedChat([]scriptedTurn{
+		{content: "drafting", toolCalls: []llm.ToolCall{toolCall("call_1", "draft_checks", `{"intent":"watch order integrity"}`)}},
+		{content: "done"},
+	}), resolveToModel, nil)
+	engine.draftChecks = func(context.Context, string, storepb.MetaType, []string, string, int32) ([]DraftedCheck, []dataquality.DraftRejection, *storepb.QualitySuggestionQueueSummary, *llm.Usage, error) {
+		draftingCalls++
+		return nil, nil, nil, &llm.Usage{TotalTokens: 10}, nil
+	}
+	check := func(extraTokens int64) error {
+		if stores.transcriptTokens()+extraTokens >= 100 {
+			return dataquality.ErrWorkspaceTokenBudgetExhausted
+		}
+		return nil
+	}
+	options := Options{
+		BeforeModelCall: func(context.Context) error { return check(0) },
+		BeforeToolCall:  func(_ context.Context, extraTokens int64) error { return check(extraTokens) },
+	}
+
+	outcome, err := engine.Wake(context.Background(), testSession(), options)
+	require.NoError(t, err)
+	require.True(t, outcome.Blocked)
+	require.Equal(t, "token-budget", outcome.BlockedCode)
+	require.Zero(t, draftingCalls, "the turn's own 110 tokens crossed the limit before the drafting call")
 }

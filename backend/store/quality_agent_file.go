@@ -12,9 +12,9 @@ import (
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 )
 
-// MaxQualityAgentMessageAttachments is the hard ceiling of files one owner-visible
-// message may deliver. The workspace setting is the product quota; this constant is
-// the store's own defense, so a caller that skips the setting still cannot attach an
+// MaxQualityAgentMessageAttachments is the fixed hard ceiling of files one
+// owner-visible message may deliver. It is the store's own defense, independent of
+// the tool layer, so a caller that skips the tool check still cannot attach an
 // unbounded list.
 const MaxQualityAgentMessageAttachments = 20
 
@@ -257,8 +257,8 @@ func (s *Store) GetQualityAgentFileByResourceID(ctx context.Context, resourceID 
 
 // GetQualityAgentFileBySessionKey returns the row an upload's retry key already
 // wrote, or nil when the key is unused. The upload tool asks before it enforces the
-// quotas: a retry of an upload that already exists must complete or return the row,
-// not be refused because the retry would have written nothing.
+// per-wake counter: a retry of an upload that already exists must complete or return
+// the row, not be refused because the retry would have added nothing.
 func (s *Store) GetQualityAgentFileBySessionKey(ctx context.Context, sessionID int64, idempotencyKey string) (*QualityAgentFile, error) {
 	if sessionID <= 0 || idempotencyKey == "" {
 		return nil, nil
@@ -327,26 +327,6 @@ func (s *Store) MarkQualityAgentFileReady(ctx context.Context, id int64, readyAt
 		return common.Errorf(common.NotFound, "the quality agent file does not exist")
 	}
 	return nil
-}
-
-const countQualityAgentFilesSinceQuery = `SELECT COUNT(*), COALESCE(SUM(size_bytes), 0)
-	FROM quality_agent_file WHERE agent_id = $1 AND created_at > $2`
-
-// CountQualityAgentFilesSince counts the files and bytes one agent uploaded since an
-// instant: the rolling daily quota the upload tool checks.
-func (s *Store) CountQualityAgentFilesSince(ctx context.Context, agentID int64, since time.Time) (int64, int64, error) {
-	if agentID <= 0 {
-		return 0, 0, common.Errorf(common.Invalid, "an agent id is required")
-	}
-	var (
-		count int64
-		bytes int64
-	)
-	if err := s.GetDB().QueryRowContext(ctx, countQualityAgentFilesSinceQuery, agentID, since.UTC()).
-		Scan(&count, &bytes); err != nil {
-		return 0, 0, errors.Wrap(err, "failed to count the quality agent files")
-	}
-	return count, bytes, nil
 }
 
 // qualityAgentFileDeliveredQuery is the download authorization predicate: a file is
@@ -511,8 +491,9 @@ const qualityAgentFileAttachmentLookupQuery = `SELECT id FROM quality_agent_file
 	FOR SHARE`
 
 // validateQualityAgentAttachments is the store's own delivery gate, independent of
-// the tool layer's quota: only an owner-visible assistant row may carry files, the
-// list is deduplicated preserving the first occurrence, and the hard ceiling caps it.
+// the tool layer's per-message check: only an owner-visible assistant row may carry
+// files, the list is deduplicated preserving the first occurrence, and the hard
+// ceiling caps it.
 func validateQualityAgentAttachments(role storepb.QualityAgentMessageRole, audience storepb.QualityAgentMessageAudience, attachments []*QualityAgentFile) ([]*QualityAgentFile, error) {
 	if len(attachments) == 0 {
 		return nil, nil

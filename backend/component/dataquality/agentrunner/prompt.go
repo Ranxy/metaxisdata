@@ -215,7 +215,7 @@ func collabFilePrompt() agent.PromptSection {
 	return agent.PromptSection{Name: "capability-group-files", Text: strings.Join([]string{
 		"File replies in group rooms:",
 		"- reply_room can attach generated files through its files parameter. Pass reply_to naming the linked active workspace member's message that asked for them; files are refused for guests, external senders, the agent or a system note, and when reply_to is omitted.",
-		"- A file entry is {name, content}. Use a .md or .csv name; content is the complete file text. Build it only from data a tool returned in this wake and never invent rows. The workspace's per-message file limit applies (5 by default), with at most 256 KiB per file and 512 KiB total.",
+		"- A file entry is {name, content}. Use a .md or .csv name; content is the complete file text. Build it only from data a tool returned in this wake and never invent rows. A reply carries at most 20 files, at most 256 KiB per file and 512 KiB total.",
 		"- File replies are answers, so they are allowed in read_only and collaborate rooms. They are delivered after the reply text as Feishu file messages in the same thread; the product group room shows the reply text, not a file card.",
 		"- File replies require the Sandbox workspace capability and the Agent sandbox switch. If file delivery is unavailable or the requester is not a linked active workspace member, say so briefly and suggest the owner send the file from the owner conversation.",
 	}, "\n")}

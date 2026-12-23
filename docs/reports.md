@@ -58,19 +58,19 @@ The owner or an administrator can delete a report from its reading page. Deletin
 
 One exception: a patrol report is also retained as the quality agent's own markdown copy. If its artifact is reclaimed, the maintenance backfill can rebuild the artifact from that copy, so deleting a patrol report does not remove it from the agent's history. This is recorded in [.agents/docs/security-open-items.md](../.agents/docs/security-open-items.md).
 
-## Retention, quotas and backups
+## Retention and backups
 
 Reports have **no expiry**: they stay until someone deletes them. They are stored in the metadata database (PostgreSQL `file_blob`), so they are included in database backups and WAL.
 
 Growth depends on who produces the report:
 
-- **Agent publishes** are bounded by the agent report quota — per rolling day, per agent, controlled by **Settings → Data quality** (default 10 reports / 32 MiB; at most 50 reports / 256 MiB). A retried publish does not spend the quota twice.
-- **Scheduled patrol reports** are bounded by the patrol schedule instead: one SYSTEM report per agent and period. They do not spend the quota because no caller publishes them.
-- **Saved quality reports** are a person's explicit action and do not spend the agent quota; they are bounded only by the per-caller request budget and by explicit deletion. Deleting a report frees its storage, not the rolling-day quota it already spent.
+- **Agent publishes** have no daily count or byte quota. A wake publishes at most one report, each report is capped at 256 KiB, and a retried publish reuses the report it already created. Reports stay until someone deletes them, so the workspace's monthly quality-agent token limit — which bounds the wakes that can publish — and explicit deletion are the growth bounds.
+- **Scheduled patrol reports** are bounded by the patrol schedule instead: one SYSTEM report per agent and period.
+- **Saved quality reports** are a person's explicit action and cost no agent tokens; they are bounded only by the per-caller request budget and by explicit deletion.
 - **Comments are permanent**: any comment on a live report is kept until the report itself is reclaimed, and no page has a per-report comment cap.
 - **The publish cap** — one agent report is at most 256 KiB; a saved quality report is at most 2 MiB (the page rendering cap).
 
-A workspace administrator can set the quota to zero to fall back to the server default. Changing a quota never hides or deletes a report that already exists.
+The 256 KiB agent publish cap is fixed in code, not a workspace setting.
 
 ## Saved quality reports
 
@@ -82,7 +82,7 @@ On a target's quality page, **Save as report** renders the same document as **Ex
 | --- | --- |
 | A report page says it does not exist | It was deleted, or you never had access. A shared report answers the same 404 to a caller who cannot read it, so access cannot be probed. |
 | A public link says it is not available | The link expired or was revoked, the report was deleted, the workspace switch was turned off, or the token is wrong — all answer the same not-found. |
-| An agent reports its daily report quota is spent | Its rolling-day count or byte budget is spent. Deleting a report does not give the day back — the window counts every report the agent wrote in it — so wait for the window to roll or raise the quota. |
+| An agent reports a publish was refused | A wake publishes at most one report; the report must be Markdown or static HTML, at most 256 KiB. The agent's tool result names the reason. A spent workspace monthly token limit stops the wake before it publishes; see [quality-agents.md](quality-agents.md). |
 | A public link cannot be created | The workspace switch is off, or the requested lifetime is beyond the deployment maximum (365 days). |
 | Commenting is unavailable | You are reading through a public link, or (in a deployment with scoped permissions) you do not hold comment permission on the report. Comments need a signed-in workspace member. |
 | An HTML report was rejected at publish time | It contains a script, event handler, frame, form, base element or meta refresh; HTML reports must be static. |

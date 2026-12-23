@@ -12,7 +12,6 @@ import (
 
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/permission"
-	"github.com/Ranxy/metaxisdata/backend/component/dataquality"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentcapability"
 	"github.com/Ranxy/metaxisdata/backend/component/dataquality/agentlang"
 	"github.com/Ranxy/metaxisdata/backend/component/llm"
@@ -77,8 +76,8 @@ func (s *DataQualityService) UpdateQualityAgent(ctx context.Context, req *connec
 		return nil, err
 	}
 	// A stored pair that no longer resolves is tolerated by the runtime, so an edit
-	// that leaves it alone (a rename, a budget change) must not be refused; only a
-	// changed pair is checked against the registry.
+	// that leaves it alone (a rename, a description change) must not be refused; only
+	// a changed pair is checked against the registry.
 	if next.ProviderProfile != agent.ProviderProfile || next.ProviderModel != agent.ProviderModel {
 		if err := s.validateQualityAgentProvider(ctx, next.ProviderProfile, next.ProviderModel); err != nil {
 			return nil, err
@@ -393,7 +392,6 @@ func parseQualityAgentConfig(agent *v1pb.QualityAgent) (*store.QualityAgentMessa
 		AdoptionMode:                store.QualityAgentAdoptionModeOff,
 		AdoptionConfidenceThreshold: 0.7,
 		AdoptionMaxPerDay:           10,
-		ConversationMessagesPerHour: 60,
 	}
 	if schedule := agent.GetReportSchedule(); schedule != nil {
 		frequency, err := qualityAgentReportFrequencyFromV1(schedule.GetFrequency())
@@ -443,58 +441,7 @@ func parseQualityAgentConfig(agent *v1pb.QualityAgent) (*store.QualityAgentMessa
 		config.AdoptionMaxPerDay = maxPerDay
 		config.AdoptionAllowCritical = adoption.GetAllowCritical()
 	}
-	if budget := agent.GetBudget(); budget != nil {
-		if err := validateQualityAgentBudget(budget); err != nil {
-			return nil, nil, err
-		}
-		config.TokensPerHour = budget.GetTokensPerHour()
-		config.WakesPerHour = budget.GetWakesPerHour()
-		config.MaxConcurrentSessions = budget.GetMaxConcurrentSessions()
-		config.MaxNewSessionsPerHour = budget.GetMaxNewSessionsPerHour()
-		config.MaxActiveSessions = budget.GetMaxActiveSessions()
-		config.ConversationMessagesPerHour = budget.GetConversationMessagesPerHour()
-		config.RepairMaxPerDay = budget.GetRepairMaxPerDay()
-		config.RunMaxPerRulePerDay = budget.GetRunMaxPerRulePerDay()
-		config.MaxTriageSessions = budget.GetMaxTriageSessions()
-		config.MaxNewTriageSessionsPerHour = budget.GetMaxNewTriageSessionsPerHour()
-	}
 	return config, databases, nil
-}
-
-// validateQualityAgentBudget keeps a per-agent budget inside the same bounds the
-// former workspace settings enforced; zero keeps meaning "use the server default".
-func validateQualityAgentBudget(budget *v1pb.QualityAgentBudget) error {
-	if budget.GetTokensPerHour() < 0 || budget.GetTokensPerHour() > dataquality.MaxAgentRunnerTokensPerHour {
-		return connectErrorInvalid("the hourly token budget must be between 0 and %d", dataquality.MaxAgentRunnerTokensPerHour)
-	}
-	if budget.GetWakesPerHour() < 0 || budget.GetWakesPerHour() > dataquality.MaxAgentRunnerWakesPerHour {
-		return connectErrorInvalid("the hourly wake budget must be between 0 and %d", dataquality.MaxAgentRunnerWakesPerHour)
-	}
-	if budget.GetMaxConcurrentSessions() < 0 || budget.GetMaxConcurrentSessions() > dataquality.MaxAgentRunnerConcurrentSessions {
-		return connectErrorInvalid("the concurrent session budget must be between 0 and %d", dataquality.MaxAgentRunnerConcurrentSessions)
-	}
-	if budget.GetMaxTriageSessions() < 0 || budget.GetMaxTriageSessions() > dataquality.MaxAgentRunnerMaxTriageSessions {
-		return connectErrorInvalid("the concurrent triage budget must be between 0 and %d", dataquality.MaxAgentRunnerMaxTriageSessions)
-	}
-	if budget.GetMaxNewTriageSessionsPerHour() < 0 || budget.GetMaxNewTriageSessionsPerHour() > dataquality.MaxAgentRunnerMaxNewTriageSessionsPerHour {
-		return connectErrorInvalid("the new triage sessions per hour budget must be between 0 and %d", dataquality.MaxAgentRunnerMaxNewTriageSessionsPerHour)
-	}
-	if budget.GetMaxNewSessionsPerHour() < 0 || budget.GetMaxNewSessionsPerHour() > dataquality.MaxAgentRunnerNewSessionsPerHour {
-		return connectErrorInvalid("the new sessions per hour budget must be between 0 and %d", dataquality.MaxAgentRunnerNewSessionsPerHour)
-	}
-	if budget.GetMaxActiveSessions() < 0 || budget.GetMaxActiveSessions() > dataquality.MaxAgentRunnerActiveSessions {
-		return connectErrorInvalid("the active sessions budget must be between 0 and %d", dataquality.MaxAgentRunnerActiveSessions)
-	}
-	if budget.GetConversationMessagesPerHour() < 0 || budget.GetConversationMessagesPerHour() > dataquality.MaxAgentRunnerConversationMessagesPerHour {
-		return connectErrorInvalid("the conversation messages per hour budget must be between 0 and %d", dataquality.MaxAgentRunnerConversationMessagesPerHour)
-	}
-	if budget.GetRepairMaxPerDay() < 0 || budget.GetRepairMaxPerDay() > dataquality.MaxAgentRepairsPerDay {
-		return connectErrorInvalid("the daily repair budget must be between 0 and %d", dataquality.MaxAgentRepairsPerDay)
-	}
-	if budget.GetRunMaxPerRulePerDay() < 0 || budget.GetRunMaxPerRulePerDay() > dataquality.MaxAgentRunsPerRulePerDay {
-		return connectErrorInvalid("the daily runs per check budget must be between 0 and %d", dataquality.MaxAgentRunsPerRulePerDay)
-	}
-	return nil
 }
 
 // applyQualityAgentUpdate merges the masked fields into the current agent, then
@@ -528,8 +475,6 @@ func applyQualityAgentUpdate(patch *v1pb.QualityAgent, current *store.QualityAge
 				merged.ReportSchedule = patch.GetReportSchedule()
 			case "adoption":
 				merged.Adoption = patch.GetAdoption()
-			case "budget":
-				merged.Budget = patch.GetBudget()
 			default:
 				return nil, nil, connectErrorInvalid("unsupported update mask path %q", path)
 			}
@@ -605,18 +550,6 @@ func qualityAgentConfigFields(agent *store.QualityAgentMessage, databases []stri
 			ConfidenceThreshold: agent.AdoptionConfidenceThreshold,
 			MaxPerDay:           agent.AdoptionMaxPerDay,
 			AllowCritical:       agent.AdoptionAllowCritical,
-		},
-		Budget: &v1pb.QualityAgentBudget{
-			TokensPerHour:               agent.TokensPerHour,
-			WakesPerHour:                agent.WakesPerHour,
-			MaxConcurrentSessions:       agent.MaxConcurrentSessions,
-			MaxNewSessionsPerHour:       agent.MaxNewSessionsPerHour,
-			MaxActiveSessions:           agent.MaxActiveSessions,
-			ConversationMessagesPerHour: agent.ConversationMessagesPerHour,
-			RepairMaxPerDay:             agent.RepairMaxPerDay,
-			RunMaxPerRulePerDay:         agent.RunMaxPerRulePerDay,
-			MaxTriageSessions:           agent.MaxTriageSessions,
-			MaxNewTriageSessionsPerHour: agent.MaxNewTriageSessionsPerHour,
 		},
 	}
 }
@@ -818,18 +751,6 @@ func convertQualityAgentToV1(workspaceID string, agent *store.QualityAgentMessag
 			ConfidenceThreshold: agent.AdoptionConfidenceThreshold,
 			MaxPerDay:           agent.AdoptionMaxPerDay,
 			AllowCritical:       agent.AdoptionAllowCritical,
-		},
-		Budget: &v1pb.QualityAgentBudget{
-			TokensPerHour:               agent.TokensPerHour,
-			WakesPerHour:                agent.WakesPerHour,
-			MaxConcurrentSessions:       agent.MaxConcurrentSessions,
-			MaxNewSessionsPerHour:       agent.MaxNewSessionsPerHour,
-			MaxActiveSessions:           agent.MaxActiveSessions,
-			ConversationMessagesPerHour: agent.ConversationMessagesPerHour,
-			RepairMaxPerDay:             agent.RepairMaxPerDay,
-			RunMaxPerRulePerDay:         agent.RunMaxPerRulePerDay,
-			MaxTriageSessions:           agent.MaxTriageSessions,
-			MaxNewTriageSessionsPerHour: agent.MaxNewTriageSessionsPerHour,
 		},
 	}
 }

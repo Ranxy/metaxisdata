@@ -193,6 +193,12 @@ func run(ctx context.Context, cfg Config, ch chan<- Event) {
 			sendEvent(ctx, ch, Event{Type: EventError, Error: ctx.Err()})
 			return
 		}
+		if cfg.BeforeModelCall != nil {
+			if err := cfg.BeforeModelCall(ctx); err != nil {
+				sendEvent(ctx, ch, Event{Type: EventError, Error: err})
+				return
+			}
+		}
 
 		if !sendEvent(ctx, ch, Event{Type: EventTurnStart, Turn: turn}) {
 			outcome = metrics.LLMOutcomeCanceled
@@ -255,7 +261,7 @@ func run(ctx context.Context, cfg Config, ch chan<- Event) {
 		// 3. Execute the batch: consecutive parallel-safe calls run together,
 		// everything else is a barrier and runs alone. Events and conversation
 		// messages commit in model order regardless of completion order.
-		if !executeToolBatch(ctx, cfg, assistantMsg.ToolCalls, turn, ch, appendMessage) {
+		if !executeToolBatch(ctx, cfg, assistantMsg.ToolCalls, turn, turnUsage, ch, appendMessage) {
 			// A failed batch is a cancellation only when the caller went away; a
 			// budget/append failure is an error, not a canceled call.
 			if ctx.Err() != nil {
@@ -289,6 +295,7 @@ func executeToolBatch(
 	cfg Config,
 	calls []llm.ToolCall,
 	turn int,
+	turnUsage *llm.Usage,
 	ch chan<- Event,
 	appendMessage func(Message) error,
 ) bool {
@@ -308,6 +315,12 @@ func executeToolBatch(
 		for position := range batch {
 			call := batch[position]
 			if !sendEvent(ctx, ch, Event{Type: EventToolStart, ToolCall: &call, Turn: turn}) {
+				return false
+			}
+		}
+		if cfg.BeforeToolCall != nil {
+			if err := cfg.BeforeToolCall(ctx, turn, turnUsage, batch); err != nil {
+				sendEvent(ctx, ch, Event{Type: EventError, Error: err})
 				return false
 			}
 		}
