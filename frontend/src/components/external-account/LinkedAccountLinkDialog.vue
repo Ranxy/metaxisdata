@@ -5,8 +5,8 @@
   >
     <DialogContent class="sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>{{ t("linkedImAccounts.linkCodeTitle", { provider: providerLabel }) }}</DialogTitle>
-        <DialogDescription>{{ t("linkedImAccounts.linkCodeDescription", { provider: providerLabel }) }}</DialogDescription>
+        <DialogTitle>{{ t("linkedAccounts.linkCodeTitle", { provider: providerLabel }) }}</DialogTitle>
+        <DialogDescription>{{ t("linkedAccounts.linkCodeDescription", { provider: providerLabel }) }}</DialogDescription>
       </DialogHeader>
 
       <div class="space-y-4">
@@ -18,12 +18,12 @@
             :disabled="generating"
             @click="generate"
           >
-            {{ generating ? t("common.loading") : t("linkedImAccounts.generateCode") }}
+            {{ generating ? t("common.loading") : t("linkedAccounts.generateCode") }}
           </Button>
         </div>
         <template v-else>
           <div class="space-y-1">
-            <Label>{{ t("linkedImAccounts.sendCommand") }}</Label>
+            <Label>{{ t("linkedAccounts.sendCommand") }}</Label>
             <div class="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
               <code class="min-w-0 flex-1 truncate font-mono text-sm">{{ linkCode.linkCommand }}</code>
               <Button
@@ -36,7 +36,7 @@
               </Button>
             </div>
             <p class="text-xs text-muted-foreground">
-              {{ t("linkedImAccounts.codeExpires", { time: formatDateTime(linkCode.expiresAt, locale) }) }}
+              {{ t("linkedAccounts.codeExpires", { time: formatDateTime(linkCode.expiresAt, locale) }) }}
             </p>
           </div>
           <Alert v-if="notice">
@@ -57,7 +57,7 @@
               :disabled="generating"
               @click="generate"
             >
-              {{ t("linkedImAccounts.generateCode") }}
+              {{ t("linkedAccounts.generateCode") }}
             </Button>
             <Button
               v-else
@@ -65,7 +65,7 @@
               :disabled="checking"
               @click="check"
             >
-              {{ checking ? t("common.loading") : t("linkedImAccounts.checkStatus") }}
+              {{ checking ? t("common.loading") : t("linkedAccounts.checkStatus") }}
             </Button>
             <Button @click="emit('update:modelValue', false)">
               {{ t("common.close") }}
@@ -89,7 +89,13 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { AlertTriangle, Copy } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { createImLinkCode, listImAccounts } from "@/api/im-account";
+import {
+  createLinkCode,
+  type ExternalAccount,
+  ExternalAccountStatus,
+  type ExternalProvider,
+  listExternalAccounts,
+} from "@/api/external-account";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -101,32 +107,28 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useErrorMessage } from "@/composables/useErrorHandler";
-import {
-  type ImAccount,
-  ImAccountStatus,
-  type ImLinkCode,
-  ImProvider,
-} from "@/types/proto-es/v1/im_account_service_pb";
 import { formatDateTime } from "@/utils/datetime";
-import { imProviderLabelKey } from "@/utils/imAccount";
+import { externalProviderLabelKey } from "@/utils/externalAccount";
 
 const props = defineProps<{
   modelValue: boolean;
   /** The signed-in user's resource name; the server only issues self codes. */
   user: string;
-  provider: ImProvider;
+  provider: ExternalProvider;
 }>();
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
-  linked: [account: ImAccount];
+  linked: [account: ExternalAccount];
 }>();
 
 const { t, locale } = useI18n();
 const { formatError } = useErrorMessage();
 
-const providerLabel = computed(() => t(imProviderLabelKey(props.provider)));
-const linkCode = ref<ImLinkCode>();
+const providerLabel = computed(() =>
+  t(externalProviderLabelKey(props.provider))
+);
+const linkCode = ref<Awaited<ReturnType<typeof createLinkCode>>>();
 const generating = ref(false);
 const checking = ref(false);
 const copied = ref(false);
@@ -173,10 +175,10 @@ async function generate() {
   expired.value = false;
   copied.value = false;
   try {
-    linkCode.value = await createImLinkCode(props.user, props.provider);
+    linkCode.value = await createLinkCode(props.user, props.provider);
   } catch (err) {
     linkCode.value = undefined;
-    error.value = formatError(err, "linkedImAccounts.linkCodeError");
+    error.value = formatError(err, "linkedAccounts.linkCodeError");
   } finally {
     generating.value = false;
   }
@@ -191,25 +193,28 @@ async function check() {
   notice.value = "";
   if (codeIsExpired()) {
     expired.value = true;
-    notice.value = t("linkedImAccounts.codeExpired");
+    notice.value = t("linkedAccounts.codeExpired");
     checking.value = false;
     return;
   }
   try {
-    const { imAccounts } = await listImAccounts(props.user);
-    const linked = imAccounts.find(
+    const { externalAccounts } = await listExternalAccounts(props.user);
+    // A link code only turns on Agent recognition, so an account that is
+    // recognized but cannot sign in still counts as linked.
+    const linked = externalAccounts.find(
       (account) =>
         account.provider === props.provider &&
-        account.status === ImAccountStatus.ACTIVE
+        account.status === ExternalAccountStatus.ACTIVE &&
+        account.recognitionEnabled
     );
     if (linked) {
       emit("update:modelValue", false);
       emit("linked", linked);
     } else {
-      notice.value = t("linkedImAccounts.linkNotYet");
+      notice.value = t("linkedAccounts.linkNotYet");
     }
   } catch (err) {
-    error.value = formatError(err, "linkedImAccounts.checkError");
+    error.value = formatError(err, "linkedAccounts.checkError");
   } finally {
     checking.value = false;
   }
@@ -227,7 +232,7 @@ async function copy() {
       copied.value = false;
     }, 2000);
   } catch {
-    error.value = t("linkedImAccounts.copyError");
+    error.value = t("linkedAccounts.copyError");
   }
 }
 </script>

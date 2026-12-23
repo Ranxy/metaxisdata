@@ -147,7 +147,7 @@ import AppLoading from "@/components/common/AppLoading.vue";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useErrorMessage } from "@/composables/useErrorHandler";
-import { MCP_READ_SCOPE } from "@/lib/oauth";
+import { MCP_READ_SCOPE } from "@/lib/mcpScope";
 import type { OAuthAuthorizationRequest } from "@/types/proto-es/v1/oauth_service_pb";
 import { formatDateTime } from "@/utils/datetime";
 import { errorCode } from "@/utils/error";

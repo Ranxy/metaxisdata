@@ -372,6 +372,16 @@ export declare type User = Message<"metaxisdata.v1.User"> & {
    * @generated from field: bool email_generated = 18;
    */
   emailGenerated: boolean;
+
+  /**
+   * Whether the account has a usable password. FALSE for an OAuth-created
+   * account that has not set its first password yet: its password may then be
+   * set without presenting the current one, and the last-login guard does not
+   * count a password as a remaining sign-in method.
+   *
+   * @generated from field: bool password_set = 19;
+   */
+  passwordSet: boolean;
 };
 
 /**

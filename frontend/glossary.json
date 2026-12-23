@@ -604,7 +604,11 @@
         "explainSQL.",
         "home.",
         "login.",
-        "ssoCallback."
+        "oauthCallback.",
+        "oauthChoice.",
+        "oauthBind.",
+        "externalAccount.",
+        "linkedAccounts."
       ],
       "avoid": {
         "zh-CN": [
@@ -624,7 +628,11 @@
       "scope": [
         "generalSettings.",
         "login.",
-        "ssoCallback.",
+        "oauthCallback.",
+        "oauthChoice.",
+        "oauthBind.",
+        "externalAccount.",
+        "linkedAccounts.",
         "oauthConsent.",
         "deviceLogin.",
         "identityProviderSettings."

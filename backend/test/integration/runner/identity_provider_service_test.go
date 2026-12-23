@@ -296,7 +296,7 @@ func TestIdentityProviderAdminSurfaceRealServerIntegration(t *testing.T) {
 
 		// And the secret the server presents is still the original one. Any OAuth
 		// intent exchanges the code with the stored secret; the provider reports it.
-		authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t, 15*time.Second), env.BaseURL)
+		authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t), env.BaseURL)
 		_, err = loginViaIntegrationIdentityProvider(ctx, t, authClient, idpResourceID)
 		require.NoError(t, err)
 		require.Equal(t, "admin-surface-secret", provider.presentedClientSecret(),
@@ -322,14 +322,14 @@ func TestIdentityProviderAdminSurfaceRealServerIntegration(t *testing.T) {
 		require.NotContains(t, stored, "replacement-secret",
 			"the replacement secret reached the row in the clear")
 
-		authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t, 15*time.Second), env.BaseURL)
+		authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t), env.BaseURL)
 		_, err = loginViaIntegrationIdentityProvider(ctx, t, authClient, idpResourceID)
 		require.NoError(t, err)
 		require.Equal(t, "replacement-secret", provider.presentedClientSecret())
 	})
 
 	t.Run("the stored secret still authenticates a login", func(t *testing.T) {
-		authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t, 15*time.Second), env.BaseURL)
+		authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t), env.BaseURL)
 		response, err := loginViaIntegrationIdentityProvider(ctx, t, authClient, idpResourceID)
 		require.NoError(t, err)
 		require.NotNil(t, response.GetLogin())
@@ -339,7 +339,7 @@ func TestIdentityProviderAdminSurfaceRealServerIntegration(t *testing.T) {
 		// The admin's browser carries the oauth_flow cookie and the admin bearer
 		// token; the callback resolves the identity through the same adapter a login
 		// uses and reports it without touching the administrator's session.
-		oauthHTTP := newOAuthJarClient(t, 15*time.Second)
+		oauthHTTP := newOAuthJarClient(t)
 		testIDPClient := v1connect.NewIdentityProviderServiceClient(oauthHTTP, env.BaseURL)
 		testAuthClient := v1connect.NewAuthServiceClient(oauthHTTP, env.BaseURL)
 
@@ -463,7 +463,7 @@ func TestFeishuIdentityProviderRealServerIntegration(t *testing.T) {
 	})
 
 	t.Run("the test start reports the Feishu identity", func(t *testing.T) {
-		oauthHTTP := newOAuthJarClient(t, 15*time.Second)
+		oauthHTTP := newOAuthJarClient(t)
 		testIDPClient := v1connect.NewIdentityProviderServiceClient(oauthHTTP, env.BaseURL)
 		testAuthClient := v1connect.NewAuthServiceClient(oauthHTTP, env.BaseURL)
 

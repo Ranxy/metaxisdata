@@ -25,12 +25,30 @@ const routes: RouteRecordRaw[] = [
   {
     // Where the identity provider sends the browser back. Public: the guard must
     // not bounce a signed-out user mid-flow, and the page exchanges the code
-    // itself. A provider test also lands here, so it has to render for an
-    // authenticated administrator too.
+    // itself. A provider test and an OAuth connect also land here, so it has to
+    // render for an authenticated caller too.
     path: "/oauth/callback",
     name: "OAuthCallback",
     component: () => import("@/pages/LoginCallbackPage.vue"),
     meta: { requiresAuth: false, layout: "auth" },
+  },
+  {
+    // Where a completed OAuth login lands when no external account and no
+    // account matched by email exists. Public: the visitor chooses between
+    // binding an existing account (which signs in first) and creating one.
+    path: "/oauth/choose",
+    name: "OAuthAccountChoice",
+    component: () => import("@/pages/OAuthAccountChoicePage.vue"),
+    meta: { requiresAuth: false, layout: "auth" },
+  },
+  {
+    // The confirmation step for binding the pending identity to the account
+    // the visitor just signed in with. Needs a session so the choice binds to a
+    // proven owner.
+    path: "/oauth/choose/bind",
+    name: "OAuthAccountBind",
+    component: () => import("@/pages/OAuthAccountBindPage.vue"),
+    meta: { requiresAuth: true, layout: "auth" },
   },
   {
     path: "/",
@@ -771,12 +789,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, layout: "default" },
   },
   {
-    // Reached from the avatar menu beside Connected apps: a member's linked IM
+    // Reached from the avatar menu beside Connected apps: a member's external
     // accounts are an account control too. No permission — every signed-in
     // user manages the accounts they linked themselves.
-    path: "/linked-im-accounts",
-    name: "LinkedImAccounts",
-    component: () => import("@/pages/LinkedImAccountsPage.vue"),
+    path: "/linked-accounts",
+    name: "LinkedAccounts",
+    component: () => import("@/pages/LinkedAccountsPage.vue"),
     meta: { requiresAuth: true, layout: "default" },
   },
   {
@@ -837,13 +855,19 @@ export const authGuard: NavigationGuard = async (to) => {
   // almost empty app until the next full page load.
   if (to.meta.requiresAuth !== false) {
     await authStore.ensurePermissionsLoaded();
-  } else if (to.name === "Login" && !authStore.sessionChecked) {
-    // The form itself is public, but a caller who already has a session must not
-    // be parked on it. A full page load starts with an empty store, so the
-    // cookie is only discovered by asking; the shortcut below can only send the
-    // caller on once that question has a definitive answer. `sessionChecked`
-    // keeps the form from asking again after one — including the refusal that
-    // bounced a caller here a moment ago.
+  } else if (
+    !authStore.sessionChecked &&
+    (to.name === "Login" ||
+      to.name === "OAuthCallback" ||
+      to.name === "OAuthAccountChoice")
+  ) {
+    // These pages are public, but the UI they render depends on the session:
+    // the login form must not park a signed-in caller, the OAuth callback shows
+    // the administrator's return path after a provider test, and the account
+    // choice binds to the current account instead of offering a new one. A full
+    // page load starts with an empty store, so the cookie is only discovered by
+    // asking. `sessionChecked` keeps the page from asking again after a
+    // definitive answer — including the refusal that bounced a caller here.
     await authStore.ensurePermissionsLoaded();
   }
 

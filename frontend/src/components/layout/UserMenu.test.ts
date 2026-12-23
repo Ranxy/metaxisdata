@@ -17,8 +17,8 @@ async function openUserMenu() {
         component: { template: "<div />" },
       },
       {
-        path: "/linked-im-accounts",
-        name: "LinkedImAccounts",
+        path: "/linked-accounts",
+        name: "LinkedAccounts",
         component: { template: "<div />" },
       },
       { path: "/:pathMatch(.*)*", component: { template: "<div />" } },
@@ -104,26 +104,24 @@ describe("UserMenu", () => {
     wrapper.unmount();
   });
 
-  // Linked IM accounts is the other account control every signed-in user owns,
-  // so it sits beside Connected apps with no permission gate either.
-  it("opens the linked IM accounts page from the avatar menu", async () => {
+  // Linked accounts is the other account control every signed-in user owns, so
+  // it sits beside Connected apps with no permission gate either.
+  it("opens the linked accounts page from the avatar menu", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => Promise.reject(new Error("offline")))
     );
 
     const { wrapper, router } = await openUserMenu();
-    expect(document.body.textContent ?? "").toContain("Linked IM accounts");
+    expect(document.body.textContent ?? "").toContain("Linked accounts");
 
     const item = Array.from(
       document.body.querySelectorAll('[role="menuitem"]')
-    ).find((candidate) =>
-      candidate.textContent?.includes("Linked IM accounts")
-    );
+    ).find((candidate) => candidate.textContent?.includes("Linked accounts"));
     (item as HTMLElement | undefined)?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(router.currentRoute.value.name).toBe("LinkedImAccounts");
+    expect(router.currentRoute.value.name).toBe("LinkedAccounts");
     wrapper.unmount();
   });
 });

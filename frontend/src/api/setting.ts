@@ -37,7 +37,6 @@ export async function updateWorkspaceProfileSetting(
     enforceIdentityDomain?: boolean;
     allowedLlmProviderModels?: LlmProviderModelRef[];
     mcpEnabled?: boolean;
-    ssoEmailIdentityIdps?: string[];
   },
   updateMask: string[]
 ) {
@@ -51,7 +50,6 @@ export async function updateWorkspaceProfileSetting(
       enforceIdentityDomain: setting.enforceIdentityDomain ?? false,
       allowedLlmProviderModels: setting.allowedLlmProviderModels ?? [],
       mcpEnabled: setting.mcpEnabled ?? false,
-      ssoEmailIdentityIdps: setting.ssoEmailIdentityIdps ?? [],
     }),
     updateMask: { paths: updateMask },
   });

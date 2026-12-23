@@ -1,56 +1,76 @@
 import { create } from "@bufbuild/protobuf";
-import { LoginRequestSchema } from "@/types/proto-es/v1/auth_service_pb";
+import {
+  BindOAuthAccountToExistingRequestSchema,
+  CancelOAuthAccountChoiceRequestSchema,
+  CompleteOAuthRequestSchema,
+  CreateAccountFromOAuthRequestSchema,
+  GetOAuthAccountChoiceRequestSchema,
+  LoginRequestSchema,
+  OAuthIntent,
+  StartOAuthRequestSchema,
+} from "@/types/proto-es/v1/auth_service_pb";
 import { authClient } from "./client";
 
-/**
- * The OAuth2 half of a login request. `state` is the nonce the server issued
- * through `createSSOState` and consumes here; `codeVerifier` is the PKCE verifier
- * matching the challenge the browser sent to the provider.
- */
-export interface SSOLoginContext {
-  idpName: string;
-  code: string;
-  state: string;
-  codeVerifier: string;
-}
-
-export async function login(
-  email: string,
-  password: string,
-  idp?: SSOLoginContext
-) {
-  const request = create(LoginRequestSchema, {
-    email,
-    password,
-    web: true,
-    ...(idp
-      ? {
-          idpName: idp.idpName,
-          idpContext: {
-            context: {
-              case: "oauth2Context" as const,
-              value: {
-                code: idp.code,
-                state: idp.state,
-                codeVerifier: idp.codeVerifier,
-              },
-            },
-          },
-        }
-      : {}),
-  });
+export async function login(email: string, password: string) {
+  const request = create(LoginRequestSchema, { email, password, web: true });
   return await authClient.login(request);
 }
 
 /**
- * Issues the one-time nonce a login flow is bound to. It prevents an attacker
- * from completing an authorization-code exchange in someone else's browser: the
- * server rejects a login whose nonce it did not issue, or already consumed.
+ * Starts a server-side OAuth authorization-code flow for the named identity
+ * provider. The server builds the authorization URL, generates PKCE and the
+ * state, and binds the flow to this browser through an HttpOnly cookie, so the
+ * browser only has to navigate to the returned URL.
+ *
+ * LOGIN needs no session; CONNECT attaches the account to the signed-in caller.
  */
-export async function createSSOState(): Promise<string> {
-  // The RPC takes google.protobuf.Empty, so there is no request message to build.
-  const response = await authClient.createSSOState({});
-  return response.state;
+export async function startOAuth(
+  idpName: string,
+  intent: OAuthIntent,
+  redirect = ""
+) {
+  return await authClient.startOAuth(
+    create(StartOAuthRequestSchema, { idpName, intent, redirect })
+  );
+}
+
+/**
+ * Completes the flow started by StartOAuth or StartIdentityProviderTest. The
+ * outcome oneof says whether a session was established, an account was
+ * connected, or a provider test resolved an identity.
+ */
+export async function completeOAuth(code: string, state: string) {
+  return await authClient.completeOAuth(
+    create(CompleteOAuthRequestSchema, { code, state })
+  );
+}
+
+/** The pending OAuth identity waiting on the account choice page. */
+export async function getOAuthAccountChoice(token: string) {
+  return await authClient.getOAuthAccountChoice(
+    create(GetOAuthAccountChoiceRequestSchema, { token })
+  );
+}
+
+/** Attaches a pending OAuth identity to the signed-in caller's account. */
+export async function bindOAuthAccountToExisting(token: string) {
+  return await authClient.bindOAuthAccountToExisting(
+    create(BindOAuthAccountToExistingRequestSchema, { token })
+  );
+}
+
+/** Creates a new account for a pending OAuth identity and signs it in. */
+export async function createAccountFromOAuth(token: string) {
+  return await authClient.createAccountFromOAuth(
+    create(CreateAccountFromOAuthRequestSchema, { token })
+  );
+}
+
+/** Discards a pending OAuth account choice. */
+export async function cancelOAuthAccountChoice(token: string): Promise<void> {
+  await authClient.cancelOAuthAccountChoice(
+    create(CancelOAuthAccountChoiceRequestSchema, { token })
+  );
 }
 
 export async function logout() {
@@ -65,3 +85,5 @@ export async function logout() {
 export async function refresh(): Promise<void> {
   await authClient.refresh({});
 }
+
+export { OAuthIntent };

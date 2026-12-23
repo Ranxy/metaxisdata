@@ -2,46 +2,50 @@ import { create } from "@bufbuild/protobuf";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Select, SelectTrigger } from "@/components/ui/select";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
 import {
-  FieldMappingSchema,
+  FeishuIdentityProviderConfigSchema,
   IdentityProviderConfigSchema,
   IdentityProviderSchema,
   IdentityProviderType,
-  OAuth2AuthStyle,
   OAuth2IdentityProviderConfigSchema,
 } from "@/types/proto-es/v1/identity_provider_service_pb";
+import {
+  FieldMappingSchema,
+  OAuth2AuthStyle,
+} from "@/types/proto-es/v1/identity_types_pb";
 import { UserSchema } from "@/types/proto-es/v1/user_service_pb";
 import IdentityProviderSettingsPage from "./IdentityProviderSettingsPage.vue";
 
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.setPointerCapture ??= () => {};
+Element.prototype.releasePointerCapture ??= () => {};
+
 const mocks = vi.hoisted(() => ({
   listIdentityProviders: vi.fn(),
-  listIdentityProviderBindings: vi.fn(),
   createIdentityProvider: vi.fn(),
   updateIdentityProvider: vi.fn(),
   deleteIdentityProvider: vi.fn(),
-  deleteIdentityProviderBinding: vi.fn(),
-  startSSOLogin: vi.fn(),
+  startIdentityProviderTest: vi.fn(),
+  getWorkspaceProfileSetting: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }));
 
 vi.mock("@/api/identity-provider", () => ({
   listIdentityProviders: mocks.listIdentityProviders,
-  listIdentityProviderBindings: mocks.listIdentityProviderBindings,
   createIdentityProvider: mocks.createIdentityProvider,
   updateIdentityProvider: mocks.updateIdentityProvider,
   deleteIdentityProvider: mocks.deleteIdentityProvider,
-  deleteIdentityProviderBinding: mocks.deleteIdentityProviderBinding,
+  startIdentityProviderTest: mocks.startIdentityProviderTest,
   identityProviderId: (name: string) =>
     name.startsWith("idps/") ? name.slice("idps/".length) : name,
 }));
-vi.mock("@/composables/useSSOLogin", () => ({
-  useSSOLogin: () => ({
-    isStarting: false,
-    start: mocks.startSSOLogin,
-  }),
+vi.mock("@/api/setting", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/setting")>()),
+  getWorkspaceProfileSetting: mocks.getWorkspaceProfileSetting,
 }));
 vi.mock("@/lib/notify", () => ({
   notify: {
@@ -60,7 +64,7 @@ const PERMISSIONS = [
   "metaxisdata.identityProviders.delete",
 ];
 
-function provider() {
+function oauth2Provider() {
   return create(IdentityProviderSchema, {
     name: "idps/acme-sso",
     title: "Acme SSO",
@@ -87,6 +91,24 @@ function provider() {
   });
 }
 
+function feishuProvider() {
+  return create(IdentityProviderSchema, {
+    name: "idps/feishu-login",
+    title: "Feishu login",
+    type: IdentityProviderType.FEISHU,
+    config: create(IdentityProviderConfigSchema, {
+      config: {
+        case: "feishuConfig",
+        value: create(FeishuIdentityProviderConfigSchema, {
+          appId: "cli_123",
+          oauthDomain: "https://accounts.feishu.cn",
+          scopes: ["contact:user.email:readonly"],
+        }),
+      },
+    }),
+  });
+}
+
 function dialog(): HTMLElement | null {
   return document.body.querySelector<HTMLElement>('[role="dialog"]');
 }
@@ -106,6 +128,21 @@ function setInput(selector: string, value: string) {
   element.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+async function selectType(
+  wrapper: ReturnType<typeof mount>,
+  value: "OAUTH2" | "FEISHU"
+) {
+  const select = wrapper
+    .findAllComponents(Select)
+    .find((candidate) =>
+      candidate
+        .findAllComponents(SelectTrigger)
+        .some((trigger) => trigger.attributes("id") === "idp-type")
+    );
+  select?.vm.$emit("update:modelValue", value);
+  await flushPromises();
+}
+
 async function mountPage() {
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -120,12 +157,25 @@ async function mountPage() {
   return wrapper;
 }
 
+async function openCreate(wrapper: ReturnType<typeof mount>) {
+  await wrapper
+    .findAll("button")
+    .find((button) => button.text() === "Create identity provider")
+    ?.trigger("click");
+  await flushPromises();
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   i18n.global.locale.value = "en-US";
   mocks.listIdentityProviders.mockResolvedValue([]);
-  mocks.listIdentityProviderBindings.mockResolvedValue([]);
+  mocks.getWorkspaceProfileSetting.mockResolvedValue({
+    externalUrl: "https://metaxis.example.com",
+  });
+  mocks.startIdentityProviderTest.mockResolvedValue({
+    authorizationUrl: "https://idp.example.com/authorize?state=test",
+  });
   mocks.updateIdentityProvider.mockImplementation(
     async (value: unknown) => value
   );
@@ -136,16 +186,13 @@ beforeEach(() => {
 
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
 });
 
 describe("IdentityProviderSettingsPage", () => {
-  it("renders every missing field inline, focuses the first one, and does not toast", async () => {
+  it("renders every missing OAuth2 field inline, focuses the first one, and does not toast", async () => {
     const wrapper = await mountPage();
-    await wrapper
-      .findAll("button")
-      .find((button) => button.text() === "Create identity provider")
-      ?.trigger("click");
-    await flushPromises();
+    await openCreate(wrapper);
 
     dialogButton("Save")?.click();
     await flushPromises();
@@ -174,11 +221,7 @@ describe("IdentityProviderSettingsPage", () => {
 
   it("clears a field error as soon as the operator fixes that field", async () => {
     const wrapper = await mountPage();
-    await wrapper
-      .findAll("button")
-      .find((button) => button.text() === "Create identity provider")
-      ?.trigger("click");
-    await flushPromises();
+    await openCreate(wrapper);
     dialogButton("Save")?.click();
     await flushPromises();
 
@@ -192,7 +235,7 @@ describe("IdentityProviderSettingsPage", () => {
   });
 
   it("keeps the client secret optional in edit mode and saves with an empty secret", async () => {
-    mocks.listIdentityProviders.mockResolvedValue([provider()]);
+    mocks.listIdentityProviders.mockResolvedValue([oauth2Provider()]);
     const wrapper = await mountPage();
 
     await wrapper.find('button[aria-label="Edit Acme SSO"]').trigger("click");
@@ -219,5 +262,122 @@ describe("IdentityProviderSettingsPage", () => {
     expect(mocks.success).toHaveBeenCalledWith(
       i18n.global.t("identityProviderSettings.saved")
     );
+  });
+
+  it("creates a Feishu provider with its own config and validation", async () => {
+    const wrapper = await mountPage();
+    await openCreate(wrapper);
+    await selectType(wrapper, "FEISHU");
+
+    dialogButton("Save")?.click();
+    await flushPromises();
+
+    expect(
+      [...(dialog()?.querySelectorAll("p.text-destructive") ?? [])].map((p) =>
+        p.textContent?.trim()
+      )
+    ).toEqual([
+      "Enter a title.",
+      "The ID must start with a lower-case letter and contain only lower-case letters, digits and hyphens.",
+      "Enter the App ID.",
+      "Enter the app secret.",
+    ]);
+    expect(document.activeElement).toBe(document.querySelector("#idp-title"));
+
+    setInput("#idp-title", "Feishu Login");
+    setInput("#idp-app-id", "cli_123");
+    setInput("#idp-app-secret", "app-secret");
+    setInput("#idp-feishu-scopes", "contact:user.email:readonly");
+    await flushPromises();
+
+    expect(dialog()?.textContent).toContain(
+      "https://metaxis.example.com/oauth/callback"
+    );
+
+    dialogButton("Save")?.click();
+    await flushPromises();
+
+    expect(mocks.createIdentityProvider).toHaveBeenCalledTimes(1);
+    const [id, provider] = mocks.createIdentityProvider.mock.calls[0] as [
+      string,
+      {
+        type: IdentityProviderType;
+        config?: { config?: { case?: string; value?: unknown } };
+      },
+    ];
+    expect(id).toBe("feishu-login");
+    expect(provider.type).toBe(IdentityProviderType.FEISHU);
+    expect(provider.config?.config?.case).toBe("feishuConfig");
+    expect(provider.config?.config?.value).toMatchObject({
+      appId: "cli_123",
+      appSecret: "app-secret",
+      scopes: ["contact:user.email:readonly"],
+    });
+  });
+
+  it("loads a Feishu provider's config into the form and keeps the stored secret", async () => {
+    mocks.listIdentityProviders.mockResolvedValue([feishuProvider()]);
+    const wrapper = await mountPage();
+
+    expect(wrapper.text()).toContain("Feishu login");
+    expect(wrapper.text()).toContain("Feishu");
+
+    await wrapper
+      .find('button[aria-label="Edit Feishu login"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(
+      (document.querySelector("#idp-app-id") as HTMLInputElement).value
+    ).toBe("cli_123");
+    const secret = document.querySelector(
+      "#idp-app-secret"
+    ) as HTMLInputElement;
+    expect(secret.value).toBe("");
+    expect(secret.getAttribute("placeholder")).toBe(
+      "Leave empty to keep the stored secret"
+    );
+    expect(document.querySelector("#idp-type")?.hasAttribute("disabled")).toBe(
+      true
+    );
+
+    dialogButton("Save")?.click();
+    await flushPromises();
+
+    expect(mocks.updateIdentityProvider).toHaveBeenCalledTimes(1);
+    const [provider] = mocks.updateIdentityProvider.mock.calls[0] as [
+      { type: IdentityProviderType; config?: { config?: { case?: string } } },
+    ];
+    expect(provider.type).toBe(IdentityProviderType.FEISHU);
+    expect(provider.config?.config?.case).toBe("feishuConfig");
+  });
+
+  it("starts a provider test through the server and leaves for the provider", async () => {
+    const assign = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(window, "location");
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { origin: window.location.origin, assign },
+    });
+    mocks.listIdentityProviders.mockResolvedValue([oauth2Provider()]);
+    try {
+      const wrapper = await mountPage();
+
+      await wrapper
+        .find('button[aria-label="Test connection for Acme SSO"]')
+        .trigger("click");
+      await flushPromises();
+
+      expect(mocks.startIdentityProviderTest).toHaveBeenCalledWith(
+        "idps/acme-sso"
+      );
+      expect(assign).toHaveBeenCalledWith(
+        "https://idp.example.com/authorize?state=test"
+      );
+    } finally {
+      if (original) {
+        Object.defineProperty(window, "location", original);
+      }
+    }
   });
 });

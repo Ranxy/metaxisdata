@@ -105,15 +105,19 @@ export const DYNAMIC_PREFIXES = [
   "qualityAgent.bindingStatus",
   "qualityAgent.wakePolicy",
   "qualityAgent.storagePolicy",
-  // imProviderLabelKey(), imAccountLinkMethodLabelKey(), imAccountStatusLabelKey(),
-  // imIdentityConflictKindKey() and imIdentityConflictReasonKey() in
-  // src/utils/imAccount.ts map provider, link-method, status and conflict enums
+  // externalProviderLabelKey(), externalAccountStatusLabelKey(),
+  // externalLoginSourceLabelKey() and externalRecognitionSourceLabelKey() in
+  // src/utils/externalAccount.ts map provider, status and source enums to label
+  // keys; the checker cannot follow a key a helper returns.
+  "externalAccount.provider.",
+  "externalAccount.status.",
+  "externalAccount.loginSource.",
+  "externalAccount.recognitionSource.",
+  // externalIdentityConflictKindKey() and externalIdentityConflictReasonKey()
+  // in src/utils/externalAccount.ts map the conflict enums and resolver reasons
   // to label keys; the checker cannot follow a key a helper returns.
-  "imAccount.provider.",
-  "imAccount.linkMethod.",
-  "imAccount.status.",
-  "imIdentityConflict.kind.",
-  "imIdentityConflict.reason.",
+  "externalIdentityConflict.kind.",
+  "externalIdentityConflict.reason.",
   // dataQuality.* — src/utils/dataQuality.ts maps an enum to its label key, and
   // describeThreshold returns the comparison key; the checker cannot follow a
   // key a helper returns. The vocabulary test there asserts both catalogs.

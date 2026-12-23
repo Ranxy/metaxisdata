@@ -95,8 +95,9 @@ export declare type StartOAuthRequest = Message<"metaxisdata.v1.StartOAuthReques
   intent: OAuthIntent;
 
   /**
-   * A same-origin path to land on after a successful login or connect. Ignored
-   * for CONNECT; rejected when it is not a safe local target.
+   * A same-origin path to land on after a successful login or connect. For
+   * CONNECT, empty lets the client fall back to the Linked accounts page.
+   * Rejected when it is not a safe local target.
    *
    * @generated from field: string redirect = 3;
    */

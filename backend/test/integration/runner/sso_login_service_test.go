@@ -190,11 +190,11 @@ func registerIntegrationIdentityProvider(ctx context.Context, t *testing.T, env 
 // newOAuthJarClient returns a client with its own cookie jar, so the browser-bound
 // oauth_flow and oauth_choice cookies and the web session cookies travel as a
 // browser would send them.
-func newOAuthJarClient(t *testing.T, timeout time.Duration) *http.Client {
+func newOAuthJarClient(t *testing.T) *http.Client {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
-	client := &http.Client{Timeout: timeout, Jar: jar}
+	client := &http.Client{Timeout: 15 * time.Second, Jar: jar}
 	t.Cleanup(client.CloseIdleConnections)
 	return client
 }
@@ -230,11 +230,11 @@ func followFakeAuthorize(t *testing.T, authorizeURL string) (code, state string)
 
 // startIntegrationOAuth runs StartOAuth as a browser would: the returned client
 // call stores the oauth_flow cookie in authClient's jar.
-func startIntegrationOAuth(ctx context.Context, t *testing.T, authClient v1connect.AuthServiceClient, idpResourceID string, intent v1pb.OAuthIntent, redirect string) *v1pb.StartOAuthResponse {
+func startIntegrationOAuth(ctx context.Context, t *testing.T, authClient v1connect.AuthServiceClient, idpResourceID, redirect string) *v1pb.StartOAuthResponse {
 	t.Helper()
 	resp, err := authClient.StartOAuth(ctx, connect.NewRequest(&v1pb.StartOAuthRequest{
 		IdpName:  "idps/" + idpResourceID,
-		Intent:   intent,
+		Intent:   v1pb.OAuthIntent_OAUTH_INTENT_LOGIN,
 		Redirect: redirect,
 	}))
 	require.NoError(t, err)
@@ -327,14 +327,14 @@ func TestOAuthLoginFlowRealServerIntegration(t *testing.T) {
 	const password = "Integration-Pass-1!"
 
 	t.Run("an unknown identity asks for an account choice and creates an account", func(t *testing.T) {
-		authHTTP := newOAuthJarClient(t, 15*time.Second)
+		authHTTP := newOAuthJarClient(t)
 		authClient := v1connect.NewAuthServiceClient(authHTTP, env.BaseURL)
 
 		subject := "oauth-new-" + suffix
 		email := fmt.Sprintf("oauth-new-%s@example.com", suffix)
 		provider.setClaims(subject, email)
 
-		start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, v1pb.OAuthIntent_OAUTH_INTENT_LOGIN, "/welcome")
+		start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, "/welcome")
 		completed, err := completeIntegrationOAuth(ctx, t, authClient, start)
 		require.NoError(t, err)
 		choice := completed.GetLogin().GetAccountChoice()
@@ -368,7 +368,7 @@ func TestOAuthLoginFlowRealServerIntegration(t *testing.T) {
 		require.False(t, row.recognitionEnabled, "a generic IdP account has no recognition surface")
 
 		// A later login resolves the same account through the external account.
-		againClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t, 15*time.Second), env.BaseURL)
+		againClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t), env.BaseURL)
 		login, err := loginViaIntegrationIdentityProvider(ctx, t, againClient, idpResourceID)
 		require.NoError(t, err)
 		require.Nil(t, login.GetLogin().GetAccountChoice())
@@ -393,9 +393,9 @@ func TestOAuthLoginFlowRealServerIntegration(t *testing.T) {
 
 		subject := "oauth-claim-" + suffix
 		provider.setClaims(subject, strings.ToUpper(email))
-		authHTTP := newOAuthJarClient(t, 15*time.Second)
+		authHTTP := newOAuthJarClient(t)
 		authClient := v1connect.NewAuthServiceClient(authHTTP, env.BaseURL)
-		start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, v1pb.OAuthIntent_OAUTH_INTENT_LOGIN, "")
+		start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, "")
 		login, err := completeIntegrationOAuth(ctx, t, authClient, start)
 		require.NoError(t, err)
 		require.True(t, login.GetLogin().GetAccountClaimed(), "the email match must be reported as a claim")
@@ -427,8 +427,8 @@ func TestOAuthLoginFlowRealServerIntegration(t *testing.T) {
 
 		subject := "oauth-service-" + suffix
 		provider.setClaims(subject, serviceEmail)
-		authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t, 15*time.Second), env.BaseURL)
-		start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, v1pb.OAuthIntent_OAUTH_INTENT_LOGIN, "")
+		authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t), env.BaseURL)
+		start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, "")
 		_, err = completeIntegrationOAuth(ctx, t, authClient, start)
 		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "unexpected error: %v", err)
 
@@ -452,16 +452,16 @@ func TestOAuthLoginFlowRealServerIntegration(t *testing.T) {
 		require.NoError(t, err)
 
 		provider.setClaims(subject, email)
-		firstClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t, 15*time.Second), env.BaseURL)
-		start := startIntegrationOAuth(ctx, t, firstClient, idpResourceID, v1pb.OAuthIntent_OAUTH_INTENT_LOGIN, "")
+		firstClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t), env.BaseURL)
+		start := startIntegrationOAuth(ctx, t, firstClient, idpResourceID, "")
 		_, err = completeIntegrationOAuth(ctx, t, firstClient, start)
 		require.NoError(t, err)
 
 		_, err = userClient.DeleteUser(ctx, withToken(adminToken, &v1pb.DeleteUserRequest{Name: created.Msg.GetName()}))
 		require.NoError(t, err)
 
-		laterClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t, 15*time.Second), env.BaseURL)
-		start = startIntegrationOAuth(ctx, t, laterClient, idpResourceID, v1pb.OAuthIntent_OAUTH_INTENT_LOGIN, "")
+		laterClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t), env.BaseURL)
+		start = startIntegrationOAuth(ctx, t, laterClient, idpResourceID, "")
 		_, err = completeIntegrationOAuth(ctx, t, laterClient, start)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "unexpected error: %v", err)
 
@@ -518,7 +518,7 @@ func TestOAuthConnectRealServerIntegration(t *testing.T) {
 
 	callerToken, err := env.LoginAs(ctx, callerEmail, password)
 	require.NoError(t, err)
-	authHTTP := newOAuthJarClient(t, 15*time.Second)
+	authHTTP := newOAuthJarClient(t)
 	authClient := v1connect.NewAuthServiceClient(authHTTP, env.BaseURL)
 
 	startResp, err := authClient.StartOAuth(ctx, withToken(callerToken, &v1pb.StartOAuthRequest{
@@ -680,8 +680,8 @@ func TestOAuthCallbackStopsWhenCallerGivesUpRealServerIntegration(t *testing.T) 
 		DisplayName: "name",
 	}, env.AdminToken())
 
-	authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t, 15*time.Second), env.BaseURL)
-	start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, v1pb.OAuthIntent_OAUTH_INTENT_LOGIN, "")
+	authClient := v1connect.NewAuthServiceClient(newOAuthJarClient(t), env.BaseURL)
+	start := startIntegrationOAuth(ctx, t, authClient, idpResourceID, "")
 	code, state := followFakeAuthorize(t, start.GetAuthorizationUrl())
 
 	completeCtx, cancel := context.WithCancel(ctx)

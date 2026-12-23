@@ -10,10 +10,10 @@
             <AlertTriangle class="h-5 w-5 shrink-0 text-muted-foreground" />
             <div class="min-w-0 text-left">
               <h2 class="text-lg font-semibold">
-                {{ t("userManagement.imIdentityConflicts.title") }}
+                {{ t("userManagement.externalIdentityConflicts.title") }}
               </h2>
               <p class="text-xs text-muted-foreground">
-                {{ t("userManagement.imIdentityConflicts.hint") }}
+                {{ t("userManagement.externalIdentityConflicts.hint") }}
               </p>
             </div>
           </div>
@@ -50,8 +50,8 @@
             <EmptyState
               v-if="conflicts.length === 0"
               :icon="AlertTriangle"
-              :title="t('userManagement.imIdentityConflicts.emptyTitle')"
-              :description="t('userManagement.imIdentityConflicts.emptyDescription')"
+              :title="t('userManagement.externalIdentityConflicts.emptyTitle')"
+              :description="t('userManagement.externalIdentityConflicts.emptyDescription')"
               compact
             />
             <div
@@ -61,24 +61,25 @@
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{{ t("userManagement.imIdentityConflicts.kind") }}</TableHead>
-                    <TableHead>{{ t("userManagement.imIdentityConflicts.channel") }}</TableHead>
-                    <TableHead>{{ t("userManagement.imIdentityConflicts.user") }}</TableHead>
-                    <TableHead>{{ t("userManagement.imIdentityConflicts.legacyDetails") }}</TableHead>
-                    <TableHead>{{ t("userManagement.imIdentityConflicts.reason") }}</TableHead>
+                    <TableHead>{{ t("userManagement.externalIdentityConflicts.kind") }}</TableHead>
+                    <TableHead>{{ t("userManagement.externalIdentityConflicts.channel") }}</TableHead>
+                    <TableHead>{{ t("userManagement.externalIdentityConflicts.user") }}</TableHead>
+                    <TableHead>{{ t("userManagement.externalIdentityConflicts.aliasKind") }}</TableHead>
+                    <TableHead>{{ t("userManagement.externalIdentityConflicts.reason") }}</TableHead>
+                    <TableHead>{{ t("userManagement.externalIdentityConflicts.occurrences") }}</TableHead>
                     <TableHead class="whitespace-nowrap">
-                      {{ t("userManagement.imIdentityConflicts.recordedAt") }}
+                      {{ t("userManagement.externalIdentityConflicts.lastSeen") }}
                     </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   <TableRow
                     v-for="(conflict, index) in conflicts"
-                    :key="`${conflict.kind}-${conflict.channel}-${conflict.principal}-${conflict.legacyIdentity}-${conflict.reason}-${index}`"
+                    :key="`${conflict.kind}-${conflict.channel}-${conflict.principal}-${conflict.aliasKind}-${conflict.reason}-${index}`"
                   >
                     <TableCell>
-                      <Badge :variant="imIdentityConflictKindVariant(conflict.kind)">
-                        {{ t(imIdentityConflictKindKey(conflict.kind)) }}
+                      <Badge :variant="externalIdentityConflictKindVariant(conflict.kind)">
+                        {{ t(externalIdentityConflictKindKey(conflict.kind)) }}
                       </Badge>
                     </TableCell>
                     <TableCell class="max-w-[220px] break-all text-xs">
@@ -87,40 +88,17 @@
                     <TableCell class="max-w-[220px] break-words text-sm">
                       {{ userLabel(conflict.principal) }}
                     </TableCell>
-                    <TableCell class="max-w-[260px]">
-                      <div
-                        v-if="hasLegacyDetails(conflict)"
-                        class="space-y-0.5 text-xs"
-                      >
-                        <div v-if="conflict.legacyIdentity">
-                          <span class="text-muted-foreground">
-                            {{ t("userManagement.imIdentityConflicts.legacyIdentity") }}:
-                          </span>
-                          <span class="break-all font-mono">{{ conflict.legacyIdentity }}</span>
-                        </div>
-                        <div v-if="conflict.tenantKey">
-                          <span class="text-muted-foreground">
-                            {{ t("userManagement.imIdentityConflicts.tenantKey") }}:
-                          </span>
-                          <span class="break-all font-mono">{{ conflict.tenantKey }}</span>
-                        </div>
-                        <div v-if="conflict.unionId">
-                          <span class="text-muted-foreground">
-                            {{ t("userManagement.imIdentityConflicts.unionId") }}:
-                          </span>
-                          <span class="break-all font-mono">{{ conflict.unionId }}</span>
-                        </div>
-                      </div>
-                      <span
-                        v-else
-                        class="text-muted-foreground"
-                      >—</span>
+                    <TableCell class="text-xs text-muted-foreground">
+                      {{ conflict.aliasKind || "—" }}
                     </TableCell>
                     <TableCell class="max-w-[220px] break-words text-sm">
                       {{ reasonLabel(conflict.reason) }}
                     </TableCell>
+                    <TableCell class="text-sm">
+                      {{ conflict.occurrences }}
+                    </TableCell>
                     <TableCell class="whitespace-nowrap text-sm">
-                      {{ formatDateTime(conflict.createTime, locale) }}
+                      {{ formatDateTime(conflict.lastSeenAt, locale) }}
                     </TableCell>
                   </TableRow>
                 </TableBody>
@@ -146,7 +124,10 @@
 import { AlertTriangle, ChevronDown, RefreshCcw } from "lucide-vue-next";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { listImIdentityConflictsPage } from "@/api/im-account";
+import {
+  type ExternalIdentityConflict,
+  listExternalIdentityConflictsPage,
+} from "@/api/external-account";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
 import TablePager from "@/components/common/TablePager.vue";
@@ -168,14 +149,13 @@ import {
 } from "@/components/ui/table";
 import { useErrorMessage } from "@/composables/useErrorHandler";
 import { usePagedFetch } from "@/composables/usePagedFetch";
-import type { ImIdentityConflict } from "@/types/proto-es/v1/im_account_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import { formatDateTime } from "@/utils/datetime";
 import {
-  imIdentityConflictKindKey,
-  imIdentityConflictKindVariant,
-  imIdentityConflictReasonKey,
-} from "@/utils/imAccount";
+  externalIdentityConflictKindKey,
+  externalIdentityConflictKindVariant,
+  externalIdentityConflictReasonKey,
+} from "@/utils/externalAccount";
 
 const props = withDefaults(
   defineProps<{
@@ -206,10 +186,10 @@ const {
   refresh,
   goNext,
   goPrevious,
-} = usePagedFetch<ImIdentityConflict>({
+} = usePagedFetch<ExternalIdentityConflict>({
   fetchPage: async (pageToken, signal) => {
     error.value = "";
-    const page = await listImIdentityConflictsPage({
+    const page = await listExternalIdentityConflictsPage({
       pageSize: pageSize.value,
       pageToken,
       signal,
@@ -222,7 +202,7 @@ const {
   onError: (err) => {
     error.value = formatError(
       err,
-      "userManagement.imIdentityConflicts.fetchError"
+      "userManagement.externalIdentityConflicts.fetchError"
     );
   },
 });
@@ -252,13 +232,7 @@ function reasonLabel(reason: string): string {
   if (!reason.trim()) {
     return "—";
   }
-  const key = imIdentityConflictReasonKey(reason);
+  const key = externalIdentityConflictReasonKey(reason);
   return key ? t(key) : reason;
-}
-
-function hasLegacyDetails(conflict: ImIdentityConflict): boolean {
-  return Boolean(
-    conflict.legacyIdentity || conflict.tenantKey || conflict.unionId
-  );
 }
 </script>

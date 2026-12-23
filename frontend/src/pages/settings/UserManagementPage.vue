@@ -112,6 +112,7 @@
                          the name instead. -->
                     <div class="truncate text-xs text-muted-foreground md:hidden">
                       {{ user.email }}
+                      <span v-if="user.emailGenerated"> · {{ t("userManagement.emailGenerated") }}</span>
                     </div>
                     <Badge
                       class="mt-1 md:hidden"
@@ -130,6 +131,13 @@
                 class="hidden min-w-[190px] text-muted-foreground md:table-cell md:min-w-[205px]"
               >
                 {{ user.email }}
+                <Badge
+                  v-if="user.emailGenerated"
+                  variant="outline"
+                  class="ml-1 align-middle"
+                >
+                  {{ t("userManagement.emailGenerated") }}
+                </Badge>
               </TableCell>
               <TableCell class="hidden whitespace-nowrap md:table-cell">
                 <!-- The emphasis goes on the notable case, as it does on the
@@ -321,10 +329,10 @@
       </Card>
     </Collapsible>
 
-    <!-- IM identity conflicts are an administrative review queue beside the
+    <!-- Identity conflicts are an administrative review queue beside the
          recycle bin; the card is read-only and loads only when expanded. -->
-    <ImIdentityConflictsCard
-      v-if="canManageImAccounts"
+    <ExternalIdentityConflictsCard
+      v-if="canManageExternalAccounts"
       :users="allUsers"
     />
 
@@ -402,8 +410,8 @@
               :label="t('userManagement.email')"
               :placeholder="t('userManagement.emailPlaceholder')"
               required
-              :disabled="!canUpdateEmail"
-              :hint="canUpdateEmail ? '' : t('userManagement.emailAdminOnly')"
+              :disabled="!canEditEmailForTarget"
+              :hint="emailFieldHint"
               :error="editFormErrors.email"
             />
             <FormField
@@ -422,7 +430,7 @@
                 {{ t("userManagement.changePasswordHint") }}
               </p>
               <FormField
-                v-if="isEditingSelf"
+                v-if="mustProveCurrentPassword"
                 v-model="editForm.currentPassword"
                 type="password"
                 :label="t('userManagement.currentPassword')"
@@ -440,10 +448,10 @@
           </div>
         </form>
         <div
-          v-if="canManageImAccounts && userToEdit"
+          v-if="canManageExternalAccounts && userToEdit"
           class="border-t pt-4"
         >
-          <LinkedImAccountsSection
+          <LinkedAccountsSection
             :key="userToEdit.name"
             mode="admin"
             :user="userToEdit.name"
@@ -501,8 +509,8 @@ import {
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import PageState from "@/components/common/PageState.vue";
-import ImIdentityConflictsCard from "@/components/im-account/ImIdentityConflictsCard.vue";
-import LinkedImAccountsSection from "@/components/im-account/LinkedImAccountsSection.vue";
+import ExternalIdentityConflictsCard from "@/components/external-account/ExternalIdentityConflictsCard.vue";
+import LinkedAccountsSection from "@/components/external-account/LinkedAccountsSection.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -547,11 +555,11 @@ const canCreateUser = computed(() =>
 const canUpdateEmail = computed(() =>
   authStore.hasPermission("metaxisdata.users.update")
 );
-// The admin IM-account surface is an administrator errand: the server allows
-// reading another user's accounts with users.get or users.update and unlinking
-// with users.update, so gating the whole section on users.update keeps the two
-// actions in one place.
-const canManageImAccounts = computed(() =>
+// The admin external-account surface is an administrator errand: the server
+// allows reading another user's accounts with users.get or users.update and
+// changing or deleting them with users.update, so gating the whole section on
+// users.update keeps the actions in one place.
+const canManageExternalAccounts = computed(() =>
   authStore.hasPermission("metaxisdata.users.update")
 );
 const { formatError, handleError, showSuccess } = useErrorHandler();
@@ -635,10 +643,39 @@ const stickyActionsHead =
 const stickyActionsCell =
   "sticky right-0 z-[1] bg-card shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] md:static md:shadow-none";
 
-// Changing your own password requires proving you know the current one.
+// Changing your own password requires proving you know the current one — unless
+// the account has never had a password (an OAuth-created account before its
+// first one is set): there is nothing to prove, and the server accepts the
+// initial password without the current one.
 const isEditingSelf = computed(
   () => !!userToEdit.value && authStore.user?.name === userToEdit.value.name
 );
+
+const mustProveCurrentPassword = computed(
+  () => isEditingSelf.value && userToEdit.value?.passwordSet !== false
+);
+
+// A generated `.invalid` address is the account's own placeholder to replace:
+// the server accepts a self-service replacement without users.update, so the
+// field is editable when an administrator may move it or the user owns a
+// generated address.
+const canEditEmailForTarget = computed(
+  () =>
+    canUpdateEmail.value ||
+    (isEditingSelf.value && userToEdit.value?.emailGenerated === true)
+);
+
+// An OAuth-created account may carry a generated `.invalid` address; the edit
+// form says so next to the field so an administrator knows it is a placeholder
+// to replace rather than a deliverable mailbox.
+const emailFieldHint = computed(() => {
+  if (!canEditEmailForTarget.value) {
+    return t("userManagement.emailAdminOnly");
+  }
+  return userToEdit.value?.emailGenerated
+    ? t("userManagement.emailGeneratedHint")
+    : "";
+});
 
 // Methods
 function getInitials(name: string): string {
@@ -823,7 +860,7 @@ function validateEditForm(): boolean {
 
   if (
     editForm.value.password &&
-    isEditingSelf.value &&
+    mustProveCurrentPassword.value &&
     !editForm.value.currentPassword
   ) {
     editFormErrors.value.currentPassword = t(
@@ -869,7 +906,7 @@ async function handleUpdateUser() {
       phone: editForm.value.phone,
     };
 
-    if (canUpdateEmail.value) {
+    if (canEditEmailForTarget.value) {
       updateFields.push("email");
       userData.email = editForm.value.email;
     }

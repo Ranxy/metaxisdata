@@ -36,8 +36,9 @@
               <TableRow>
                 <TableHead>{{ t("identityProviderSettings.columnTitle") }}</TableHead>
                 <TableHead>{{ t("identityProviderSettings.columnId") }}</TableHead>
+                <TableHead>{{ t("identityProviderSettings.columnType") }}</TableHead>
                 <TableHead>{{ t("identityProviderSettings.columnDomain") }}</TableHead>
-                <TableHead>{{ t("identityProviderSettings.columnSubject") }}</TableHead>
+                <TableHead>{{ t("identityProviderSettings.columnConfig") }}</TableHead>
                 <TableHead class="text-right">
                   {{ t("common.actions") }}
                 </TableHead>
@@ -54,11 +55,16 @@
                 <TableCell class="font-mono text-xs text-muted-foreground">
                   {{ identityProviderId(identityProvider.name) }}
                 </TableCell>
+                <TableCell>
+                  <Badge variant="secondary">
+                    {{ typeLabel(identityProvider.type) }}
+                  </Badge>
+                </TableCell>
                 <TableCell class="text-muted-foreground">
                   {{ identityProvider.domain || t("identityProviderSettings.none") }}
                 </TableCell>
                 <TableCell class="font-mono text-xs text-muted-foreground">
-                  {{ identityProvider.config?.config?.value?.fieldMapping?.subject || t("identityProviderSettings.none") }}
+                  {{ configSummary(identityProvider) }}
                 </TableCell>
                 <TableCell class="text-right">
                   <Button
@@ -71,7 +77,7 @@
                         title: identityProvider.title,
                       })
                     "
-                    :disabled="isStartingSSO"
+                    :disabled="isTesting !== ''"
                     @click="testConnection(identityProvider)"
                   >
                     <PlugZap
@@ -121,84 +127,6 @@
       </CardContent>
     </Card>
 
-    <template v-if="canGet">
-      <div class="space-y-2">
-        <h2 class="text-lg font-semibold">
-          {{ t("identityProviderSettings.bindingsTitle") }}
-        </h2>
-        <p class="text-sm text-muted-foreground">
-          {{ t("identityProviderSettings.bindingsDescription") }}
-        </p>
-      </div>
-
-      <Card>
-        <CardContent class="p-0">
-          <PageState :loading="isLoadingBindings">
-            <EmptyState
-              v-if="bindings.length === 0"
-              :icon="Link2Off"
-              :title="t('identityProviderSettings.bindingsEmpty')"
-            />
-            <Table v-else>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{{ t("identityProviderSettings.bindingUser") }}</TableHead>
-                  <TableHead>{{ t("identityProviderSettings.bindingIdp") }}</TableHead>
-                  <TableHead>{{ t("identityProviderSettings.bindingSubject") }}</TableHead>
-                  <TableHead class="text-right">
-                    {{ t("common.actions") }}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow
-                  v-for="binding in bindings"
-                  :key="`${binding.user}/${binding.idp}/${binding.subject}`"
-                >
-                  <TableCell>
-                    <div class="font-medium">
-                      {{ binding.userTitle || binding.userEmail }}
-                    </div>
-                    <div class="text-xs text-muted-foreground">
-                      {{ binding.userEmail }}
-                    </div>
-                  </TableCell>
-                  <TableCell class="font-mono text-xs">
-                    {{ identityProviderId(binding.idp) }}
-                  </TableCell>
-                  <TableCell class="min-w-0 break-all font-mono text-xs text-muted-foreground">
-                    {{ binding.subject }}
-                  </TableCell>
-                  <TableCell class="text-right">
-                    <Button
-                      v-if="canUpdate"
-                      variant="ghost"
-                      size="icon"
-                      :title="t('identityProviderSettings.unbind')"
-                      :aria-label="
-                        t('identityProviderSettings.unbindAria', {
-                          account:
-                            binding.userEmail ||
-                            binding.userTitle ||
-                            binding.user,
-                        })
-                      "
-                      @click="unbindTarget = binding"
-                    >
-                      <Unlink
-                        class="h-4 w-4 text-muted-foreground hover:text-destructive"
-                        aria-hidden="true"
-                      />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-          </PageState>
-        </CardContent>
-      </Card>
-    </template>
-
     <!-- Create / edit -->
     <Dialog v-model:open="showForm">
       <FormDialog
@@ -235,149 +163,247 @@
             required
           />
 
-          <FormField
-            id="idp-domain"
-            v-model="form.domain"
-            :label="t('identityProviderSettings.fieldDomain')"
-            :placeholder="t('identityProviderSettings.fieldDomainPlaceholder')"
-            :hint="t('identityProviderSettings.fieldDomainHint')"
-          />
-
-          <div class="grid gap-4 sm:grid-cols-2">
-            <FormField
-              id="idp-client-id"
-              v-model="form.clientId"
-              :label="t('identityProviderSettings.fieldClientId')"
-              :placeholder="t('identityProviderSettings.fieldClientIdPlaceholder')"
-              :error="errors.clientId"
-              required
-            />
-            <FormField
-              id="idp-client-secret"
-              v-model="form.clientSecret"
-              type="password"
-              :label="t('identityProviderSettings.fieldClientSecret')"
-              :placeholder="
-                editing
-                  ? t('identityProviderSettings.fieldClientSecretKept')
-                  : t('identityProviderSettings.fieldClientSecretPlaceholder')
-              "
-              :error="errors.clientSecret"
-              :required="!editing"
-            />
-          </div>
-
-          <FormField
-            id="idp-auth-url"
-            v-model="form.authUrl"
-            :label="t('identityProviderSettings.fieldAuthUrl')"
-            :placeholder="t('identityProviderSettings.fieldAuthUrlPlaceholder')"
-            :error="errors.authUrl"
-            required
-          />
-          <FormField
-            id="idp-token-url"
-            v-model="form.tokenUrl"
-            :label="t('identityProviderSettings.fieldTokenUrl')"
-            :placeholder="t('identityProviderSettings.fieldTokenUrlPlaceholder')"
-            :error="errors.tokenUrl"
-            required
-          />
-          <FormField
-            id="idp-userinfo-url"
-            v-model="form.userInfoUrl"
-            :label="t('identityProviderSettings.fieldUserInfoUrl')"
-            :placeholder="t('identityProviderSettings.fieldUserInfoUrlPlaceholder')"
-            :error="errors.userInfoUrl"
-            required
-          />
-          <FormField
-            id="idp-scopes"
-            v-model="form.scopes"
-            :label="t('identityProviderSettings.fieldScopes')"
-            :placeholder="t('identityProviderSettings.fieldScopesPlaceholder')"
-            :hint="t('identityProviderSettings.fieldScopesHint')"
-          />
-
           <div class="space-y-2">
-            <Label>{{ t("identityProviderSettings.fieldMappingTitle") }}</Label>
-            <p class="text-xs text-muted-foreground">
-              {{ t("identityProviderSettings.fieldMappingDescription") }}
-            </p>
-          </div>
-
-          <div class="grid gap-4 sm:grid-cols-2">
-            <FormField
-              id="idp-identifier"
-              v-model="form.identifier"
-              :label="t('identityProviderSettings.fieldIdentifier')"
-              :placeholder="t('identityProviderSettings.fieldIdentifierPlaceholder')"
-              :hint="t('identityProviderSettings.fieldIdentifierHint')"
-              :error="errors.identifier"
-              required
-            />
-            <FormField
-              id="idp-display-name"
-              v-model="form.displayName"
-              :label="t('identityProviderSettings.fieldDisplayName')"
-              :placeholder="t('identityProviderSettings.fieldDisplayNamePlaceholder')"
-            />
-            <FormField
-              id="idp-subject"
-              v-model="form.subject"
-              :label="t('identityProviderSettings.fieldSubject')"
-              :placeholder="t('identityProviderSettings.fieldSubjectPlaceholder')"
-              :hint="t('identityProviderSettings.fieldSubjectHint')"
-            />
-            <FormField
-              id="idp-groups"
-              v-model="form.groups"
-              :label="t('identityProviderSettings.fieldGroups')"
-              :placeholder="t('identityProviderSettings.fieldGroupsPlaceholder')"
-              :hint="t('identityProviderSettings.fieldGroupsHint')"
-            />
-          </div>
-
-          <div class="space-y-2">
-            <Label>{{ t("identityProviderSettings.fieldAuthStyle") }}</Label>
-            <Select v-model="form.authStyle">
-              <SelectTrigger class="w-full">
+            <Label for="idp-type">{{ t("identityProviderSettings.fieldType") }}</Label>
+            <Select
+              v-model="form.type"
+              :disabled="!!editing"
+            >
+              <SelectTrigger
+                id="idp-type"
+                class="w-full"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="IN_PARAMS">
-                  {{ t("identityProviderSettings.fieldAuthStyleInParams") }}
+                <SelectItem value="OAUTH2">
+                  {{ t("identityProviderSettings.typeOAuth2") }}
                 </SelectItem>
-                <SelectItem value="IN_HEADER">
-                  {{ t("identityProviderSettings.fieldAuthStyleInHeader") }}
+                <SelectItem value="FEISHU">
+                  {{ t("identityProviderSettings.typeFeishu") }}
                 </SelectItem>
               </SelectContent>
             </Select>
+            <p class="text-xs text-muted-foreground">
+              {{ t("identityProviderSettings.fieldTypeHint") }}
+            </p>
           </div>
 
-          <div class="flex items-start gap-3 rounded-md border p-3">
-            <Checkbox
-              id="skip-tls-verify"
-              :checked="form.skipTlsVerify"
-              @update:checked="form.skipTlsVerify = $event === true"
+          <!-- Generic OAuth2 provider -->
+          <template v-if="form.type === 'OAUTH2'">
+            <FormField
+              id="idp-domain"
+              v-model="form.domain"
+              :label="t('identityProviderSettings.fieldDomain')"
+              :placeholder="t('identityProviderSettings.fieldDomainPlaceholder')"
+              :hint="t('identityProviderSettings.fieldDomainHint')"
             />
-            <div class="grid gap-1">
-              <Label for="skip-tls-verify">
-                {{ t("identityProviderSettings.fieldSkipTlsVerify") }}
-              </Label>
-              <p
-                v-if="form.skipTlsVerify"
-                class="text-xs text-destructive"
-              >
-                {{ t("identityProviderSettings.fieldSkipTlsVerifyWarning") }}
-              </p>
-              <p
-                v-else
-                class="text-xs text-muted-foreground"
-              >
-                {{ t("identityProviderSettings.fieldSkipTlsVerifyHint") }}
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <FormField
+                id="idp-client-id"
+                v-model="form.clientId"
+                :label="t('identityProviderSettings.fieldClientId')"
+                :placeholder="t('identityProviderSettings.fieldClientIdPlaceholder')"
+                :error="errors.clientId"
+                required
+              />
+              <FormField
+                id="idp-client-secret"
+                v-model="form.clientSecret"
+                type="password"
+                :label="t('identityProviderSettings.fieldClientSecret')"
+                :placeholder="
+                  editing
+                    ? t('identityProviderSettings.fieldClientSecretKept')
+                    : t('identityProviderSettings.fieldClientSecretPlaceholder')
+                "
+                :error="errors.clientSecret"
+                :required="!editing"
+              />
+            </div>
+
+            <FormField
+              id="idp-auth-url"
+              v-model="form.authUrl"
+              :label="t('identityProviderSettings.fieldAuthUrl')"
+              :placeholder="t('identityProviderSettings.fieldAuthUrlPlaceholder')"
+              :error="errors.authUrl"
+              required
+            />
+            <FormField
+              id="idp-token-url"
+              v-model="form.tokenUrl"
+              :label="t('identityProviderSettings.fieldTokenUrl')"
+              :placeholder="t('identityProviderSettings.fieldTokenUrlPlaceholder')"
+              :error="errors.tokenUrl"
+              required
+            />
+            <FormField
+              id="idp-userinfo-url"
+              v-model="form.userInfoUrl"
+              :label="t('identityProviderSettings.fieldUserInfoUrl')"
+              :placeholder="t('identityProviderSettings.fieldUserInfoUrlPlaceholder')"
+              :error="errors.userInfoUrl"
+              required
+            />
+            <FormField
+              id="idp-scopes"
+              v-model="form.scopes"
+              :label="t('identityProviderSettings.fieldScopes')"
+              :placeholder="t('identityProviderSettings.fieldScopesPlaceholder')"
+              :hint="t('identityProviderSettings.fieldScopesHint')"
+            />
+
+            <div class="space-y-2">
+              <Label>{{ t("identityProviderSettings.fieldMappingTitle") }}</Label>
+              <p class="text-xs text-muted-foreground">
+                {{ t("identityProviderSettings.fieldMappingDescription") }}
               </p>
             </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <FormField
+                id="idp-identifier"
+                v-model="form.identifier"
+                :label="t('identityProviderSettings.fieldIdentifier')"
+                :placeholder="t('identityProviderSettings.fieldIdentifierPlaceholder')"
+                :hint="t('identityProviderSettings.fieldIdentifierHint')"
+                :error="errors.identifier"
+                required
+              />
+              <FormField
+                id="idp-display-name"
+                v-model="form.displayName"
+                :label="t('identityProviderSettings.fieldDisplayName')"
+                :placeholder="t('identityProviderSettings.fieldDisplayNamePlaceholder')"
+              />
+              <FormField
+                id="idp-subject"
+                v-model="form.subject"
+                :label="t('identityProviderSettings.fieldSubject')"
+                :placeholder="t('identityProviderSettings.fieldSubjectPlaceholder')"
+                :hint="t('identityProviderSettings.fieldSubjectHint')"
+              />
+              <FormField
+                id="idp-groups"
+                v-model="form.groups"
+                :label="t('identityProviderSettings.fieldGroups')"
+                :placeholder="t('identityProviderSettings.fieldGroupsPlaceholder')"
+                :hint="t('identityProviderSettings.fieldGroupsHint')"
+              />
+            </div>
+
+            <div class="space-y-2">
+              <Label for="idp-auth-style">{{ t("identityProviderSettings.fieldAuthStyle") }}</Label>
+              <Select v-model="form.authStyle">
+                <SelectTrigger
+                  id="idp-auth-style"
+                  class="w-full"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="IN_PARAMS">
+                    {{ t("identityProviderSettings.fieldAuthStyleInParams") }}
+                  </SelectItem>
+                  <SelectItem value="IN_HEADER">
+                    {{ t("identityProviderSettings.fieldAuthStyleInHeader") }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="flex items-start gap-3 rounded-md border p-3">
+              <Checkbox
+                id="skip-tls-verify"
+                :checked="form.skipTlsVerify"
+                @update:checked="form.skipTlsVerify = $event === true"
+              />
+              <div class="grid gap-1">
+                <Label for="skip-tls-verify">
+                  {{ t("identityProviderSettings.fieldSkipTlsVerify") }}
+                </Label>
+                <p
+                  v-if="form.skipTlsVerify"
+                  class="text-xs text-destructive"
+                >
+                  {{ t("identityProviderSettings.fieldSkipTlsVerifyWarning") }}
+                </p>
+                <p
+                  v-else
+                  class="text-xs text-muted-foreground"
+                >
+                  {{ t("identityProviderSettings.fieldSkipTlsVerifyHint") }}
+                </p>
+              </div>
+            </div>
+          </template>
+
+          <!-- Feishu self-built app -->
+          <template v-else>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <FormField
+                id="idp-app-id"
+                v-model="form.appId"
+                :label="t('identityProviderSettings.fieldAppId')"
+                :placeholder="t('identityProviderSettings.fieldAppIdPlaceholder')"
+                :error="errors.appId"
+                required
+              />
+              <FormField
+                id="idp-app-secret"
+                v-model="form.appSecret"
+                type="password"
+                :label="t('identityProviderSettings.fieldAppSecret')"
+                :placeholder="
+                  editing
+                    ? t('identityProviderSettings.fieldAppSecretKept')
+                    : t('identityProviderSettings.fieldAppSecretPlaceholder')
+                "
+                :error="errors.appSecret"
+                :required="!editing"
+              />
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <FormField
+                id="idp-oauth-domain"
+                v-model="form.oauthDomain"
+                :label="t('identityProviderSettings.fieldOauthDomain')"
+                :placeholder="t('identityProviderSettings.fieldOauthDomainPlaceholder')"
+                :hint="t('identityProviderSettings.fieldOauthDomainHint')"
+              />
+              <FormField
+                id="idp-base-domain"
+                v-model="form.baseDomain"
+                :label="t('identityProviderSettings.fieldBaseDomain')"
+                :placeholder="t('identityProviderSettings.fieldBaseDomainPlaceholder')"
+                :hint="t('identityProviderSettings.fieldBaseDomainHint')"
+              />
+            </div>
+
+            <FormField
+              id="idp-feishu-scopes"
+              v-model="form.feishuScopes"
+              :label="t('identityProviderSettings.fieldFeishuScopes')"
+              :placeholder="t('identityProviderSettings.fieldFeishuScopesPlaceholder')"
+              :hint="t('identityProviderSettings.fieldFeishuScopesHint')"
+            />
+
+            <p class="text-xs text-muted-foreground">
+              {{ t("identityProviderSettings.feishuMappingHint") }}
+            </p>
+          </template>
+
+          <div class="rounded-md border bg-muted/40 p-3 text-xs">
+            <p class="font-medium">
+              {{ t("identityProviderSettings.callbackUrlTitle") }}
+            </p>
+            <code class="mt-1 block break-all font-mono">{{ callbackUrl }}</code>
+            <p class="mt-1 text-muted-foreground">
+              {{ t("identityProviderSettings.callbackUrlHint") }}
+            </p>
           </div>
         </div>
 
@@ -410,46 +436,36 @@
       :loading="isDeleting"
       @confirm="confirmDelete"
     />
-
-    <ConfirmDeleteDialog
-      v-model="isUnbindOpen"
-      :title="t('identityProviderSettings.unbindTitle')"
-      :message="t('identityProviderSettings.unbindMessage')"
-      :item-name="unbindTarget ? `${unbindTarget.userEmail} — ${unbindTarget.subject}` : ''"
-      :loading="isUnbinding"
-      @confirm="confirmUnbind"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
 import {
-  Link2Off,
   Loader2,
   Pencil,
   PlugZap,
   Plus,
   ShieldCheck,
   Trash2,
-  Unlink,
 } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   createIdentityProvider,
   deleteIdentityProvider,
-  deleteIdentityProviderBinding,
   identityProviderId,
-  listIdentityProviderBindings,
   listIdentityProviders,
+  startIdentityProviderTest,
   updateIdentityProvider,
 } from "@/api/identity-provider";
+import { getWorkspaceProfileSetting } from "@/api/setting";
 import ConfirmDeleteDialog from "@/components/common/ConfirmDeleteDialog.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import FormDialog from "@/components/common/FormDialog.vue";
 import PageState from "@/components/common/PageState.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -472,28 +488,22 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useErrorHandler } from "@/composables/useErrorHandler";
-import { useSSOLogin } from "@/composables/useSSOLogin";
 import { notify } from "@/lib/notify";
 import { useAuthStore } from "@/store/modules/auth";
 import {
   type IdentityProvider,
-  type IdentityProviderBinding,
   IdentityProviderSchema,
   IdentityProviderType,
-  OAuth2AuthStyle,
 } from "@/types/proto-es/v1/identity_provider_service_pb";
+import { OAuth2AuthStyle } from "@/types/proto-es/v1/identity_types_pb";
 import { slugify } from "@/utils/slug";
 
 const { t } = useI18n();
 const authStore = useAuthStore();
 const { formatError } = useErrorHandler();
-const { isStarting: isStartingSSO, start: startSSOLogin } = useSSOLogin();
 
 const canList = computed(() =>
   authStore.hasPermission("metaxisdata.identityProviders.list")
-);
-const canGet = computed(() =>
-  authStore.hasPermission("metaxisdata.identityProviders.get")
 );
 const canCreate = computed(() =>
   authStore.hasPermission("metaxisdata.identityProviders.create")
@@ -506,19 +516,28 @@ const canDelete = computed(() =>
 );
 
 const isLoading = ref(true);
-const isLoadingBindings = ref(false);
 const identityProviders = ref<IdentityProvider[]>([]);
-const bindings = ref<IdentityProviderBinding[]>([]);
+const externalUrl = ref("");
+const isTesting = ref("");
 
-// The client id and the secret are the only required non-URL fields, and the
-// server re-validates all of it; this list exists to point at the field that is
-// wrong rather than at a generic failure.
+// The provider test redirect URI is the same callback the login flow uses, so
+// the administrator knows exactly what to register at the provider.
+const callbackUrl = computed(() => {
+  const base = externalUrl.value.replace(/\/+$/, "");
+  return `${base || window.location.origin}/oauth/callback`;
+});
+
+// The id must start with a lower-case letter and stay immutable after create;
+// the server re-validates all of it, this list points at the wrong field.
 const ID_PATTERN = /^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+type ProviderKind = "OAUTH2" | "FEISHU";
 
 interface ProviderForm {
   id: string;
   title: string;
   domain: string;
+  type: ProviderKind;
   authUrl: string;
   tokenUrl: string;
   userInfoUrl: string;
@@ -531,6 +550,11 @@ interface ProviderForm {
   groups: string;
   skipTlsVerify: boolean;
   authStyle: "IN_PARAMS" | "IN_HEADER";
+  appId: string;
+  appSecret: string;
+  oauthDomain: string;
+  baseDomain: string;
+  feishuScopes: string;
 }
 
 function emptyForm(): ProviderForm {
@@ -538,6 +562,7 @@ function emptyForm(): ProviderForm {
     id: "",
     title: "",
     domain: "",
+    type: "OAUTH2",
     authUrl: "",
     tokenUrl: "",
     userInfoUrl: "",
@@ -550,6 +575,11 @@ function emptyForm(): ProviderForm {
     groups: "",
     skipTlsVerify: false,
     authStyle: "IN_PARAMS",
+    appId: "",
+    appSecret: "",
+    oauthDomain: "",
+    baseDomain: "",
+    feishuScopes: "",
   };
 }
 
@@ -565,23 +595,12 @@ let idTouched = false;
 
 const deleteTarget = ref<IdentityProvider | null>(null);
 const isDeleting = ref(false);
-const unbindTarget = ref<IdentityProviderBinding | null>(null);
-const isUnbinding = ref(false);
 
 const isDeleteOpen = computed({
   get: () => deleteTarget.value !== null,
   set: (open: boolean) => {
     if (!open) {
       deleteTarget.value = null;
-    }
-  },
-});
-
-const isUnbindOpen = computed({
-  get: () => unbindTarget.value !== null,
-  set: (open: boolean) => {
-    if (!open) {
-      unbindTarget.value = null;
     }
   },
 });
@@ -614,10 +633,33 @@ watch(
     if (next.tokenUrl && value.tokenUrl.trim()) delete next.tokenUrl;
     if (next.userInfoUrl && value.userInfoUrl.trim()) delete next.userInfoUrl;
     if (next.identifier && value.identifier.trim()) delete next.identifier;
+    if (next.appId && value.appId.trim()) delete next.appId;
+    if (next.appSecret && (value.appSecret || editing.value)) {
+      delete next.appSecret;
+    }
     errors.value = next;
   },
   { deep: true }
 );
+
+function typeLabel(type: IdentityProviderType): string {
+  return type === IdentityProviderType.FEISHU
+    ? t("identityProviderSettings.typeFeishu")
+    : t("identityProviderSettings.typeOAuth2");
+}
+
+function configSummary(provider: IdentityProvider): string {
+  const config = provider.config?.config;
+  if (config?.case === "feishuConfig") {
+    return config.value.appId || t("identityProviderSettings.none");
+  }
+  if (config?.case === "oauth2Config") {
+    return (
+      config.value.fieldMapping?.subject || t("identityProviderSettings.none")
+    );
+  }
+  return t("identityProviderSettings.none");
+}
 
 function startCreate() {
   editing.value = null;
@@ -628,7 +670,9 @@ function startCreate() {
 }
 
 function startEdit(identityProvider: IdentityProvider) {
-  const config = identityProvider.config?.config?.value;
+  const config = identityProvider.config?.config;
+  const oauth2 = config?.case === "oauth2Config" ? config.value : undefined;
+  const feishu = config?.case === "feishuConfig" ? config.value : undefined;
   editing.value = identityProvider;
   errors.value = {};
   idTouched = true;
@@ -636,23 +680,32 @@ function startEdit(identityProvider: IdentityProvider) {
     id: identityProviderId(identityProvider.name),
     title: identityProvider.title,
     domain: identityProvider.domain,
-    authUrl: config?.authUrl ?? "",
-    tokenUrl: config?.tokenUrl ?? "",
-    userInfoUrl: config?.userInfoUrl ?? "",
-    clientId: config?.clientId ?? "",
+    type:
+      identityProvider.type === IdentityProviderType.FEISHU
+        ? "FEISHU"
+        : "OAUTH2",
+    authUrl: oauth2?.authUrl ?? "",
+    tokenUrl: oauth2?.tokenUrl ?? "",
+    userInfoUrl: oauth2?.userInfoUrl ?? "",
+    clientId: oauth2?.clientId ?? "",
     // The read path never returns the stored secret, so an empty field means
     // "keep it". The hint on the field says so.
     clientSecret: "",
-    scopes: (config?.scopes ?? []).join(" "),
-    identifier: config?.fieldMapping?.identifier ?? "",
-    displayName: config?.fieldMapping?.displayName ?? "",
-    subject: config?.fieldMapping?.subject ?? "",
-    groups: config?.fieldMapping?.groups ?? "",
-    skipTlsVerify: config?.skipTlsVerify ?? false,
+    scopes: (oauth2?.scopes ?? []).join(" "),
+    identifier: oauth2?.fieldMapping?.identifier ?? "",
+    displayName: oauth2?.fieldMapping?.displayName ?? "",
+    subject: oauth2?.fieldMapping?.subject ?? "",
+    groups: oauth2?.fieldMapping?.groups ?? "",
+    skipTlsVerify: oauth2?.skipTlsVerify ?? false,
     authStyle:
-      config?.authStyle === OAuth2AuthStyle.IN_HEADER
+      oauth2?.authStyle === OAuth2AuthStyle.IN_HEADER
         ? "IN_HEADER"
         : "IN_PARAMS",
+    appId: feishu?.appId ?? "",
+    appSecret: "",
+    oauthDomain: feishu?.oauthDomain ?? "",
+    baseDomain: feishu?.baseDomain ?? "",
+    feishuScopes: (feishu?.scopes ?? []).join(" "),
   };
   showForm.value = true;
 }
@@ -665,7 +718,9 @@ type RequiredField =
   | "authUrl"
   | "tokenUrl"
   | "userInfoUrl"
-  | "identifier";
+  | "identifier"
+  | "appId"
+  | "appSecret";
 type FieldErrors = Partial<Record<RequiredField, string>>;
 
 const FIELD_IDS: Record<RequiredField, string> = {
@@ -677,17 +732,22 @@ const FIELD_IDS: Record<RequiredField, string> = {
   tokenUrl: "idp-token-url",
   userInfoUrl: "idp-userinfo-url",
   identifier: "idp-identifier",
+  appId: "idp-app-id",
+  appSecret: "idp-app-secret",
 };
-const FIELD_ORDER: RequiredField[] = [
-  "title",
-  "id",
-  "clientId",
-  "clientSecret",
-  "authUrl",
-  "tokenUrl",
-  "userInfoUrl",
-  "identifier",
-];
+const FIELD_ORDER_BY_TYPE: Record<ProviderKind, RequiredField[]> = {
+  OAUTH2: [
+    "title",
+    "id",
+    "clientId",
+    "clientSecret",
+    "authUrl",
+    "tokenUrl",
+    "userInfoUrl",
+    "identifier",
+  ],
+  FEISHU: ["title", "id", "appId", "appSecret"],
+};
 
 function validate(): FieldErrors {
   const value = form.value;
@@ -696,6 +756,15 @@ function validate(): FieldErrors {
     next.title = t("identityProviderSettings.invalidTitle");
   if (!editing.value && !ID_PATTERN.test(value.id)) {
     next.id = t("identityProviderSettings.invalidId");
+  }
+  if (value.type === "FEISHU") {
+    if (!value.appId.trim()) {
+      next.appId = t("identityProviderSettings.invalidAppId");
+    }
+    if (!value.appSecret && !editing.value) {
+      next.appSecret = t("identityProviderSettings.invalidAppSecret");
+    }
+    return next;
   }
   if (!value.clientId.trim()) {
     next.clientId = t("identityProviderSettings.invalidClientId");
@@ -720,7 +789,28 @@ function validate(): FieldErrors {
   return next;
 }
 
+function splitScopes(input: string): string[] {
+  return input
+    .split(/\s+/)
+    .map((scope) => scope.trim())
+    .filter(Boolean);
+}
+
 function buildConfig() {
+  if (form.value.type === "FEISHU") {
+    return {
+      config: {
+        case: "feishuConfig" as const,
+        value: {
+          appId: form.value.appId.trim(),
+          appSecret: form.value.appSecret,
+          oauthDomain: form.value.oauthDomain.trim(),
+          baseDomain: form.value.baseDomain.trim(),
+          scopes: splitScopes(form.value.feishuScopes),
+        },
+      },
+    };
+  }
   return {
     config: {
       case: "oauth2Config" as const,
@@ -730,10 +820,7 @@ function buildConfig() {
         userInfoUrl: form.value.userInfoUrl.trim(),
         clientId: form.value.clientId.trim(),
         clientSecret: form.value.clientSecret,
-        scopes: form.value.scopes
-          .split(/\s+/)
-          .map((scope) => scope.trim())
-          .filter(Boolean),
+        scopes: splitScopes(form.value.scopes),
         fieldMapping: {
           identifier: form.value.identifier.trim(),
           displayName: form.value.displayName.trim(),
@@ -753,7 +840,9 @@ function buildConfig() {
 async function save() {
   const invalid = validate();
   errors.value = invalid;
-  const firstInvalid = FIELD_ORDER.find((field) => invalid[field]);
+  const firstInvalid = FIELD_ORDER_BY_TYPE[form.value.type].find(
+    (field) => invalid[field]
+  );
   if (firstInvalid) {
     await nextTick();
     const input = document.getElementById(FIELD_IDS[firstInvalid]);
@@ -766,8 +855,14 @@ async function save() {
     const identityProvider = create(IdentityProviderSchema, {
       name: editing.value?.name ?? "",
       title: form.value.title.trim(),
-      domain: form.value.domain.trim().toLowerCase(),
-      type: IdentityProviderType.OAUTH2,
+      domain:
+        form.value.type === "FEISHU"
+          ? ""
+          : form.value.domain.trim().toLowerCase(),
+      type:
+        form.value.type === "FEISHU"
+          ? IdentityProviderType.FEISHU
+          : IdentityProviderType.OAUTH2,
       config: buildConfig(),
     });
     if (editing.value) {
@@ -814,56 +909,36 @@ async function confirmDelete() {
   }
 }
 
-async function confirmUnbind() {
-  const target = unbindTarget.value;
-  if (!target) {
-    return;
-  }
-  isUnbinding.value = true;
-  try {
-    await deleteIdentityProviderBinding(
-      target.user,
-      target.idp,
-      target.subject
-    );
-    notify.success(t("identityProviderSettings.unbound"));
-    unbindTarget.value = null;
-    await loadBindings();
-  } catch (error) {
-    notify.error(
-      `${t("identityProviderSettings.unbindFailed")}: ${formatError(error)}`
-    );
-  } finally {
-    isUnbinding.value = false;
-  }
-}
-
 /**
- * Sends the administrator's browser through the provider and back to the
- * callback with the flow marked as a test, which is the only way to prove the
- * client id and secret actually work: OAuth2 has no credential-only probe.
+ * Sends the administrator's browser through the provider and back to the normal
+ * OAuth callback. The server marks the flow as a test, so the callback reports
+ * the resolved identity without changing the session: this is the only way to
+ * prove the stored credentials work.
  */
 async function testConnection(identityProvider: IdentityProvider) {
+  if (isTesting.value !== "") {
+    return;
+  }
+  isTesting.value = identityProvider.name;
   try {
-    const started = await startSSOLogin(identityProvider, { mode: "test" });
-    if (!started) {
+    const response = await startIdentityProviderTest(identityProvider.name);
+    if (!response.authorizationUrl) {
       notify.error(t("identityProviderSettings.testUnavailable"));
+      return;
     }
+    window.location.assign(response.authorizationUrl);
   } catch (error) {
     notify.error(formatError(error));
+  } finally {
+    isTesting.value = "";
   }
 }
 
-async function loadBindings() {
-  isLoadingBindings.value = true;
+async function loadCallbackBase() {
   try {
-    bindings.value = await listIdentityProviderBindings({});
-  } catch (error) {
-    notify.error(
-      `${t("identityProviderSettings.bindingsLoadFailed")}: ${formatError(error)}`
-    );
-  } finally {
-    isLoadingBindings.value = false;
+    externalUrl.value = (await getWorkspaceProfileSetting()).externalUrl;
+  } catch {
+    // The hint falls back to this browser's origin.
   }
 }
 
@@ -878,10 +953,10 @@ async function load() {
   } finally {
     isLoading.value = false;
   }
-  if (canGet.value) {
-    await loadBindings();
-  }
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  void loadCallbackBase();
+});
 </script>

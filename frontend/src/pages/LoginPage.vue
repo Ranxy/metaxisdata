@@ -249,8 +249,8 @@
           </Button>
         </form>
 
-        <!-- SSO Login -->
-        <template v-if="oauthProviders.length > 0">
+        <!-- OAuth login: one button per configured identity provider -->
+        <template v-if="identityProviders.length > 0">
           <div class="relative my-6">
             <div class="absolute inset-0 flex items-center">
               <Separator class="w-full" />
@@ -262,12 +262,12 @@
 
           <div class="space-y-2">
             <Button
-              v-for="provider in oauthProviders"
+              v-for="provider in identityProviders"
               :key="provider.name"
               variant="outline"
               class="w-full"
               :disabled="isStartingSSO"
-              @click="handleSSOLogin(provider)"
+              @click="handleOAuthLogin(provider)"
             >
               <Loader2
                 v-if="isStartingSSO"
@@ -484,6 +484,7 @@ import {
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
+import { OAuthIntent, startOAuth } from "@/api/auth";
 import { listIdentityProviders } from "@/api/identity-provider";
 import { getWorkspaceProfileSetting } from "@/api/setting";
 import * as userApi from "@/api/user";
@@ -493,15 +494,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
 import { Separator } from "@/components/ui/separator";
 import { useErrorHandler } from "@/composables/useErrorHandler";
-import { useSSOLogin } from "@/composables/useSSOLogin";
 import { useOneShot } from "@/composables/useTimers";
-import { notify } from "@/lib/notify";
 import { resolveSignInTarget, signInRouteFacts } from "@/lib/signInRedirect";
 import { useAuthStore } from "@/store/modules/auth";
-import {
-  type IdentityProvider,
-  IdentityProviderType,
-} from "@/types/proto-es/v1/identity_provider_service_pb";
+import type { IdentityProvider } from "@/types/proto-es/v1/identity_provider_service_pb";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -514,16 +510,11 @@ const isRegisterMode = ref(false);
 // Signup can be disabled workspace-wide; hide the register entry then.
 const allowSignup = ref(true);
 // The configured identity providers, listed anonymously so the buttons can be
-// rendered before there is a session. A failed load leaves the list empty and the
-// password form untouched: SSO being unavailable must not block signing in.
+// rendered before there is a session. Both Feishu and generic OAuth2 providers
+// use the same server-side flow. A failed load leaves the list empty and the
+// password form untouched: OAuth being unavailable must not block signing in.
 const identityProviders = ref<IdentityProvider[]>([]);
-const { isStarting: isStartingSSO, start: startSSOLogin } = useSSOLogin();
-
-const oauthProviders = computed(() =>
-  identityProviders.value.filter(
-    (provider) => provider.type === IdentityProviderType.OAUTH2
-  )
-);
+const isStartingSSO = ref(false);
 
 // A direct entry point, `?sso=idps/acme` (a bare id is accepted too). It is what
 // a workspace hands out when password sign-in is turned off, and it is matched
@@ -534,10 +525,7 @@ function findSSOProvider(target: string): IdentityProvider | undefined {
     return undefined;
   }
   const wanted = target.startsWith("idps/") ? target : `idps/${target}`;
-  return identityProviders.value.find(
-    (provider) =>
-      provider.name === wanted && provider.type === IdentityProviderType.OAUTH2
-  );
+  return identityProviders.value.find((provider) => provider.name === wanted);
 }
 
 // The redirect target is a query parameter, so a repeated `?redirect=` arrives
@@ -548,17 +536,27 @@ function redirectTarget(): string | undefined {
     : undefined;
 }
 
-async function handleSSOLogin(provider: IdentityProvider) {
+async function handleOAuthLogin(provider: IdentityProvider) {
   errorMessage.value = "";
+  if (isStartingSSO.value) {
+    return;
+  }
+  isStartingSSO.value = true;
   try {
-    const started = await startSSOLogin(provider, {
-      redirect: redirectTarget(),
-    });
-    if (!started) {
+    const response = await startOAuth(
+      provider.name,
+      OAuthIntent.OAUTH_INTENT_LOGIN,
+      redirectTarget() ?? ""
+    );
+    if (!response.authorizationUrl) {
       errorMessage.value = t("login.ssoUnavailable");
+      return;
     }
+    window.location.assign(response.authorizationUrl);
   } catch (error) {
-    errorMessage.value = formatError(error);
+    errorMessage.value = formatError(error, "login.loginFailed");
+  } finally {
+    isStartingSSO.value = false;
   }
 }
 
@@ -622,14 +620,6 @@ async function handleLogin() {
       loginForm.value.email,
       loginForm.value.password
     );
-
-    if (response.accountAdopted) {
-      // This sign-in took over the account from whoever held it: the password it
-      // had no longer works, and the only way in from now on is this identity
-      // provider. Tell them before they are redirected, or they will conclude
-      // their account was stolen the next time the password fails.
-      notify.warning(t("login.passwordInvalidated"));
-    }
 
     if (response.requireResetPassword) {
       // The server restricted the issued token to this password change, so stay
@@ -805,7 +795,7 @@ onMounted(async () => {
 
     const provider = findSSOProvider(target);
     if (provider) {
-      await handleSSOLogin(provider);
+      await handleOAuthLogin(provider);
     } else {
       errorMessage.value = t("login.ssoUnavailable");
     }
