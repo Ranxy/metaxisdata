@@ -18,6 +18,13 @@ UPDATE quality_suggestion SET agent_id = NULL WHERE agent_id IS NOT NULL;
 -- The agent tables reference each other and quality_agent, so drop the children first.
 -- A later migration that adds a child of quality_agent or of the transcript belongs in
 -- this list too: this file is replayed on top of LATEST, where the child exists.
+-- The external identity tables (added later) reference quality_agent_channel and
+-- principal; they are dropped here and recreated by their own migration so the
+-- replay on top of LATEST keeps the same final schema.
+DROP TABLE IF EXISTS external_identifier;
+DROP TABLE IF EXISTS external_link_code;
+DROP TABLE IF EXISTS external_identity_conflict;
+DROP TABLE IF EXISTS external_account;
 DROP TABLE IF EXISTS im_identity_conflict;
 DROP TABLE IF EXISTS im_account_alias;
 DROP TABLE IF EXISTS im_link_code;
