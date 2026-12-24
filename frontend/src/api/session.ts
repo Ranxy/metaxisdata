@@ -30,6 +30,27 @@ export function setSessionRefresher(next: SessionRefresher | undefined) {
 }
 
 const AUTH_SERVICE = "metaxisdata.v1.AuthService";
+// Most AuthService methods are public or form-driven: a wrong password on
+// Login, an expired OAuth state and a failed refresh must surface to their
+// caller instead of ending the session. The two authenticated OAuth calls are
+// different: CONNECT and bind-to-existing need a live session, so an expired
+// access token should refresh and replay like any other authenticated request.
+const AUTH_SERVICE_REFRESH_METHODS = new Set([
+  "StartOAuth",
+  "BindOAuthAccountToExisting",
+]);
+
+type RefreshableRequest = {
+  service: { typeName: string };
+  method: { name: string };
+};
+
+function refreshOnUnauthenticated(request: RefreshableRequest): boolean {
+  return (
+    request.service.typeName !== AUTH_SERVICE ||
+    AUTH_SERVICE_REFRESH_METHODS.has(request.method.name)
+  );
+}
 
 /**
  * Attempts one renewal, shared by every request that was refused while it runs.
@@ -65,10 +86,11 @@ async function refreshSession(): Promise<boolean> {
  * and it happens at most once, so a session that is genuinely gone cannot put
  * the client in a refresh loop.
  *
- * The AuthService is exempt from the handler: a wrong password on Login also
- * answers `Unauthenticated`, and that belongs to the form, not to a session
- * logout. The refresh call itself goes through this interceptor too, and that
- * exemption is what keeps it from recursing.
+ * AuthService is exempt from the handler except for its two session-bound OAuth
+ * methods: a wrong password on Login also answers `Unauthenticated`, and that
+ * belongs to the form, not to a session logout. The refresh call itself goes
+ * through this interceptor too, and that exemption is what keeps it from
+ * recursing.
  */
 export const sessionInterceptor: Interceptor = (next) => async (request) => {
   try {
@@ -77,7 +99,7 @@ export const sessionInterceptor: Interceptor = (next) => async (request) => {
     if (
       error instanceof ConnectError &&
       error.code === Code.Unauthenticated &&
-      request.service.typeName !== AUTH_SERVICE
+      refreshOnUnauthenticated(request)
     ) {
       if (await refreshSession()) {
         try {
