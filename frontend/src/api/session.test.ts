@@ -7,10 +7,10 @@ import {
   setUnauthenticatedHandler,
 } from "./session";
 
-function request(service: string): UnaryRequest {
+function request(service: string, method = "Test"): UnaryRequest {
   return {
     service: { typeName: service },
-    method: { name: "Test" },
+    method: { name: method },
   } as unknown as UnaryRequest;
 }
 
@@ -153,10 +153,33 @@ describe("sessionInterceptor", () => {
     await expect(
       sessionInterceptor(
         failingNext(new ConnectError("bad pw", Code.Unauthenticated))
-      )(request("metaxisdata.v1.AuthService"))
+      )(request("metaxisdata.v1.AuthService", "Login"))
     ).rejects.toThrow(ConnectError);
     expect(handler).not.toHaveBeenCalled();
     expect(refresher).not.toHaveBeenCalled();
+  });
+
+  it("renews the session for the session-bound OAuth auth calls", async () => {
+    for (const method of ["StartOAuth", "BindOAuthAccountToExisting"]) {
+      const handler = vi.fn();
+      setUnauthenticatedHandler(handler);
+      const refresher = vi.fn().mockResolvedValue(undefined);
+      setSessionRefresher(refresher);
+      const response = { message: {} };
+      const next = vi
+        .fn()
+        .mockRejectedValueOnce(expired())
+        .mockResolvedValueOnce(response);
+
+      await expect(
+        sessionInterceptor(next)(request("metaxisdata.v1.AuthService", method))
+      ).resolves.toBe(response);
+      expect(refresher).toHaveBeenCalledTimes(1);
+      expect(next).toHaveBeenCalledTimes(2);
+      expect(handler).not.toHaveBeenCalled();
+      setUnauthenticatedHandler(undefined);
+      setSessionRefresher(undefined);
+    }
   });
 
   it("ignores other Connect codes", async () => {

@@ -2,8 +2,8 @@
  * Where a successful sign-in should land.
  *
  * `redirect` reaches us from the router guard (which records the path that was
- * asked for) or from the stored SSO state record, so it is caller-supplied and
- * has to be treated as such.
+ * asked for) or from the OAuth flow's validated redirect parameter, so it is
+ * caller-supplied and has to be treated as such.
  */
 
 /**
@@ -56,7 +56,7 @@ export type SignInTarget =
  * The router facts a redirect target is judged on.
  *
  * `signInRouteFacts` reads both off `router.resolve` so that every consumer —
- * the guard, the password form, the SSO callback — derives them the same way.
+ * the guard, the password form, the OAuth callback — derives them the same way.
  */
 export interface SignInRoute {
   /** The router owns a real route for the path, not just its catch-all. */
