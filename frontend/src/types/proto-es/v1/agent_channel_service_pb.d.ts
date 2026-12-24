@@ -113,18 +113,16 @@ export declare type QualityAgentChannel = Message<"metaxisdata.v1.QualityAgentCh
   lastError: string;
 
   /**
-   * Deprecated compatibility field: whether the calling user has an active
-   * alias on this channel. New clients read ImAccountService.ListImAccounts;
-   * a user linked on another agent's channel is still recognized there under
-   * D1 even when this per-channel field is false.
+   * Whether an active external account of the calling user with recognition
+   * enabled is recognized on this channel. A user recognized through a stable
+   * account key is recognized on every channel of the same issuer.
    *
    * @generated from field: bool caller_linked = 17;
    */
   callerLinked: boolean;
 
   /**
-   * Deprecated compatibility field: the calling user's current display name
-   * when caller_linked is true.
+   * The calling user's display name when caller_linked is true.
    *
    * @generated from field: string caller_display_name = 18;
    */
@@ -346,87 +344,6 @@ export declare type UnbindQualityAgentChannelRequest = Message<"metaxisdata.v1.U
  * Use `create(UnbindQualityAgentChannelRequestSchema)` to create a new message.
  */
 export declare const UnbindQualityAgentChannelRequestSchema: GenMessage<UnbindQualityAgentChannelRequest>;
-
-/**
- * CreateQualityAgentLinkCodeRequest creates a link code for the caller.
- *
- * @generated from message metaxisdata.v1.CreateQualityAgentLinkCodeRequest
- */
-export declare type CreateQualityAgentLinkCodeRequest = Message<"metaxisdata.v1.CreateQualityAgentLinkCodeRequest"> & {
-  /**
-   * Format: workspaces/{workspace}/qualityAgentChannels/{channel}
-   *
-   * @generated from field: string name = 1;
-   */
-  name: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.CreateQualityAgentLinkCodeRequest.
- * Use `create(CreateQualityAgentLinkCodeRequestSchema)` to create a new message.
- */
-export declare const CreateQualityAgentLinkCodeRequestSchema: GenMessage<CreateQualityAgentLinkCodeRequest>;
-
-/**
- * QualityAgentLinkCode is a one-time code the caller sends to the bot.
- *
- * @generated from message metaxisdata.v1.QualityAgentLinkCode
- */
-export declare type QualityAgentLinkCode = Message<"metaxisdata.v1.QualityAgentLinkCode"> & {
-  /**
-   * Format: workspaces/{workspace}/qualityAgentChannels/{channel}
-   *
-   * @generated from field: string channel = 1;
-   */
-  channel: string;
-
-  /**
-   * The one-time code, valid for a short window and single use.
-   *
-   * @generated from field: string code = 2;
-   */
-  code: string;
-
-  /**
-   * @generated from field: google.protobuf.Timestamp expires_at = 3;
-   */
-  expiresAt?: Timestamp;
-
-  /**
-   * The exact direct-message command to send, for example "link ABCD2345".
-   * It is named link_command so audit redaction can treat the whole field as a
-   * credential; the code itself is redacted by name too.
-   *
-   * @generated from field: string link_command = 4;
-   */
-  linkCommand: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.QualityAgentLinkCode.
- * Use `create(QualityAgentLinkCodeSchema)` to create a new message.
- */
-export declare const QualityAgentLinkCodeSchema: GenMessage<QualityAgentLinkCode>;
-
-/**
- * UnlinkQualityAgentIdentityRequest unlinks the caller's own identity.
- *
- * @generated from message metaxisdata.v1.UnlinkQualityAgentIdentityRequest
- */
-export declare type UnlinkQualityAgentIdentityRequest = Message<"metaxisdata.v1.UnlinkQualityAgentIdentityRequest"> & {
-  /**
-   * Format: workspaces/{workspace}/qualityAgentChannels/{channel}
-   *
-   * @generated from field: string name = 1;
-   */
-  name: string;
-};
-
-/**
- * Describes the message metaxisdata.v1.UnlinkQualityAgentIdentityRequest.
- * Use `create(UnlinkQualityAgentIdentityRequestSchema)` to create a new message.
- */
-export declare const UnlinkQualityAgentIdentityRequestSchema: GenMessage<UnlinkQualityAgentIdentityRequest>;
 
 /**
  * QualityAgentGroupBinding is one external group chat bound to a quality-agent
@@ -1020,32 +937,6 @@ export declare const AgentChannelService: GenService<{
     methodKind: "unary";
     input: typeof UnbindQualityAgentChannelRequestSchema;
     output: typeof QualityAgentChannelSchema;
-  },
-  /**
-   * Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
-   * wrapper creates a provider-level code narrowed to this channel and issuer.
-   * The caller sends "link <code>" to the channel bot in a direct message.
-   *
-   * @generated from rpc metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode
-   * @deprecated
-   */
-  createQualityAgentLinkCode: {
-    methodKind: "unary";
-    input: typeof CreateQualityAgentLinkCodeRequestSchema;
-    output: typeof QualityAgentLinkCodeSchema;
-  },
-  /**
-   * Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
-   * account-level: it removes every channel alias of the caller's account
-   * recognized on this channel, so other channels lose recognition too.
-   *
-   * @generated from rpc metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity
-   * @deprecated
-   */
-  unlinkQualityAgentIdentity: {
-    methodKind: "unary";
-    input: typeof UnlinkQualityAgentIdentityRequestSchema;
-    output: typeof EmptySchema;
   },
   /**
    * List the group chats bound to one agent. The owner or an administrator may

@@ -43,9 +43,23 @@ const (
 	// AuthServiceExchangeRefreshTokenProcedure is the fully-qualified name of the AuthService's
 	// ExchangeRefreshToken RPC.
 	AuthServiceExchangeRefreshTokenProcedure = "/metaxisdata.v1.AuthService/ExchangeRefreshToken"
-	// AuthServiceCreateSSOStateProcedure is the fully-qualified name of the AuthService's
-	// CreateSSOState RPC.
-	AuthServiceCreateSSOStateProcedure = "/metaxisdata.v1.AuthService/CreateSSOState"
+	// AuthServiceStartOAuthProcedure is the fully-qualified name of the AuthService's StartOAuth RPC.
+	AuthServiceStartOAuthProcedure = "/metaxisdata.v1.AuthService/StartOAuth"
+	// AuthServiceCompleteOAuthProcedure is the fully-qualified name of the AuthService's CompleteOAuth
+	// RPC.
+	AuthServiceCompleteOAuthProcedure = "/metaxisdata.v1.AuthService/CompleteOAuth"
+	// AuthServiceGetOAuthAccountChoiceProcedure is the fully-qualified name of the AuthService's
+	// GetOAuthAccountChoice RPC.
+	AuthServiceGetOAuthAccountChoiceProcedure = "/metaxisdata.v1.AuthService/GetOAuthAccountChoice"
+	// AuthServiceBindOAuthAccountToExistingProcedure is the fully-qualified name of the AuthService's
+	// BindOAuthAccountToExisting RPC.
+	AuthServiceBindOAuthAccountToExistingProcedure = "/metaxisdata.v1.AuthService/BindOAuthAccountToExisting"
+	// AuthServiceCreateAccountFromOAuthProcedure is the fully-qualified name of the AuthService's
+	// CreateAccountFromOAuth RPC.
+	AuthServiceCreateAccountFromOAuthProcedure = "/metaxisdata.v1.AuthService/CreateAccountFromOAuth"
+	// AuthServiceCancelOAuthAccountChoiceProcedure is the fully-qualified name of the AuthService's
+	// CancelOAuthAccountChoice RPC.
+	AuthServiceCancelOAuthAccountChoiceProcedure = "/metaxisdata.v1.AuthService/CancelOAuthAccountChoice"
 	// AuthServiceCreateDeviceLoginProcedure is the fully-qualified name of the AuthService's
 	// CreateDeviceLogin RPC.
 	AuthServiceCreateDeviceLoginProcedure = "/metaxisdata.v1.AuthService/CreateDeviceLogin"
@@ -82,13 +96,40 @@ type AuthServiceClient interface {
 	// holder refreshes.
 	// Permissions required: None
 	ExchangeRefreshToken(context.Context, *connect.Request[v1.ExchangeRefreshTokenRequest]) (*connect.Response[v1.ExchangeRefreshTokenResponse], error)
-	// CreateSSOState issues a one-time OAuth2 state value. A client must fetch it
-	// before redirecting to the identity provider, pass it back to the provider
-	// and then send it with the login request; the server consumes it there.
-	// Without it an attacker can complete an authorization-code flow in a
-	// victim's browser and bind the victim's session to the attacker's identity.
+	// StartOAuth starts an OAuth authorization-code flow for the named identity
+	// provider. The server builds the authorization URL, generates PKCE and the
+	// state, and binds the flow to this browser through an HttpOnly cookie. The
+	// browser only has to navigate to authorization_url.
+	//
+	// LOGIN needs no session. CONNECT requires an authenticated caller and binds
+	// the external account to that caller. The callback is always CompleteOAuth.
+	// Permissions required: None for LOGIN; authentication for CONNECT.
+	StartOAuth(context.Context, *connect.Request[v1.StartOAuthRequest]) (*connect.Response[v1.StartOAuthResponse], error)
+	// CompleteOAuth completes the flow started by StartOAuth or
+	// StartIdentityProviderTest. It consumes the server-side state, validates the
+	// browser-bound cookie, exchanges the code and resolves the external identity.
+	//
+	// A LOGIN outcome either establishes a session or asks for an account choice;
+	// a CONNECT outcome attaches the external account to the current caller; a test
+	// outcome returns the resolved identity without changing the session.
 	// Permissions required: None
-	CreateSSOState(context.Context, *connect.Request[emptypb.Empty]) (*connect.Response[v1.CreateSSOStateResponse], error)
+	CompleteOAuth(context.Context, *connect.Request[v1.CompleteOAuthRequest]) (*connect.Response[v1.CompleteOAuthResponse], error)
+	// GetOAuthAccountChoice reads the pending account choice identified by token.
+	// The browser-bound oauth_choice cookie must match.
+	// Permissions required: None
+	GetOAuthAccountChoice(context.Context, *connect.Request[v1.GetOAuthAccountChoiceRequest]) (*connect.Response[v1.OAuthAccountChoice], error)
+	// BindOAuthAccountToExisting binds the pending OAuth identity to the caller's
+	// existing account. The caller must be signed in and have proved ownership by
+	// signing in; the pending identity is never matched by email here.
+	// Permissions required: authenticated user
+	BindOAuthAccountToExisting(context.Context, *connect.Request[v1.BindOAuthAccountToExistingRequest]) (*connect.Response[v1.BindOAuthAccountToExistingResponse], error)
+	// CreateAccountFromOAuth creates a new account for the pending OAuth identity
+	// and signs it in. The caller must not already have a session.
+	// Permissions required: None
+	CreateAccountFromOAuth(context.Context, *connect.Request[v1.CreateAccountFromOAuthRequest]) (*connect.Response[v1.CreateAccountFromOAuthResponse], error)
+	// CancelOAuthAccountChoice discards a pending account choice.
+	// Permissions required: None
+	CancelOAuthAccountChoice(context.Context, *connect.Request[v1.CancelOAuthAccountChoiceRequest]) (*connect.Response[emptypb.Empty], error)
 	// CreateDeviceLogin starts a device login (RFC 8628 style). The caller gets a
 	// polling secret plus a short human-readable code; a signed-in user approves
 	// the request from the web confirmation page and the CLI then exchanges the
@@ -144,10 +185,40 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("ExchangeRefreshToken")),
 			connect.WithClientOptions(opts...),
 		),
-		createSSOState: connect.NewClient[emptypb.Empty, v1.CreateSSOStateResponse](
+		startOAuth: connect.NewClient[v1.StartOAuthRequest, v1.StartOAuthResponse](
 			httpClient,
-			baseURL+AuthServiceCreateSSOStateProcedure,
-			connect.WithSchema(authServiceMethods.ByName("CreateSSOState")),
+			baseURL+AuthServiceStartOAuthProcedure,
+			connect.WithSchema(authServiceMethods.ByName("StartOAuth")),
+			connect.WithClientOptions(opts...),
+		),
+		completeOAuth: connect.NewClient[v1.CompleteOAuthRequest, v1.CompleteOAuthResponse](
+			httpClient,
+			baseURL+AuthServiceCompleteOAuthProcedure,
+			connect.WithSchema(authServiceMethods.ByName("CompleteOAuth")),
+			connect.WithClientOptions(opts...),
+		),
+		getOAuthAccountChoice: connect.NewClient[v1.GetOAuthAccountChoiceRequest, v1.OAuthAccountChoice](
+			httpClient,
+			baseURL+AuthServiceGetOAuthAccountChoiceProcedure,
+			connect.WithSchema(authServiceMethods.ByName("GetOAuthAccountChoice")),
+			connect.WithClientOptions(opts...),
+		),
+		bindOAuthAccountToExisting: connect.NewClient[v1.BindOAuthAccountToExistingRequest, v1.BindOAuthAccountToExistingResponse](
+			httpClient,
+			baseURL+AuthServiceBindOAuthAccountToExistingProcedure,
+			connect.WithSchema(authServiceMethods.ByName("BindOAuthAccountToExisting")),
+			connect.WithClientOptions(opts...),
+		),
+		createAccountFromOAuth: connect.NewClient[v1.CreateAccountFromOAuthRequest, v1.CreateAccountFromOAuthResponse](
+			httpClient,
+			baseURL+AuthServiceCreateAccountFromOAuthProcedure,
+			connect.WithSchema(authServiceMethods.ByName("CreateAccountFromOAuth")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelOAuthAccountChoice: connect.NewClient[v1.CancelOAuthAccountChoiceRequest, emptypb.Empty](
+			httpClient,
+			baseURL+AuthServiceCancelOAuthAccountChoiceProcedure,
+			connect.WithSchema(authServiceMethods.ByName("CancelOAuthAccountChoice")),
 			connect.WithClientOptions(opts...),
 		),
 		createDeviceLogin: connect.NewClient[v1.CreateDeviceLoginRequest, v1.CreateDeviceLoginResponse](
@@ -179,15 +250,20 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 
 // authServiceClient implements AuthServiceClient.
 type authServiceClient struct {
-	login                *connect.Client[v1.LoginRequest, v1.LoginResponse]
-	logout               *connect.Client[v1.LogoutRequest, emptypb.Empty]
-	refresh              *connect.Client[v1.RefreshRequest, v1.RefreshResponse]
-	exchangeRefreshToken *connect.Client[v1.ExchangeRefreshTokenRequest, v1.ExchangeRefreshTokenResponse]
-	createSSOState       *connect.Client[emptypb.Empty, v1.CreateSSOStateResponse]
-	createDeviceLogin    *connect.Client[v1.CreateDeviceLoginRequest, v1.CreateDeviceLoginResponse]
-	getDeviceLogin       *connect.Client[v1.GetDeviceLoginRequest, v1.DeviceLogin]
-	approveDeviceLogin   *connect.Client[v1.ApproveDeviceLoginRequest, emptypb.Empty]
-	exchangeDeviceLogin  *connect.Client[v1.ExchangeDeviceLoginRequest, v1.ExchangeDeviceLoginResponse]
+	login                      *connect.Client[v1.LoginRequest, v1.LoginResponse]
+	logout                     *connect.Client[v1.LogoutRequest, emptypb.Empty]
+	refresh                    *connect.Client[v1.RefreshRequest, v1.RefreshResponse]
+	exchangeRefreshToken       *connect.Client[v1.ExchangeRefreshTokenRequest, v1.ExchangeRefreshTokenResponse]
+	startOAuth                 *connect.Client[v1.StartOAuthRequest, v1.StartOAuthResponse]
+	completeOAuth              *connect.Client[v1.CompleteOAuthRequest, v1.CompleteOAuthResponse]
+	getOAuthAccountChoice      *connect.Client[v1.GetOAuthAccountChoiceRequest, v1.OAuthAccountChoice]
+	bindOAuthAccountToExisting *connect.Client[v1.BindOAuthAccountToExistingRequest, v1.BindOAuthAccountToExistingResponse]
+	createAccountFromOAuth     *connect.Client[v1.CreateAccountFromOAuthRequest, v1.CreateAccountFromOAuthResponse]
+	cancelOAuthAccountChoice   *connect.Client[v1.CancelOAuthAccountChoiceRequest, emptypb.Empty]
+	createDeviceLogin          *connect.Client[v1.CreateDeviceLoginRequest, v1.CreateDeviceLoginResponse]
+	getDeviceLogin             *connect.Client[v1.GetDeviceLoginRequest, v1.DeviceLogin]
+	approveDeviceLogin         *connect.Client[v1.ApproveDeviceLoginRequest, emptypb.Empty]
+	exchangeDeviceLogin        *connect.Client[v1.ExchangeDeviceLoginRequest, v1.ExchangeDeviceLoginResponse]
 }
 
 // Login calls metaxisdata.v1.AuthService.Login.
@@ -210,9 +286,34 @@ func (c *authServiceClient) ExchangeRefreshToken(ctx context.Context, req *conne
 	return c.exchangeRefreshToken.CallUnary(ctx, req)
 }
 
-// CreateSSOState calls metaxisdata.v1.AuthService.CreateSSOState.
-func (c *authServiceClient) CreateSSOState(ctx context.Context, req *connect.Request[emptypb.Empty]) (*connect.Response[v1.CreateSSOStateResponse], error) {
-	return c.createSSOState.CallUnary(ctx, req)
+// StartOAuth calls metaxisdata.v1.AuthService.StartOAuth.
+func (c *authServiceClient) StartOAuth(ctx context.Context, req *connect.Request[v1.StartOAuthRequest]) (*connect.Response[v1.StartOAuthResponse], error) {
+	return c.startOAuth.CallUnary(ctx, req)
+}
+
+// CompleteOAuth calls metaxisdata.v1.AuthService.CompleteOAuth.
+func (c *authServiceClient) CompleteOAuth(ctx context.Context, req *connect.Request[v1.CompleteOAuthRequest]) (*connect.Response[v1.CompleteOAuthResponse], error) {
+	return c.completeOAuth.CallUnary(ctx, req)
+}
+
+// GetOAuthAccountChoice calls metaxisdata.v1.AuthService.GetOAuthAccountChoice.
+func (c *authServiceClient) GetOAuthAccountChoice(ctx context.Context, req *connect.Request[v1.GetOAuthAccountChoiceRequest]) (*connect.Response[v1.OAuthAccountChoice], error) {
+	return c.getOAuthAccountChoice.CallUnary(ctx, req)
+}
+
+// BindOAuthAccountToExisting calls metaxisdata.v1.AuthService.BindOAuthAccountToExisting.
+func (c *authServiceClient) BindOAuthAccountToExisting(ctx context.Context, req *connect.Request[v1.BindOAuthAccountToExistingRequest]) (*connect.Response[v1.BindOAuthAccountToExistingResponse], error) {
+	return c.bindOAuthAccountToExisting.CallUnary(ctx, req)
+}
+
+// CreateAccountFromOAuth calls metaxisdata.v1.AuthService.CreateAccountFromOAuth.
+func (c *authServiceClient) CreateAccountFromOAuth(ctx context.Context, req *connect.Request[v1.CreateAccountFromOAuthRequest]) (*connect.Response[v1.CreateAccountFromOAuthResponse], error) {
+	return c.createAccountFromOAuth.CallUnary(ctx, req)
+}
+
+// CancelOAuthAccountChoice calls metaxisdata.v1.AuthService.CancelOAuthAccountChoice.
+func (c *authServiceClient) CancelOAuthAccountChoice(ctx context.Context, req *connect.Request[v1.CancelOAuthAccountChoiceRequest]) (*connect.Response[emptypb.Empty], error) {
+	return c.cancelOAuthAccountChoice.CallUnary(ctx, req)
 }
 
 // CreateDeviceLogin calls metaxisdata.v1.AuthService.CreateDeviceLogin.
@@ -257,13 +358,40 @@ type AuthServiceHandler interface {
 	// holder refreshes.
 	// Permissions required: None
 	ExchangeRefreshToken(context.Context, *connect.Request[v1.ExchangeRefreshTokenRequest]) (*connect.Response[v1.ExchangeRefreshTokenResponse], error)
-	// CreateSSOState issues a one-time OAuth2 state value. A client must fetch it
-	// before redirecting to the identity provider, pass it back to the provider
-	// and then send it with the login request; the server consumes it there.
-	// Without it an attacker can complete an authorization-code flow in a
-	// victim's browser and bind the victim's session to the attacker's identity.
+	// StartOAuth starts an OAuth authorization-code flow for the named identity
+	// provider. The server builds the authorization URL, generates PKCE and the
+	// state, and binds the flow to this browser through an HttpOnly cookie. The
+	// browser only has to navigate to authorization_url.
+	//
+	// LOGIN needs no session. CONNECT requires an authenticated caller and binds
+	// the external account to that caller. The callback is always CompleteOAuth.
+	// Permissions required: None for LOGIN; authentication for CONNECT.
+	StartOAuth(context.Context, *connect.Request[v1.StartOAuthRequest]) (*connect.Response[v1.StartOAuthResponse], error)
+	// CompleteOAuth completes the flow started by StartOAuth or
+	// StartIdentityProviderTest. It consumes the server-side state, validates the
+	// browser-bound cookie, exchanges the code and resolves the external identity.
+	//
+	// A LOGIN outcome either establishes a session or asks for an account choice;
+	// a CONNECT outcome attaches the external account to the current caller; a test
+	// outcome returns the resolved identity without changing the session.
 	// Permissions required: None
-	CreateSSOState(context.Context, *connect.Request[emptypb.Empty]) (*connect.Response[v1.CreateSSOStateResponse], error)
+	CompleteOAuth(context.Context, *connect.Request[v1.CompleteOAuthRequest]) (*connect.Response[v1.CompleteOAuthResponse], error)
+	// GetOAuthAccountChoice reads the pending account choice identified by token.
+	// The browser-bound oauth_choice cookie must match.
+	// Permissions required: None
+	GetOAuthAccountChoice(context.Context, *connect.Request[v1.GetOAuthAccountChoiceRequest]) (*connect.Response[v1.OAuthAccountChoice], error)
+	// BindOAuthAccountToExisting binds the pending OAuth identity to the caller's
+	// existing account. The caller must be signed in and have proved ownership by
+	// signing in; the pending identity is never matched by email here.
+	// Permissions required: authenticated user
+	BindOAuthAccountToExisting(context.Context, *connect.Request[v1.BindOAuthAccountToExistingRequest]) (*connect.Response[v1.BindOAuthAccountToExistingResponse], error)
+	// CreateAccountFromOAuth creates a new account for the pending OAuth identity
+	// and signs it in. The caller must not already have a session.
+	// Permissions required: None
+	CreateAccountFromOAuth(context.Context, *connect.Request[v1.CreateAccountFromOAuthRequest]) (*connect.Response[v1.CreateAccountFromOAuthResponse], error)
+	// CancelOAuthAccountChoice discards a pending account choice.
+	// Permissions required: None
+	CancelOAuthAccountChoice(context.Context, *connect.Request[v1.CancelOAuthAccountChoiceRequest]) (*connect.Response[emptypb.Empty], error)
 	// CreateDeviceLogin starts a device login (RFC 8628 style). The caller gets a
 	// polling secret plus a short human-readable code; a signed-in user approves
 	// the request from the web confirmation page and the CLI then exchanges the
@@ -315,10 +443,40 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("ExchangeRefreshToken")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceCreateSSOStateHandler := connect.NewUnaryHandler(
-		AuthServiceCreateSSOStateProcedure,
-		svc.CreateSSOState,
-		connect.WithSchema(authServiceMethods.ByName("CreateSSOState")),
+	authServiceStartOAuthHandler := connect.NewUnaryHandler(
+		AuthServiceStartOAuthProcedure,
+		svc.StartOAuth,
+		connect.WithSchema(authServiceMethods.ByName("StartOAuth")),
+		connect.WithHandlerOptions(opts...),
+	)
+	authServiceCompleteOAuthHandler := connect.NewUnaryHandler(
+		AuthServiceCompleteOAuthProcedure,
+		svc.CompleteOAuth,
+		connect.WithSchema(authServiceMethods.ByName("CompleteOAuth")),
+		connect.WithHandlerOptions(opts...),
+	)
+	authServiceGetOAuthAccountChoiceHandler := connect.NewUnaryHandler(
+		AuthServiceGetOAuthAccountChoiceProcedure,
+		svc.GetOAuthAccountChoice,
+		connect.WithSchema(authServiceMethods.ByName("GetOAuthAccountChoice")),
+		connect.WithHandlerOptions(opts...),
+	)
+	authServiceBindOAuthAccountToExistingHandler := connect.NewUnaryHandler(
+		AuthServiceBindOAuthAccountToExistingProcedure,
+		svc.BindOAuthAccountToExisting,
+		connect.WithSchema(authServiceMethods.ByName("BindOAuthAccountToExisting")),
+		connect.WithHandlerOptions(opts...),
+	)
+	authServiceCreateAccountFromOAuthHandler := connect.NewUnaryHandler(
+		AuthServiceCreateAccountFromOAuthProcedure,
+		svc.CreateAccountFromOAuth,
+		connect.WithSchema(authServiceMethods.ByName("CreateAccountFromOAuth")),
+		connect.WithHandlerOptions(opts...),
+	)
+	authServiceCancelOAuthAccountChoiceHandler := connect.NewUnaryHandler(
+		AuthServiceCancelOAuthAccountChoiceProcedure,
+		svc.CancelOAuthAccountChoice,
+		connect.WithSchema(authServiceMethods.ByName("CancelOAuthAccountChoice")),
 		connect.WithHandlerOptions(opts...),
 	)
 	authServiceCreateDeviceLoginHandler := connect.NewUnaryHandler(
@@ -355,8 +513,18 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceRefreshHandler.ServeHTTP(w, r)
 		case AuthServiceExchangeRefreshTokenProcedure:
 			authServiceExchangeRefreshTokenHandler.ServeHTTP(w, r)
-		case AuthServiceCreateSSOStateProcedure:
-			authServiceCreateSSOStateHandler.ServeHTTP(w, r)
+		case AuthServiceStartOAuthProcedure:
+			authServiceStartOAuthHandler.ServeHTTP(w, r)
+		case AuthServiceCompleteOAuthProcedure:
+			authServiceCompleteOAuthHandler.ServeHTTP(w, r)
+		case AuthServiceGetOAuthAccountChoiceProcedure:
+			authServiceGetOAuthAccountChoiceHandler.ServeHTTP(w, r)
+		case AuthServiceBindOAuthAccountToExistingProcedure:
+			authServiceBindOAuthAccountToExistingHandler.ServeHTTP(w, r)
+		case AuthServiceCreateAccountFromOAuthProcedure:
+			authServiceCreateAccountFromOAuthHandler.ServeHTTP(w, r)
+		case AuthServiceCancelOAuthAccountChoiceProcedure:
+			authServiceCancelOAuthAccountChoiceHandler.ServeHTTP(w, r)
 		case AuthServiceCreateDeviceLoginProcedure:
 			authServiceCreateDeviceLoginHandler.ServeHTTP(w, r)
 		case AuthServiceGetDeviceLoginProcedure:
@@ -390,8 +558,28 @@ func (UnimplementedAuthServiceHandler) ExchangeRefreshToken(context.Context, *co
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AuthService.ExchangeRefreshToken is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) CreateSSOState(context.Context, *connect.Request[emptypb.Empty]) (*connect.Response[v1.CreateSSOStateResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AuthService.CreateSSOState is not implemented"))
+func (UnimplementedAuthServiceHandler) StartOAuth(context.Context, *connect.Request[v1.StartOAuthRequest]) (*connect.Response[v1.StartOAuthResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AuthService.StartOAuth is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) CompleteOAuth(context.Context, *connect.Request[v1.CompleteOAuthRequest]) (*connect.Response[v1.CompleteOAuthResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AuthService.CompleteOAuth is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) GetOAuthAccountChoice(context.Context, *connect.Request[v1.GetOAuthAccountChoiceRequest]) (*connect.Response[v1.OAuthAccountChoice], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AuthService.GetOAuthAccountChoice is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) BindOAuthAccountToExisting(context.Context, *connect.Request[v1.BindOAuthAccountToExistingRequest]) (*connect.Response[v1.BindOAuthAccountToExistingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AuthService.BindOAuthAccountToExisting is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) CreateAccountFromOAuth(context.Context, *connect.Request[v1.CreateAccountFromOAuthRequest]) (*connect.Response[v1.CreateAccountFromOAuthResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AuthService.CreateAccountFromOAuth is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) CancelOAuthAccountChoice(context.Context, *connect.Request[v1.CancelOAuthAccountChoiceRequest]) (*connect.Response[emptypb.Empty], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AuthService.CancelOAuthAccountChoice is not implemented"))
 }
 
 func (UnimplementedAuthServiceHandler) CreateDeviceLogin(context.Context, *connect.Request[v1.CreateDeviceLoginRequest]) (*connect.Response[v1.CreateDeviceLoginResponse], error) {

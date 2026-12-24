@@ -6,6 +6,15 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+// SPA-owned paths under the `/oauth` prefix: the dev proxy must let Vite's SPA
+// fallback answer them instead of forwarding to the backend.
+const SPA_OAUTH_PATHS = [
+  "/oauth/consent",
+  "/oauth/callback",
+  "/oauth/choose",
+  "/oauth/choose/bind",
+];
+
 export default defineConfig({
   plugins: [vue()],
   define: {
@@ -40,14 +49,16 @@ export default defineConfig({
       // /oauth/authorize/complete, and a client reads its metadata from
       // /.well-known before it starts. Those paths are same-origin in
       // production, so the dev server has to forward them to the backend too.
-      // `/oauth/consent` is the exception: it is a page of this SPA, so it falls
-      // through to Vite's own SPA fallback instead of a backend that has no
-      // route for it.
+      // The pages this SPA owns (`/oauth/consent`, the provider callback and
+      // the account-choice pages) are the exception: they fall through to
+      // Vite's own SPA fallback instead of a backend that has no route for them.
       "/oauth": {
         target: "http://localhost:8083",
         changeOrigin: true,
-        bypass: (req) =>
-          req.url?.startsWith("/oauth/consent") ? req.url : undefined,
+        bypass: (req) => {
+          const path = (req.url ?? "").split("?")[0];
+          return SPA_OAUTH_PATHS.includes(path) ? req.url : undefined;
+        },
       },
       "/.well-known": {
         target: "http://localhost:8083",

@@ -247,7 +247,7 @@ func groupGuidanceText(kind string) string {
 	case groupGuidanceSuspended:
 		return "This group is paused. I will answer again once it is resumed."
 	case groupGuidanceUnlinked:
-		return "Link your IM account to metaxisdata first. Open metaxisdata, go to Linked IM accounts, generate a link code, and send `link <code>` to the bot in a direct message."
+		return "Link your account to metaxisdata first. Open metaxisdata, go to Linked accounts, generate a link code, and send `link <code>` to the bot in a direct message."
 	case groupGuidanceInactive:
 		return "Your linked metaxisdata account is no longer active. Contact an administrator."
 	case groupGuidanceConflict:

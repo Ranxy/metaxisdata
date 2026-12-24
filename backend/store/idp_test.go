@@ -130,6 +130,7 @@ func TestEveryIdentityProviderCredentialIsEncrypted(t *testing.T) {
 		registered[field.name] = true
 	}
 	require.True(t, registered["client_secret"], "client_secret must be registered")
+	require.True(t, registered["app_secret"], "app_secret must be registered")
 
 	// Walk the outer message and everything nested in it. A credential on
 	// IdentityProviderConfig itself, or inside FieldMapping or a future nested
@@ -156,12 +157,90 @@ func TestEveryIdentityProviderCredentialIsEncrypted(t *testing.T) {
 	walk((&storepb.IdentityProviderConfig{}).ProtoReflect().Descriptor())
 
 	// And the registry must not name a field that no longer exists, which would
-	// otherwise encrypt nothing while reading as if it did.
-	inner := (&storepb.OAuth2IdentityProviderConfig{}).ProtoReflect().Descriptor().Fields()
-	for name := range registered {
-		require.NotNil(t, inner.ByName(protoreflect.Name(name)),
-			"registered credential field %q has no stored counterpart", name)
+	// otherwise encrypt nothing while reading as if it did. Each message a
+	// credential can live on is searched.
+	inner := map[string]bool{}
+	for _, message := range []protoreflect.MessageDescriptor{
+		(&storepb.OAuth2IdentityProviderConfig{}).ProtoReflect().Descriptor(),
+		(&storepb.FeishuIdentityProviderConfig{}).ProtoReflect().Descriptor(),
+	} {
+		fields := message.Fields()
+		for i := range fields.Len() {
+			inner[string(fields.Get(i).Name())] = true
+		}
 	}
+	for name := range registered {
+		require.Truef(t, inner[name], "registered credential field %q has no stored counterpart", name)
+	}
+}
+
+// A Feishu provider's app_secret is a credential exactly like the generic
+// OAuth2 client_secret: encrypted in place and never stored in the clear.
+func TestFeishuIdentityProviderSecretIsEncryptedAtRest(t *testing.T) {
+	t.Parallel()
+
+	s := &Store{}
+	s.SetCipher(newTestCipher(t))
+
+	config := &storepb.IdentityProviderConfig{
+		Config: &storepb.IdentityProviderConfig_FeishuConfig{
+			FeishuConfig: &storepb.FeishuIdentityProviderConfig{
+				AppId:     "cli_a",
+				AppSecret: "feishu-secret",
+			},
+		},
+	}
+	encrypted, err := s.encryptIdentityProviderConfig("feishu", config)
+	require.NoError(t, err)
+	require.True(t, crypto.IsCiphertext(encrypted.GetFeishuConfig().GetAppSecret()),
+		"the stored app secret is not a ciphertext")
+	require.Equal(t, "feishu-secret", config.GetFeishuConfig().GetAppSecret(),
+		"encryption mutated the caller's message")
+
+	decrypted, err := s.decryptIdentityProviderConfig("feishu", encrypted)
+	require.NoError(t, err)
+	require.Equal(t, "feishu-secret", decrypted.GetFeishuConfig().GetAppSecret())
+	require.Equal(t, "cli_a", decrypted.GetFeishuConfig().GetAppId())
+}
+
+// The stored FEISHU row round-trips through the JSONB column exactly like an
+// OAUTH2 one, and a row whose config half disagrees with its type is refused
+// instead of served with the wrong client.
+func TestFeishuIdentityProviderConfigRoundTripsThroughTheColumn(t *testing.T) {
+	t.Parallel()
+
+	s := &Store{}
+	s.SetCipher(newTestCipher(t))
+
+	config := &storepb.IdentityProviderConfig{
+		Config: &storepb.IdentityProviderConfig_FeishuConfig{
+			FeishuConfig: &storepb.FeishuIdentityProviderConfig{
+				AppId:       "cli_a",
+				AppSecret:   "feishu-secret",
+				OauthDomain: "https://accounts.example.com",
+				BaseDomain:  "https://open.example.com",
+				Scopes:      []string{"contact:user.email:readonly"},
+			},
+		},
+	}
+	encrypted, err := s.encryptIdentityProviderConfig("feishu", config)
+	require.NoError(t, err)
+	stored, err := protojson.Marshal(encrypted)
+	require.NoError(t, err)
+	require.Contains(t, string(stored), "feishuConfig", "the column must hold the outer IdentityProviderConfig")
+
+	decoded, err := s.convertIdentityProviderConfigString(storepb.IdentityProviderType_FEISHU, "feishu", string(stored))
+	require.NoError(t, err)
+	feishuConfig := decoded.GetFeishuConfig()
+	require.NotNil(t, feishuConfig)
+	require.Equal(t, "feishu-secret", feishuConfig.GetAppSecret(), "the secret did not survive the round trip")
+	require.Equal(t, "https://accounts.example.com", feishuConfig.GetOauthDomain())
+	require.Equal(t, []string{"contact:user.email:readonly"}, feishuConfig.GetScopes())
+
+	_, err = s.convertIdentityProviderConfigString(storepb.IdentityProviderType_FEISHU, "feishu", `{"oauth2Config":{"clientId":"client"}}`)
+	require.Error(t, err, "a FEISHU row carrying an oauth2Config must be refused")
+	_, err = s.convertIdentityProviderConfigString(storepb.IdentityProviderType_OAUTH2, "idp-1", string(stored))
+	require.Error(t, err, "an OAUTH2 row carrying a feishuConfig must be refused")
 }
 
 // The config JSONB holds the marshalled **outer** `IdentityProviderConfig`, so

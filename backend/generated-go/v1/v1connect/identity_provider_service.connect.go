@@ -49,15 +49,9 @@ const (
 	// IdentityProviderServiceDeleteIdentityProviderProcedure is the fully-qualified name of the
 	// IdentityProviderService's DeleteIdentityProvider RPC.
 	IdentityProviderServiceDeleteIdentityProviderProcedure = "/metaxisdata.v1.IdentityProviderService/DeleteIdentityProvider"
-	// IdentityProviderServiceTestIdentityProviderProcedure is the fully-qualified name of the
-	// IdentityProviderService's TestIdentityProvider RPC.
-	IdentityProviderServiceTestIdentityProviderProcedure = "/metaxisdata.v1.IdentityProviderService/TestIdentityProvider"
-	// IdentityProviderServiceListIdentityProviderBindingsProcedure is the fully-qualified name of the
-	// IdentityProviderService's ListIdentityProviderBindings RPC.
-	IdentityProviderServiceListIdentityProviderBindingsProcedure = "/metaxisdata.v1.IdentityProviderService/ListIdentityProviderBindings"
-	// IdentityProviderServiceDeleteIdentityProviderBindingProcedure is the fully-qualified name of the
-	// IdentityProviderService's DeleteIdentityProviderBinding RPC.
-	IdentityProviderServiceDeleteIdentityProviderBindingProcedure = "/metaxisdata.v1.IdentityProviderService/DeleteIdentityProviderBinding"
+	// IdentityProviderServiceStartIdentityProviderTestProcedure is the fully-qualified name of the
+	// IdentityProviderService's StartIdentityProviderTest RPC.
+	IdentityProviderServiceStartIdentityProviderTestProcedure = "/metaxisdata.v1.IdentityProviderService/StartIdentityProviderTest"
 )
 
 // IdentityProviderServiceClient is a client for the metaxisdata.v1.IdentityProviderService service.
@@ -87,37 +81,13 @@ type IdentityProviderServiceClient interface {
 	// longer resolves to a configured provider. Re-creating the provider with the
 	// same id makes those accounts reachable again, which is why the id matters.
 	DeleteIdentityProvider(context.Context, *connect.Request[v1.DeleteIdentityProviderRequest]) (*connect.Response[emptypb.Empty], error)
-	// TestIdentityProvider completes a real authorization-code exchange against a
-	// stored provider and reports the identity it resolves.
-	//
-	// The provider has to be saved first: the exchange needs the stored client
-	// secret, and the browser is never given it. The caller obtains an
-	// authorization code by sending an administrator's browser to the provider's
-	// authorization endpoint with `{external_url}/oauth/callback` as the redirect
-	// URI — the same URI a login uses — so no extra callback has to be registered
-	// with the provider. The client marks that state record as a test so the
-	// callback page tests instead of signing the administrator in.
-	//
-	// This verifies the client id and secret end to end, which endpoint
-	// reachability alone cannot.
-	TestIdentityProvider(context.Context, *connect.Request[v1.TestIdentityProviderRequest]) (*connect.Response[v1.TestIdentityProviderResponse], error)
-	// List the accounts bound to an identity provider subject.
-	//
-	// A binding is what a login resolves against, so this is the read an
-	// administrator needs before moving or deleting an account: without it the
-	// only way to see why a login lands on an account is SQL.
-	ListIdentityProviderBindings(context.Context, *connect.Request[v1.ListIdentityProviderBindingsRequest]) (*connect.Response[v1.ListIdentityProviderBindingsResponse], error)
-	// DeleteIdentityProviderBinding unbinds one account from one provider subject.
-	//
-	// The account loses that way in but keeps every other one; nothing else about
-	// it changes. Deleting the last binding of an account whose password was
-	// replaced on adoption leaves it reachable only by an administrator resetting
-	// the password, so the caller is expected to confirm before doing it.
-	//
-	// It is gated by `update`, not `delete`, and the settings page hides the button
-	// behind the same permission: this edits a provider's configuration, and
-	// `delete` is reserved for removing a provider outright.
-	DeleteIdentityProviderBinding(context.Context, *connect.Request[v1.DeleteIdentityProviderBindingRequest]) (*connect.Response[emptypb.Empty], error)
+	// StartIdentityProviderTest starts a real authorization-code exchange against
+	// a stored provider. The callback is the normal CompleteOAuth flow, whose test
+	// outcome reports the resolved identity without changing the administrator's
+	// session. The stored client secret is used server-side; the browser never
+	// sees it. The same `{external_url}/oauth/callback` redirect URI is reused, so
+	// no extra callback has to be registered with the provider.
+	StartIdentityProviderTest(context.Context, *connect.Request[v1.StartIdentityProviderTestRequest]) (*connect.Response[v1.StartOAuthResponse], error)
 }
 
 // NewIdentityProviderServiceClient constructs a client for the
@@ -161,22 +131,10 @@ func NewIdentityProviderServiceClient(httpClient connect.HTTPClient, baseURL str
 			connect.WithSchema(identityProviderServiceMethods.ByName("DeleteIdentityProvider")),
 			connect.WithClientOptions(opts...),
 		),
-		testIdentityProvider: connect.NewClient[v1.TestIdentityProviderRequest, v1.TestIdentityProviderResponse](
+		startIdentityProviderTest: connect.NewClient[v1.StartIdentityProviderTestRequest, v1.StartOAuthResponse](
 			httpClient,
-			baseURL+IdentityProviderServiceTestIdentityProviderProcedure,
-			connect.WithSchema(identityProviderServiceMethods.ByName("TestIdentityProvider")),
-			connect.WithClientOptions(opts...),
-		),
-		listIdentityProviderBindings: connect.NewClient[v1.ListIdentityProviderBindingsRequest, v1.ListIdentityProviderBindingsResponse](
-			httpClient,
-			baseURL+IdentityProviderServiceListIdentityProviderBindingsProcedure,
-			connect.WithSchema(identityProviderServiceMethods.ByName("ListIdentityProviderBindings")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteIdentityProviderBinding: connect.NewClient[v1.DeleteIdentityProviderBindingRequest, emptypb.Empty](
-			httpClient,
-			baseURL+IdentityProviderServiceDeleteIdentityProviderBindingProcedure,
-			connect.WithSchema(identityProviderServiceMethods.ByName("DeleteIdentityProviderBinding")),
+			baseURL+IdentityProviderServiceStartIdentityProviderTestProcedure,
+			connect.WithSchema(identityProviderServiceMethods.ByName("StartIdentityProviderTest")),
 			connect.WithClientOptions(opts...),
 		),
 	}
@@ -184,14 +142,12 @@ func NewIdentityProviderServiceClient(httpClient connect.HTTPClient, baseURL str
 
 // identityProviderServiceClient implements IdentityProviderServiceClient.
 type identityProviderServiceClient struct {
-	getIdentityProvider           *connect.Client[v1.GetIdentityProviderRequest, v1.IdentityProvider]
-	listIdentityProviders         *connect.Client[v1.ListIdentityProvidersRequest, v1.ListIdentityProvidersResponse]
-	createIdentityProvider        *connect.Client[v1.CreateIdentityProviderRequest, v1.IdentityProvider]
-	updateIdentityProvider        *connect.Client[v1.UpdateIdentityProviderRequest, v1.IdentityProvider]
-	deleteIdentityProvider        *connect.Client[v1.DeleteIdentityProviderRequest, emptypb.Empty]
-	testIdentityProvider          *connect.Client[v1.TestIdentityProviderRequest, v1.TestIdentityProviderResponse]
-	listIdentityProviderBindings  *connect.Client[v1.ListIdentityProviderBindingsRequest, v1.ListIdentityProviderBindingsResponse]
-	deleteIdentityProviderBinding *connect.Client[v1.DeleteIdentityProviderBindingRequest, emptypb.Empty]
+	getIdentityProvider       *connect.Client[v1.GetIdentityProviderRequest, v1.IdentityProvider]
+	listIdentityProviders     *connect.Client[v1.ListIdentityProvidersRequest, v1.ListIdentityProvidersResponse]
+	createIdentityProvider    *connect.Client[v1.CreateIdentityProviderRequest, v1.IdentityProvider]
+	updateIdentityProvider    *connect.Client[v1.UpdateIdentityProviderRequest, v1.IdentityProvider]
+	deleteIdentityProvider    *connect.Client[v1.DeleteIdentityProviderRequest, emptypb.Empty]
+	startIdentityProviderTest *connect.Client[v1.StartIdentityProviderTestRequest, v1.StartOAuthResponse]
 }
 
 // GetIdentityProvider calls metaxisdata.v1.IdentityProviderService.GetIdentityProvider.
@@ -219,21 +175,9 @@ func (c *identityProviderServiceClient) DeleteIdentityProvider(ctx context.Conte
 	return c.deleteIdentityProvider.CallUnary(ctx, req)
 }
 
-// TestIdentityProvider calls metaxisdata.v1.IdentityProviderService.TestIdentityProvider.
-func (c *identityProviderServiceClient) TestIdentityProvider(ctx context.Context, req *connect.Request[v1.TestIdentityProviderRequest]) (*connect.Response[v1.TestIdentityProviderResponse], error) {
-	return c.testIdentityProvider.CallUnary(ctx, req)
-}
-
-// ListIdentityProviderBindings calls
-// metaxisdata.v1.IdentityProviderService.ListIdentityProviderBindings.
-func (c *identityProviderServiceClient) ListIdentityProviderBindings(ctx context.Context, req *connect.Request[v1.ListIdentityProviderBindingsRequest]) (*connect.Response[v1.ListIdentityProviderBindingsResponse], error) {
-	return c.listIdentityProviderBindings.CallUnary(ctx, req)
-}
-
-// DeleteIdentityProviderBinding calls
-// metaxisdata.v1.IdentityProviderService.DeleteIdentityProviderBinding.
-func (c *identityProviderServiceClient) DeleteIdentityProviderBinding(ctx context.Context, req *connect.Request[v1.DeleteIdentityProviderBindingRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.deleteIdentityProviderBinding.CallUnary(ctx, req)
+// StartIdentityProviderTest calls metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest.
+func (c *identityProviderServiceClient) StartIdentityProviderTest(ctx context.Context, req *connect.Request[v1.StartIdentityProviderTestRequest]) (*connect.Response[v1.StartOAuthResponse], error) {
+	return c.startIdentityProviderTest.CallUnary(ctx, req)
 }
 
 // IdentityProviderServiceHandler is an implementation of the metaxisdata.v1.IdentityProviderService
@@ -264,37 +208,13 @@ type IdentityProviderServiceHandler interface {
 	// longer resolves to a configured provider. Re-creating the provider with the
 	// same id makes those accounts reachable again, which is why the id matters.
 	DeleteIdentityProvider(context.Context, *connect.Request[v1.DeleteIdentityProviderRequest]) (*connect.Response[emptypb.Empty], error)
-	// TestIdentityProvider completes a real authorization-code exchange against a
-	// stored provider and reports the identity it resolves.
-	//
-	// The provider has to be saved first: the exchange needs the stored client
-	// secret, and the browser is never given it. The caller obtains an
-	// authorization code by sending an administrator's browser to the provider's
-	// authorization endpoint with `{external_url}/oauth/callback` as the redirect
-	// URI — the same URI a login uses — so no extra callback has to be registered
-	// with the provider. The client marks that state record as a test so the
-	// callback page tests instead of signing the administrator in.
-	//
-	// This verifies the client id and secret end to end, which endpoint
-	// reachability alone cannot.
-	TestIdentityProvider(context.Context, *connect.Request[v1.TestIdentityProviderRequest]) (*connect.Response[v1.TestIdentityProviderResponse], error)
-	// List the accounts bound to an identity provider subject.
-	//
-	// A binding is what a login resolves against, so this is the read an
-	// administrator needs before moving or deleting an account: without it the
-	// only way to see why a login lands on an account is SQL.
-	ListIdentityProviderBindings(context.Context, *connect.Request[v1.ListIdentityProviderBindingsRequest]) (*connect.Response[v1.ListIdentityProviderBindingsResponse], error)
-	// DeleteIdentityProviderBinding unbinds one account from one provider subject.
-	//
-	// The account loses that way in but keeps every other one; nothing else about
-	// it changes. Deleting the last binding of an account whose password was
-	// replaced on adoption leaves it reachable only by an administrator resetting
-	// the password, so the caller is expected to confirm before doing it.
-	//
-	// It is gated by `update`, not `delete`, and the settings page hides the button
-	// behind the same permission: this edits a provider's configuration, and
-	// `delete` is reserved for removing a provider outright.
-	DeleteIdentityProviderBinding(context.Context, *connect.Request[v1.DeleteIdentityProviderBindingRequest]) (*connect.Response[emptypb.Empty], error)
+	// StartIdentityProviderTest starts a real authorization-code exchange against
+	// a stored provider. The callback is the normal CompleteOAuth flow, whose test
+	// outcome reports the resolved identity without changing the administrator's
+	// session. The stored client secret is used server-side; the browser never
+	// sees it. The same `{external_url}/oauth/callback` redirect URI is reused, so
+	// no extra callback has to be registered with the provider.
+	StartIdentityProviderTest(context.Context, *connect.Request[v1.StartIdentityProviderTestRequest]) (*connect.Response[v1.StartOAuthResponse], error)
 }
 
 // NewIdentityProviderServiceHandler builds an HTTP handler from the service implementation. It
@@ -334,22 +254,10 @@ func NewIdentityProviderServiceHandler(svc IdentityProviderServiceHandler, opts 
 		connect.WithSchema(identityProviderServiceMethods.ByName("DeleteIdentityProvider")),
 		connect.WithHandlerOptions(opts...),
 	)
-	identityProviderServiceTestIdentityProviderHandler := connect.NewUnaryHandler(
-		IdentityProviderServiceTestIdentityProviderProcedure,
-		svc.TestIdentityProvider,
-		connect.WithSchema(identityProviderServiceMethods.ByName("TestIdentityProvider")),
-		connect.WithHandlerOptions(opts...),
-	)
-	identityProviderServiceListIdentityProviderBindingsHandler := connect.NewUnaryHandler(
-		IdentityProviderServiceListIdentityProviderBindingsProcedure,
-		svc.ListIdentityProviderBindings,
-		connect.WithSchema(identityProviderServiceMethods.ByName("ListIdentityProviderBindings")),
-		connect.WithHandlerOptions(opts...),
-	)
-	identityProviderServiceDeleteIdentityProviderBindingHandler := connect.NewUnaryHandler(
-		IdentityProviderServiceDeleteIdentityProviderBindingProcedure,
-		svc.DeleteIdentityProviderBinding,
-		connect.WithSchema(identityProviderServiceMethods.ByName("DeleteIdentityProviderBinding")),
+	identityProviderServiceStartIdentityProviderTestHandler := connect.NewUnaryHandler(
+		IdentityProviderServiceStartIdentityProviderTestProcedure,
+		svc.StartIdentityProviderTest,
+		connect.WithSchema(identityProviderServiceMethods.ByName("StartIdentityProviderTest")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/metaxisdata.v1.IdentityProviderService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -364,12 +272,8 @@ func NewIdentityProviderServiceHandler(svc IdentityProviderServiceHandler, opts 
 			identityProviderServiceUpdateIdentityProviderHandler.ServeHTTP(w, r)
 		case IdentityProviderServiceDeleteIdentityProviderProcedure:
 			identityProviderServiceDeleteIdentityProviderHandler.ServeHTTP(w, r)
-		case IdentityProviderServiceTestIdentityProviderProcedure:
-			identityProviderServiceTestIdentityProviderHandler.ServeHTTP(w, r)
-		case IdentityProviderServiceListIdentityProviderBindingsProcedure:
-			identityProviderServiceListIdentityProviderBindingsHandler.ServeHTTP(w, r)
-		case IdentityProviderServiceDeleteIdentityProviderBindingProcedure:
-			identityProviderServiceDeleteIdentityProviderBindingHandler.ServeHTTP(w, r)
+		case IdentityProviderServiceStartIdentityProviderTestProcedure:
+			identityProviderServiceStartIdentityProviderTestHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -399,14 +303,6 @@ func (UnimplementedIdentityProviderServiceHandler) DeleteIdentityProvider(contex
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider is not implemented"))
 }
 
-func (UnimplementedIdentityProviderServiceHandler) TestIdentityProvider(context.Context, *connect.Request[v1.TestIdentityProviderRequest]) (*connect.Response[v1.TestIdentityProviderResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.IdentityProviderService.TestIdentityProvider is not implemented"))
-}
-
-func (UnimplementedIdentityProviderServiceHandler) ListIdentityProviderBindings(context.Context, *connect.Request[v1.ListIdentityProviderBindingsRequest]) (*connect.Response[v1.ListIdentityProviderBindingsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.IdentityProviderService.ListIdentityProviderBindings is not implemented"))
-}
-
-func (UnimplementedIdentityProviderServiceHandler) DeleteIdentityProviderBinding(context.Context, *connect.Request[v1.DeleteIdentityProviderBindingRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.IdentityProviderService.DeleteIdentityProviderBinding is not implemented"))
+func (UnimplementedIdentityProviderServiceHandler) StartIdentityProviderTest(context.Context, *connect.Request[v1.StartIdentityProviderTestRequest]) (*connect.Response[v1.StartOAuthResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest is not implemented"))
 }

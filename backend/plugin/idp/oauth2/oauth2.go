@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -68,6 +69,28 @@ func NewIdentityProvider(config *storepb.OAuth2IdentityProviderConfig) (*Identit
 		},
 		config: config,
 	}, nil
+}
+
+// AuthorizeURL returns the authorization endpoint with the client id, redirect
+// URI, state, scopes and the PKCE S256 challenge set. The browser only navigates
+// to it: the state and the code verifier stay server-side with the pending flow.
+func (p *IdentityProvider) AuthorizeURL(redirectURI, state, codeChallenge string) (string, error) {
+	if strings.TrimSpace(p.config.GetAuthUrl()) == "" {
+		return "", errors.New(`the field "authUrl" is empty but required`)
+	}
+	conf := &oauth2.Config{
+		ClientID:    p.config.ClientId,
+		RedirectURL: redirectURI,
+		Scopes:      p.config.Scopes,
+		Endpoint: oauth2.Endpoint{
+			AuthURL: p.config.AuthUrl,
+		},
+	}
+	var opts []oauth2.AuthCodeOption
+	if codeChallenge != "" {
+		opts = append(opts, oauth2.S256ChallengeOption(codeChallenge))
+	}
+	return conf.AuthCodeURL(state, opts...), nil
 }
 
 // ExchangeToken returns the exchanged OAuth2 token using the given authorization code.

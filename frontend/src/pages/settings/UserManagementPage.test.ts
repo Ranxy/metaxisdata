@@ -3,20 +3,21 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
 import { State } from "@/types/proto-es/v1/common_pb";
 import {
-  type ImAccount,
-  ImAccountLinkMethod,
-  ImAccountSchema,
-  ImAccountStatus,
-  type ImIdentityConflict,
-  ImIdentityConflictKind,
-  ImIdentityConflictSchema,
-  ImProvider,
-} from "@/types/proto-es/v1/im_account_service_pb";
+  ExternalIdentityConflictKind as ConflictKind,
+  type ExternalAccount,
+  ExternalAccountSchema,
+  ExternalAccountStatus,
+  type ExternalIdentityConflict,
+  ExternalIdentityConflictKind,
+  ExternalIdentityConflictSchema,
+  ExternalLoginSource,
+  ExternalProvider,
+  ExternalRecognitionSource,
+} from "@/types/proto-es/v1/external_account_service_pb";
 import { UserSchema, UserType } from "@/types/proto-es/v1/user_service_pb";
 import UserManagementPage from "./UserManagementPage.vue";
 
@@ -26,9 +27,11 @@ const mocks = vi.hoisted(() => ({
   updateUser: vi.fn(),
   deleteUser: vi.fn(),
   undeleteUser: vi.fn(),
-  listImAccounts: vi.fn(),
-  unlinkImAccount: vi.fn(),
-  listImIdentityConflictsPage: vi.fn(),
+  listExternalAccounts: vi.fn(),
+  updateExternalAccount: vi.fn(),
+  deleteExternalAccount: vi.fn(),
+  listExternalIdentityConflictsPage: vi.fn(),
+  listIdentityProviders: vi.fn(),
 }));
 
 vi.mock("@/api/user", () => ({
@@ -38,10 +41,16 @@ vi.mock("@/api/user", () => ({
   deleteUser: mocks.deleteUser,
   undeleteUser: mocks.undeleteUser,
 }));
-vi.mock("@/api/im-account", () => ({
-  listImAccounts: mocks.listImAccounts,
-  unlinkImAccount: mocks.unlinkImAccount,
-  listImIdentityConflictsPage: mocks.listImIdentityConflictsPage,
+vi.mock("@/api/external-account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/external-account")>()),
+  listExternalAccounts: mocks.listExternalAccounts,
+  updateExternalAccount: mocks.updateExternalAccount,
+  deleteExternalAccount: mocks.deleteExternalAccount,
+  listExternalIdentityConflictsPage: mocks.listExternalIdentityConflictsPage,
+}));
+vi.mock("@/api/identity-provider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/identity-provider")>()),
+  listIdentityProviders: mocks.listIdentityProviders,
 }));
 vi.mock("@/lib/notify", () => ({
   notify: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -56,6 +65,8 @@ function user(overrides: {
   state?: State;
   userType?: UserType;
   lastLogin?: boolean;
+  emailGenerated?: boolean;
+  passwordSet?: boolean;
 }) {
   return create(UserSchema, {
     name: overrides.name,
@@ -63,36 +74,43 @@ function user(overrides: {
     title: overrides.title,
     state: overrides.state ?? State.ACTIVE,
     userType: overrides.userType ?? UserType.END_USER,
+    emailGenerated: overrides.emailGenerated ?? false,
+    passwordSet: overrides.passwordSet ?? true,
     profile: overrides.lastLogin ? { lastLoginTime: LAST_LOGIN } : undefined,
   });
 }
 
 function linkedAccount(
-  overrides: Partial<Omit<ImAccount, "$typeName" | "$unknown">> = {}
-): ImAccount {
-  return create(ImAccountSchema, {
-    name: "users/2/imAccounts/acct-1",
-    provider: ImProvider.FEISHU,
+  overrides: Partial<Omit<ExternalAccount, "$typeName" | "$unknown">> = {}
+): ExternalAccount {
+  return create(ExternalAccountSchema, {
+    name: "users/2/externalAccounts/acct-1",
+    provider: ExternalProvider.FEISHU,
     displayName: "E2E ETL runner",
-    linkMethod: ImAccountLinkMethod.DM_CODE,
-    status: ImAccountStatus.ACTIVE,
+    status: ExternalAccountStatus.ACTIVE,
+    loginEnabled: true,
+    recognitionEnabled: true,
+    loginSource: ExternalLoginSource.OAUTH_LOGIN,
+    recognitionSource: ExternalRecognitionSource.OAUTH_LOGIN,
     linkedAt: timestampFromDate(new Date("2026-12-20T10:00:00Z")),
     ...overrides,
   });
 }
 
 function conflict(
-  overrides: Partial<Omit<ImIdentityConflict, "$typeName" | "$unknown">> = {}
-): ImIdentityConflict {
-  return create(ImIdentityConflictSchema, {
-    kind: ImIdentityConflictKind.MIGRATION_CROSS_PRINCIPAL,
+  overrides: Partial<
+    Omit<ExternalIdentityConflict, "$typeName" | "$unknown">
+  > = {}
+): ExternalIdentityConflict {
+  return create(ExternalIdentityConflictSchema, {
+    kind: ExternalIdentityConflictKind.ALIAS_STABLE_MISMATCH,
     channel: "workspaces/ws/qualityAgentChannels/ch-1",
     principal: "users/2",
-    legacyIdentity: "legacy-1",
-    tenantKey: "tenant-a",
-    unionId: "on_union_1",
-    reason: "migration_cross_principal",
-    createTime: timestampFromDate(new Date("2026-12-20T10:00:00Z")),
+    aliasKind: "open_id",
+    reason: "alias_stable_mismatch",
+    occurrences: 3,
+    firstSeenAt: timestampFromDate(new Date("2026-12-19T10:00:00Z")),
+    lastSeenAt: timestampFromDate(new Date("2026-12-20T10:00:00Z")),
     ...overrides,
   });
 }
@@ -105,12 +123,27 @@ function dialogButton(text: string): HTMLButtonElement | undefined {
   ) as HTMLButtonElement | undefined;
 }
 
-async function mountPage(options: { permissions?: string[] } = {}) {
+async function mountPage(
+  options: {
+    permissions?: string[];
+    self?: {
+      name: string;
+      email: string;
+      title?: string;
+      emailGenerated?: boolean;
+      passwordSet?: boolean;
+    };
+  } = {}
+) {
   const pinia = createPinia();
   setActivePinia(pinia);
+  const self = options.self;
   useAuthStore().user = create(UserSchema, {
-    name: "users/1",
-    email: "admin@example.com",
+    name: self?.name ?? "users/1",
+    email: self?.email ?? "admin@example.com",
+    title: self?.title ?? "admin",
+    emailGenerated: self?.emailGenerated ?? false,
+    passwordSet: self?.passwordSet ?? true,
     permissions: options.permissions ?? [
       "metaxisdata.users.list",
       "metaxisdata.users.update",
@@ -124,18 +157,20 @@ async function mountPage(options: { permissions?: string[] } = {}) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   localStorage.clear();
   i18n.global.locale.value = "en-US";
-  mocks.listImAccounts.mockResolvedValue({
-    imAccounts: [],
-    availableProviders: [],
+  mocks.listExternalAccounts.mockResolvedValue({
+    externalAccounts: [],
+    linkableProviders: [],
   });
-  mocks.unlinkImAccount.mockResolvedValue(undefined);
-  mocks.listImIdentityConflictsPage.mockResolvedValue({
+  mocks.deleteExternalAccount.mockResolvedValue(undefined);
+  mocks.updateUser.mockResolvedValue(undefined);
+  mocks.listExternalIdentityConflictsPage.mockResolvedValue({
     conflicts: [],
     nextPageToken: "",
   });
+  mocks.listIdentityProviders.mockResolvedValue([]);
   mocks.listAllUsers.mockResolvedValue([
     user({
       name: "users/1",
@@ -155,12 +190,28 @@ beforeEach(() => {
       state: State.DELETED,
       userType: UserType.SERVICE_ACCOUNT,
     }),
+    user({
+      name: "users/4",
+      email: "oauth-feishu-abc@users.metaxisdata.invalid",
+      title: "Ada",
+      emailGenerated: true,
+      passwordSet: false,
+    }),
   ]);
 });
 
 afterEach(() => {
   document.body.innerHTML = "";
 });
+
+function setInput(selector: string, value: string) {
+  const element = document.querySelector(selector) as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  )?.set?.call(element, value);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+}
 
 describe("UserManagementPage", () => {
   it("describes the page, names row actions, and keeps disabled placeholders accessible", async () => {
@@ -196,6 +247,122 @@ describe("UserManagementPage", () => {
     );
   });
 
+  it("marks an OAuth-generated address in the table and explains it in the edit form", async () => {
+    const wrapper = await mountPage();
+    const generatedRow = wrapper
+      .findAll("tbody tr")
+      .find((candidate) =>
+        candidate.text().includes("oauth-feishu-abc@users.metaxisdata.invalid")
+      );
+    expect(generatedRow?.text()).toContain("Auto-generated");
+
+    await wrapper
+      .find(
+        'button[aria-label="Edit oauth-feishu-abc@users.metaxisdata.invalid"]'
+      )
+      .trigger("click");
+    await flushPromises();
+
+    expect(document.body.textContent).toContain(
+      "This address was generated for an OAuth account. Replace it with a real address when convenient."
+    );
+  });
+
+  it("lets a user replace their own generated address and set a first password without users.update", async () => {
+    const wrapper = await mountPage({
+      permissions: ["metaxisdata.users.list"],
+      self: {
+        name: "users/4",
+        email: "oauth-feishu-abc@users.metaxisdata.invalid",
+        title: "Ada",
+        emailGenerated: true,
+        passwordSet: false,
+      },
+    });
+
+    await wrapper
+      .find(
+        'button[aria-label="Edit oauth-feishu-abc@users.metaxisdata.invalid"]'
+      )
+      .trigger("click");
+    await flushPromises();
+
+    const email = document.querySelector(
+      '[role="dialog"] input[type="email"]'
+    ) as HTMLInputElement;
+    expect(email.disabled).toBe(false);
+    // No password exists yet: there is no current password to prove.
+    expect(
+      document.querySelectorAll('[role="dialog"] input[type="password"]')
+    ).toHaveLength(1);
+
+    setInput('[role="dialog"] input[type="email"]', "ada@real.example.com");
+    setInput('[role="dialog"] input[type="password"]', "newpassword123");
+    await flushPromises();
+    dialogButton("Save")?.click();
+    await flushPromises();
+
+    expect(mocks.updateUser).toHaveBeenCalledTimes(1);
+    const [userData, fields, currentPassword] = mocks.updateUser.mock
+      .calls[0] as [Record<string, unknown>, string[], string | undefined];
+    expect(fields).toEqual(expect.arrayContaining(["email", "password"]));
+    expect(userData.email).toBe("ada@real.example.com");
+    expect(userData.password).toBe("newpassword123");
+    expect(currentPassword).toBeUndefined();
+  });
+
+  it("still requires the current password when the account already has one", async () => {
+    const wrapper = await mountPage();
+
+    await wrapper
+      .find('button[aria-label="Edit admin@example.com"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(
+      document.querySelectorAll('[role="dialog"] input[type="password"]')
+    ).toHaveLength(2);
+    const passwordInputs = document.querySelectorAll(
+      '[role="dialog"] input[type="password"]'
+    );
+    const newPassword = passwordInputs[
+      passwordInputs.length - 1
+    ] as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(newPassword, "newpassword123");
+    newPassword.dispatchEvent(new Event("input", { bubbles: true }));
+    await flushPromises();
+
+    dialogButton("Save")?.click();
+    await flushPromises();
+
+    expect(document.body.textContent).toContain(
+      "Enter your current password to change it"
+    );
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("locks the email field for a non-generated address without users.update", async () => {
+    const wrapper = await mountPage({
+      permissions: ["metaxisdata.users.list"],
+    });
+
+    await wrapper
+      .find('button[aria-label="Edit admin@example.com"]')
+      .trigger("click");
+    await flushPromises();
+
+    const email = document.querySelector(
+      '[role="dialog"] input[type="email"]'
+    ) as HTMLInputElement;
+    expect(email.disabled).toBe(true);
+    expect(document.body.textContent).toContain(
+      "Only a workspace admin can change an email address"
+    );
+  });
+
   it("offers a matching-empty state with a Clear search action", async () => {
     const wrapper = await mountPage();
     const search = wrapper.find('input[type="text"]');
@@ -214,7 +381,7 @@ describe("UserManagementPage", () => {
     await flushPromises();
 
     expect((search.element as HTMLInputElement).value).toBe("");
-    expect(wrapper.findAll("tbody tr").length).toBe(2);
+    expect(wrapper.findAll("tbody tr").length).toBe(3);
   });
 
   it("names the recycle-bin Restore action after the deleted account", async () => {
@@ -234,11 +401,16 @@ describe("UserManagementPage", () => {
     ).toBe(true);
   });
 
-  it("lists and unlinks a user's linked IM accounts in the edit dialog with a required reason", async () => {
-    mocks.listImAccounts.mockResolvedValueOnce({
-      imAccounts: [linkedAccount()],
-      availableProviders: [],
-    });
+  it("lists and deletes a user's external account from the edit dialog", async () => {
+    mocks.listExternalAccounts
+      .mockResolvedValueOnce({
+        externalAccounts: [linkedAccount()],
+        linkableProviders: [ExternalProvider.FEISHU],
+      })
+      .mockResolvedValue({
+        externalAccounts: [],
+        linkableProviders: [ExternalProvider.FEISHU],
+      });
     const wrapper = await mountPage();
 
     await wrapper
@@ -246,86 +418,74 @@ describe("UserManagementPage", () => {
       .trigger("click");
     await flushPromises();
 
-    expect(mocks.listImAccounts).toHaveBeenCalledWith("users/2");
-    expect(document.body.textContent).toContain("Linked IM accounts");
+    expect(mocks.listExternalAccounts).toHaveBeenCalledWith("users/2");
+    expect(document.body.textContent).toContain("Linked accounts");
     expect(document.body.textContent).toContain("Feishu");
     expect(document.body.textContent).toContain("E2E ETL runner");
 
-    dialogButton("Unlink")?.click();
+    dialogButton("Delete")?.click();
     await flushPromises();
     expect(document.body.textContent).toContain(
-      "Unlink this user's Feishu account?"
+      "Delete this user's Feishu account?"
     );
 
-    dialogButton("Unlink")?.click();
-    await flushPromises();
-    expect(mocks.unlinkImAccount).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Enter a reason.");
-
-    const textarea = document.querySelector(
-      '[role="dialog"] textarea'
-    ) as HTMLTextAreaElement;
-    textarea.value = "person left";
-    textarea.dispatchEvent(new Event("input"));
-    await nextTick();
-    dialogButton("Unlink")?.click();
+    dialogButton("Delete")?.click();
     await flushPromises();
 
-    expect(mocks.unlinkImAccount).toHaveBeenCalledWith(
-      "users/2/imAccounts/acct-1",
-      "person left"
+    expect(mocks.deleteExternalAccount).toHaveBeenCalledWith(
+      "users/2/externalAccounts/acct-1"
     );
-    expect(mocks.listImAccounts).toHaveBeenCalledTimes(2);
+    expect(mocks.listExternalAccounts).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain("No linked accounts");
   });
 
-  it("hides the admin IM-account surfaces without users.update", async () => {
+  it("hides the admin external-account surfaces without users.update", async () => {
     const wrapper = await mountPage({
       permissions: ["metaxisdata.users.list"],
     });
 
-    expect(wrapper.text()).not.toContain("IM identity conflicts");
+    expect(wrapper.text()).not.toContain("Identity conflicts");
     await wrapper
       .find('button[aria-label="Edit e2e-etl@example.com"]')
       .trigger("click");
     await flushPromises();
 
-    expect(mocks.listImAccounts).not.toHaveBeenCalled();
-    expect(document.body.textContent).not.toContain("Linked IM accounts");
+    expect(mocks.listExternalAccounts).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("Linked accounts");
   });
 
-  it("lists legacy and runtime identity conflicts with migration details only on migration rows", async () => {
-    const runtime = conflict({
-      kind: ImIdentityConflictKind.ALIAS_STABLE_MISMATCH,
-      legacyIdentity: "",
-      tenantKey: "",
-      unionId: "",
-      reason: "alias_stable_mismatch",
-      channel: "workspaces/ws/qualityAgentChannels/ch-2",
-    });
-    mocks.listImIdentityConflictsPage.mockResolvedValueOnce({
-      conflicts: [conflict(), runtime],
+  it("lists identity conflicts with the display-only fields", async () => {
+    mocks.listExternalIdentityConflictsPage.mockResolvedValueOnce({
+      conflicts: [
+        conflict(),
+        conflict({
+          kind: ConflictKind.ALIAS_ISSUER_MISMATCH,
+          channel: "workspaces/ws/qualityAgentChannels/ch-2",
+          aliasKind: "open_id",
+          reason: "alias_issuer_mismatch",
+          occurrences: 1,
+        }),
+      ],
       nextPageToken: "",
     });
     const wrapper = await mountPage();
 
     await wrapper
       .findAll("button")
-      .find((button) => button.text().includes("IM identity conflicts"))
+      .find((button) => button.text().includes("Identity conflicts"))
       ?.trigger("click");
     await flushPromises();
 
-    expect(mocks.listImIdentityConflictsPage).toHaveBeenCalledWith(
+    expect(mocks.listExternalIdentityConflictsPage).toHaveBeenCalledWith(
       expect.objectContaining({ pageSize: 50, pageToken: "" })
     );
     const text = wrapper.text();
-    expect(text).toContain("Migration conflict (shared IM account)");
-    expect(text).toContain("Legacy link shared by several users");
-    expect(text).toContain("legacy-1");
-    expect(text).toContain("tenant-a");
-    expect(text).toContain("on_union_1");
     expect(text).toContain("Alias / account mismatch");
     expect(text).toContain("Alias and stable account disagree");
+    expect(text).toContain("Alias issuer mismatch");
+    expect(text).toContain("Alias and account issuers differ");
     expect(text).toContain("E2E ETL runner");
-    expect(text.match(/tenant-a/g)).toHaveLength(1);
+    expect(text).toContain("open_id");
+    expect(text).not.toContain("Legacy details");
   });
 });

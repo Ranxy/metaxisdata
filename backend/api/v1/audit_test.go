@@ -18,18 +18,22 @@ func TestMarshalAuditMessageRedactsSensitiveFields(t *testing.T) {
 	message := &v1pb.LoginRequest{
 		Email:    "alice@example.com",
 		Password: "super-secret",
-		IdpContext: &v1pb.IdentityProviderContext{
-			Context: &v1pb.IdentityProviderContext_Oauth2Context{
-				Oauth2Context: &v1pb.OAuth2IdentityProviderContext{Code: "oauth-code"},
-			},
-		},
 	}
 
-	structured, raw := audit.MarshalAuditMessage(message)
+	structured, _ := audit.MarshalAuditMessage(message)
 	require.NotNil(t, structured)
 	require.Equal(t, audit.RedactedValue, structured.GetFields()["password"].GetStringValue())
-	require.Equal(t, audit.RedactedValue, audit.GetNestedString(raw, "idpContext"))
 	require.Equal(t, "alice@example.com", structured.GetFields()["email"].GetStringValue())
+
+	// The OAuth callback request carries the authorization code, which is a
+	// credential until redeemed; the ledger must never persist it.
+	callback, rawCallback := audit.MarshalAuditMessage(&v1pb.CompleteOAuthRequest{
+		Code:  "oauth-code",
+		State: "server-state",
+	})
+	require.NotNil(t, callback)
+	require.Equal(t, audit.RedactedValue, rawCallback["code"])
+	require.NotContains(t, rawCallback, "oauth-code")
 }
 
 // Credential-bearing payloads whose field names are not caught by a substring
@@ -117,6 +121,77 @@ func TestMarshalAuditMessageRedactsTheReportShareLinkToken(t *testing.T) {
 	require.Equal(t, "workspaces/ws/reports/abc", report["name"])
 }
 
+// The audited OAuth callback must not persist the server-issued state, the
+// account-choice provider email claim, or the raw provider identity the test
+// outcome reports. The authorization code and the choice token are redacted by
+// the generic field-name rules; the login outcome keeps the user for parity with
+// the audited password Login.
+func TestOAuthAuditRedaction(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the callback request state is cleared", func(t *testing.T) {
+		t.Parallel()
+
+		original := &v1pb.CompleteOAuthRequest{Code: "oauth-code", State: "server-state"}
+		_, raw := audit.MarshalAuditMessage(redactAuditRequest(original))
+		require.Equal(t, audit.RedactedValue, raw["code"])
+		require.NotEqual(t, "server-state", raw["state"], "the OAuth state must not enter the ledger")
+		require.NotContains(t, raw, "oauth-code")
+		require.Equal(t, "server-state", original.GetState(), "the handler still receives the original request")
+	})
+
+	t.Run("the login choice email is cleared but the user is kept", func(t *testing.T) {
+		t.Parallel()
+
+		original := &v1pb.CompleteOAuthResponse{
+			Outcome: &v1pb.CompleteOAuthResponse_Login{Login: &v1pb.OAuthLoginOutcome{
+				User:           &v1pb.User{Name: "users/1", Email: "alice@example.com"},
+				AccountClaimed: true,
+				Redirect:       "/",
+				AccountChoice: &v1pb.OAuthAccountChoice{
+					Token:         "choice-token",
+					ProviderTitle: "Feishu",
+					DisplayName:   "Alice",
+					Email:         "alice@example.com",
+				},
+			}},
+		}
+		_, raw := audit.MarshalAuditMessage(redactAuditResponse(original))
+		login, ok := raw["login"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, true, login["accountClaimed"])
+		require.Equal(t, "/", login["redirect"])
+		user, ok := login["user"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, "alice@example.com", user["email"], "the login user stays for parity with password login")
+		choice, ok := login["accountChoice"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, audit.RedactedValue, choice["token"])
+		require.NotContains(t, choice, "email", "the provider email claim must not enter the ledger")
+		require.Equal(t, "alice@example.com", original.GetLogin().GetAccountChoice().GetEmail(),
+			"the handler still returns the original response")
+	})
+
+	t.Run("the test outcome raw identity is cleared", func(t *testing.T) {
+		t.Parallel()
+
+		original := &v1pb.CompleteOAuthResponse{
+			Outcome: &v1pb.CompleteOAuthResponse_Test{Test: &v1pb.OAuthTestOutcome{
+				UserInfo: &v1pb.IdentityProviderUserInfo{
+					Identifier:  "ou_1",
+					Subject:     "on_1",
+					DisplayName: "Alice",
+				},
+			}},
+		}
+		_, raw := audit.MarshalAuditMessage(redactAuditResponse(original))
+		test, ok := raw["test"].(map[string]any)
+		require.True(t, ok)
+		require.NotContains(t, test, "userInfo", "raw provider identifiers must not enter the ledger")
+		require.NotNil(t, original.GetTest().GetUserInfo(), "the handler still returns the original response")
+	})
+}
+
 func TestIsSensitiveAuditField(t *testing.T) {
 	t.Parallel()
 
@@ -127,10 +202,10 @@ func TestIsSensitiveAuditField(t *testing.T) {
 		require.False(t, audit.IsSensitiveAuditField(field), "expected %q to be kept", field)
 	}
 	// The marker list redacts anything whose name contains "password" or
-	// "session", which is why the flag an adopted SSO login reports is named
-	// accountAdopted: renaming it after either of them would erase the takeover
+	// "session", which is why the flag an email-claimed OAuth login reports is
+	// named accountClaimed: renaming it after either of them would erase the claim
 	// from the ledger.
-	require.False(t, audit.IsSensitiveAuditField("accountAdopted"))
+	require.False(t, audit.IsSensitiveAuditField("accountClaimed"))
 	require.True(t, audit.IsSensitiveAuditField("passwordInvalidated"), "the name a password-named flag would have had")
 }
 

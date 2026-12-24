@@ -20,15 +20,20 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AuthService_Login_FullMethodName                = "/metaxisdata.v1.AuthService/Login"
-	AuthService_Logout_FullMethodName               = "/metaxisdata.v1.AuthService/Logout"
-	AuthService_Refresh_FullMethodName              = "/metaxisdata.v1.AuthService/Refresh"
-	AuthService_ExchangeRefreshToken_FullMethodName = "/metaxisdata.v1.AuthService/ExchangeRefreshToken"
-	AuthService_CreateSSOState_FullMethodName       = "/metaxisdata.v1.AuthService/CreateSSOState"
-	AuthService_CreateDeviceLogin_FullMethodName    = "/metaxisdata.v1.AuthService/CreateDeviceLogin"
-	AuthService_GetDeviceLogin_FullMethodName       = "/metaxisdata.v1.AuthService/GetDeviceLogin"
-	AuthService_ApproveDeviceLogin_FullMethodName   = "/metaxisdata.v1.AuthService/ApproveDeviceLogin"
-	AuthService_ExchangeDeviceLogin_FullMethodName  = "/metaxisdata.v1.AuthService/ExchangeDeviceLogin"
+	AuthService_Login_FullMethodName                      = "/metaxisdata.v1.AuthService/Login"
+	AuthService_Logout_FullMethodName                     = "/metaxisdata.v1.AuthService/Logout"
+	AuthService_Refresh_FullMethodName                    = "/metaxisdata.v1.AuthService/Refresh"
+	AuthService_ExchangeRefreshToken_FullMethodName       = "/metaxisdata.v1.AuthService/ExchangeRefreshToken"
+	AuthService_StartOAuth_FullMethodName                 = "/metaxisdata.v1.AuthService/StartOAuth"
+	AuthService_CompleteOAuth_FullMethodName              = "/metaxisdata.v1.AuthService/CompleteOAuth"
+	AuthService_GetOAuthAccountChoice_FullMethodName      = "/metaxisdata.v1.AuthService/GetOAuthAccountChoice"
+	AuthService_BindOAuthAccountToExisting_FullMethodName = "/metaxisdata.v1.AuthService/BindOAuthAccountToExisting"
+	AuthService_CreateAccountFromOAuth_FullMethodName     = "/metaxisdata.v1.AuthService/CreateAccountFromOAuth"
+	AuthService_CancelOAuthAccountChoice_FullMethodName   = "/metaxisdata.v1.AuthService/CancelOAuthAccountChoice"
+	AuthService_CreateDeviceLogin_FullMethodName          = "/metaxisdata.v1.AuthService/CreateDeviceLogin"
+	AuthService_GetDeviceLogin_FullMethodName             = "/metaxisdata.v1.AuthService/GetDeviceLogin"
+	AuthService_ApproveDeviceLogin_FullMethodName         = "/metaxisdata.v1.AuthService/ApproveDeviceLogin"
+	AuthService_ExchangeDeviceLogin_FullMethodName        = "/metaxisdata.v1.AuthService/ExchangeDeviceLogin"
 )
 
 // AuthServiceClient is the client API for AuthService service.
@@ -55,13 +60,40 @@ type AuthServiceClient interface {
 	// holder refreshes.
 	// Permissions required: None
 	ExchangeRefreshToken(ctx context.Context, in *ExchangeRefreshTokenRequest, opts ...grpc.CallOption) (*ExchangeRefreshTokenResponse, error)
-	// CreateSSOState issues a one-time OAuth2 state value. A client must fetch it
-	// before redirecting to the identity provider, pass it back to the provider
-	// and then send it with the login request; the server consumes it there.
-	// Without it an attacker can complete an authorization-code flow in a
-	// victim's browser and bind the victim's session to the attacker's identity.
+	// StartOAuth starts an OAuth authorization-code flow for the named identity
+	// provider. The server builds the authorization URL, generates PKCE and the
+	// state, and binds the flow to this browser through an HttpOnly cookie. The
+	// browser only has to navigate to authorization_url.
+	//
+	// LOGIN needs no session. CONNECT requires an authenticated caller and binds
+	// the external account to that caller. The callback is always CompleteOAuth.
+	// Permissions required: None for LOGIN; authentication for CONNECT.
+	StartOAuth(ctx context.Context, in *StartOAuthRequest, opts ...grpc.CallOption) (*StartOAuthResponse, error)
+	// CompleteOAuth completes the flow started by StartOAuth or
+	// StartIdentityProviderTest. It consumes the server-side state, validates the
+	// browser-bound cookie, exchanges the code and resolves the external identity.
+	//
+	// A LOGIN outcome either establishes a session or asks for an account choice;
+	// a CONNECT outcome attaches the external account to the current caller; a test
+	// outcome returns the resolved identity without changing the session.
 	// Permissions required: None
-	CreateSSOState(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CreateSSOStateResponse, error)
+	CompleteOAuth(ctx context.Context, in *CompleteOAuthRequest, opts ...grpc.CallOption) (*CompleteOAuthResponse, error)
+	// GetOAuthAccountChoice reads the pending account choice identified by token.
+	// The browser-bound oauth_choice cookie must match.
+	// Permissions required: None
+	GetOAuthAccountChoice(ctx context.Context, in *GetOAuthAccountChoiceRequest, opts ...grpc.CallOption) (*OAuthAccountChoice, error)
+	// BindOAuthAccountToExisting binds the pending OAuth identity to the caller's
+	// existing account. The caller must be signed in and have proved ownership by
+	// signing in; the pending identity is never matched by email here.
+	// Permissions required: authenticated user
+	BindOAuthAccountToExisting(ctx context.Context, in *BindOAuthAccountToExistingRequest, opts ...grpc.CallOption) (*BindOAuthAccountToExistingResponse, error)
+	// CreateAccountFromOAuth creates a new account for the pending OAuth identity
+	// and signs it in. The caller must not already have a session.
+	// Permissions required: None
+	CreateAccountFromOAuth(ctx context.Context, in *CreateAccountFromOAuthRequest, opts ...grpc.CallOption) (*CreateAccountFromOAuthResponse, error)
+	// CancelOAuthAccountChoice discards a pending account choice.
+	// Permissions required: None
+	CancelOAuthAccountChoice(ctx context.Context, in *CancelOAuthAccountChoiceRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// CreateDeviceLogin starts a device login (RFC 8628 style). The caller gets a
 	// polling secret plus a short human-readable code; a signed-in user approves
 	// the request from the web confirmation page and the CLI then exchanges the
@@ -130,10 +162,60 @@ func (c *authServiceClient) ExchangeRefreshToken(ctx context.Context, in *Exchan
 	return out, nil
 }
 
-func (c *authServiceClient) CreateSSOState(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*CreateSSOStateResponse, error) {
+func (c *authServiceClient) StartOAuth(ctx context.Context, in *StartOAuthRequest, opts ...grpc.CallOption) (*StartOAuthResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CreateSSOStateResponse)
-	err := c.cc.Invoke(ctx, AuthService_CreateSSOState_FullMethodName, in, out, cOpts...)
+	out := new(StartOAuthResponse)
+	err := c.cc.Invoke(ctx, AuthService_StartOAuth_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *authServiceClient) CompleteOAuth(ctx context.Context, in *CompleteOAuthRequest, opts ...grpc.CallOption) (*CompleteOAuthResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CompleteOAuthResponse)
+	err := c.cc.Invoke(ctx, AuthService_CompleteOAuth_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *authServiceClient) GetOAuthAccountChoice(ctx context.Context, in *GetOAuthAccountChoiceRequest, opts ...grpc.CallOption) (*OAuthAccountChoice, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OAuthAccountChoice)
+	err := c.cc.Invoke(ctx, AuthService_GetOAuthAccountChoice_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *authServiceClient) BindOAuthAccountToExisting(ctx context.Context, in *BindOAuthAccountToExistingRequest, opts ...grpc.CallOption) (*BindOAuthAccountToExistingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BindOAuthAccountToExistingResponse)
+	err := c.cc.Invoke(ctx, AuthService_BindOAuthAccountToExisting_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *authServiceClient) CreateAccountFromOAuth(ctx context.Context, in *CreateAccountFromOAuthRequest, opts ...grpc.CallOption) (*CreateAccountFromOAuthResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateAccountFromOAuthResponse)
+	err := c.cc.Invoke(ctx, AuthService_CreateAccountFromOAuth_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *authServiceClient) CancelOAuthAccountChoice(ctx context.Context, in *CancelOAuthAccountChoiceRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, AuthService_CancelOAuthAccountChoice_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -204,13 +286,40 @@ type AuthServiceServer interface {
 	// holder refreshes.
 	// Permissions required: None
 	ExchangeRefreshToken(context.Context, *ExchangeRefreshTokenRequest) (*ExchangeRefreshTokenResponse, error)
-	// CreateSSOState issues a one-time OAuth2 state value. A client must fetch it
-	// before redirecting to the identity provider, pass it back to the provider
-	// and then send it with the login request; the server consumes it there.
-	// Without it an attacker can complete an authorization-code flow in a
-	// victim's browser and bind the victim's session to the attacker's identity.
+	// StartOAuth starts an OAuth authorization-code flow for the named identity
+	// provider. The server builds the authorization URL, generates PKCE and the
+	// state, and binds the flow to this browser through an HttpOnly cookie. The
+	// browser only has to navigate to authorization_url.
+	//
+	// LOGIN needs no session. CONNECT requires an authenticated caller and binds
+	// the external account to that caller. The callback is always CompleteOAuth.
+	// Permissions required: None for LOGIN; authentication for CONNECT.
+	StartOAuth(context.Context, *StartOAuthRequest) (*StartOAuthResponse, error)
+	// CompleteOAuth completes the flow started by StartOAuth or
+	// StartIdentityProviderTest. It consumes the server-side state, validates the
+	// browser-bound cookie, exchanges the code and resolves the external identity.
+	//
+	// A LOGIN outcome either establishes a session or asks for an account choice;
+	// a CONNECT outcome attaches the external account to the current caller; a test
+	// outcome returns the resolved identity without changing the session.
 	// Permissions required: None
-	CreateSSOState(context.Context, *emptypb.Empty) (*CreateSSOStateResponse, error)
+	CompleteOAuth(context.Context, *CompleteOAuthRequest) (*CompleteOAuthResponse, error)
+	// GetOAuthAccountChoice reads the pending account choice identified by token.
+	// The browser-bound oauth_choice cookie must match.
+	// Permissions required: None
+	GetOAuthAccountChoice(context.Context, *GetOAuthAccountChoiceRequest) (*OAuthAccountChoice, error)
+	// BindOAuthAccountToExisting binds the pending OAuth identity to the caller's
+	// existing account. The caller must be signed in and have proved ownership by
+	// signing in; the pending identity is never matched by email here.
+	// Permissions required: authenticated user
+	BindOAuthAccountToExisting(context.Context, *BindOAuthAccountToExistingRequest) (*BindOAuthAccountToExistingResponse, error)
+	// CreateAccountFromOAuth creates a new account for the pending OAuth identity
+	// and signs it in. The caller must not already have a session.
+	// Permissions required: None
+	CreateAccountFromOAuth(context.Context, *CreateAccountFromOAuthRequest) (*CreateAccountFromOAuthResponse, error)
+	// CancelOAuthAccountChoice discards a pending account choice.
+	// Permissions required: None
+	CancelOAuthAccountChoice(context.Context, *CancelOAuthAccountChoiceRequest) (*emptypb.Empty, error)
 	// CreateDeviceLogin starts a device login (RFC 8628 style). The caller gets a
 	// polling secret plus a short human-readable code; a signed-in user approves
 	// the request from the web confirmation page and the CLI then exchanges the
@@ -251,8 +360,23 @@ func (UnimplementedAuthServiceServer) Refresh(context.Context, *RefreshRequest) 
 func (UnimplementedAuthServiceServer) ExchangeRefreshToken(context.Context, *ExchangeRefreshTokenRequest) (*ExchangeRefreshTokenResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ExchangeRefreshToken not implemented")
 }
-func (UnimplementedAuthServiceServer) CreateSSOState(context.Context, *emptypb.Empty) (*CreateSSOStateResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method CreateSSOState not implemented")
+func (UnimplementedAuthServiceServer) StartOAuth(context.Context, *StartOAuthRequest) (*StartOAuthResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartOAuth not implemented")
+}
+func (UnimplementedAuthServiceServer) CompleteOAuth(context.Context, *CompleteOAuthRequest) (*CompleteOAuthResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompleteOAuth not implemented")
+}
+func (UnimplementedAuthServiceServer) GetOAuthAccountChoice(context.Context, *GetOAuthAccountChoiceRequest) (*OAuthAccountChoice, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetOAuthAccountChoice not implemented")
+}
+func (UnimplementedAuthServiceServer) BindOAuthAccountToExisting(context.Context, *BindOAuthAccountToExistingRequest) (*BindOAuthAccountToExistingResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method BindOAuthAccountToExisting not implemented")
+}
+func (UnimplementedAuthServiceServer) CreateAccountFromOAuth(context.Context, *CreateAccountFromOAuthRequest) (*CreateAccountFromOAuthResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAccountFromOAuth not implemented")
+}
+func (UnimplementedAuthServiceServer) CancelOAuthAccountChoice(context.Context, *CancelOAuthAccountChoiceRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelOAuthAccountChoice not implemented")
 }
 func (UnimplementedAuthServiceServer) CreateDeviceLogin(context.Context, *CreateDeviceLoginRequest) (*CreateDeviceLoginResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateDeviceLogin not implemented")
@@ -359,20 +483,110 @@ func _AuthService_ExchangeRefreshToken_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AuthService_CreateSSOState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
+func _AuthService_StartOAuth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartOAuthRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(AuthServiceServer).CreateSSOState(ctx, in)
+		return srv.(AuthServiceServer).StartOAuth(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: AuthService_CreateSSOState_FullMethodName,
+		FullMethod: AuthService_StartOAuth_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AuthServiceServer).CreateSSOState(ctx, req.(*emptypb.Empty))
+		return srv.(AuthServiceServer).StartOAuth(ctx, req.(*StartOAuthRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AuthService_CompleteOAuth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompleteOAuthRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthServiceServer).CompleteOAuth(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthService_CompleteOAuth_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthServiceServer).CompleteOAuth(ctx, req.(*CompleteOAuthRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AuthService_GetOAuthAccountChoice_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetOAuthAccountChoiceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthServiceServer).GetOAuthAccountChoice(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthService_GetOAuthAccountChoice_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthServiceServer).GetOAuthAccountChoice(ctx, req.(*GetOAuthAccountChoiceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AuthService_BindOAuthAccountToExisting_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BindOAuthAccountToExistingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthServiceServer).BindOAuthAccountToExisting(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthService_BindOAuthAccountToExisting_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthServiceServer).BindOAuthAccountToExisting(ctx, req.(*BindOAuthAccountToExistingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AuthService_CreateAccountFromOAuth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateAccountFromOAuthRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthServiceServer).CreateAccountFromOAuth(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthService_CreateAccountFromOAuth_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthServiceServer).CreateAccountFromOAuth(ctx, req.(*CreateAccountFromOAuthRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AuthService_CancelOAuthAccountChoice_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelOAuthAccountChoiceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthServiceServer).CancelOAuthAccountChoice(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthService_CancelOAuthAccountChoice_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthServiceServer).CancelOAuthAccountChoice(ctx, req.(*CancelOAuthAccountChoiceRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -473,8 +687,28 @@ var AuthService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AuthService_ExchangeRefreshToken_Handler,
 		},
 		{
-			MethodName: "CreateSSOState",
-			Handler:    _AuthService_CreateSSOState_Handler,
+			MethodName: "StartOAuth",
+			Handler:    _AuthService_StartOAuth_Handler,
+		},
+		{
+			MethodName: "CompleteOAuth",
+			Handler:    _AuthService_CompleteOAuth_Handler,
+		},
+		{
+			MethodName: "GetOAuthAccountChoice",
+			Handler:    _AuthService_GetOAuthAccountChoice_Handler,
+		},
+		{
+			MethodName: "BindOAuthAccountToExisting",
+			Handler:    _AuthService_BindOAuthAccountToExisting_Handler,
+		},
+		{
+			MethodName: "CreateAccountFromOAuth",
+			Handler:    _AuthService_CreateAccountFromOAuth_Handler,
+		},
+		{
+			MethodName: "CancelOAuthAccountChoice",
+			Handler:    _AuthService_CancelOAuthAccountChoice_Handler,
 		},
 		{
 			MethodName: "CreateDeviceLogin",

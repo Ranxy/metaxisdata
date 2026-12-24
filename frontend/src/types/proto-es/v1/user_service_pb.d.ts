@@ -363,6 +363,25 @@ export declare type User = Message<"metaxisdata.v1.User"> & {
    * @generated from field: string language = 16;
    */
   language: string;
+
+  /**
+   * Whether the address is a non-deliverable placeholder generated for an OAuth
+   * account that did not return a usable email claim. The user may replace it
+   * with a real address; placeholder addresses are skipped by outbound email.
+   *
+   * @generated from field: bool email_generated = 18;
+   */
+  emailGenerated: boolean;
+
+  /**
+   * Whether the account has a usable password. FALSE for an OAuth-created
+   * account that has not set its first password yet: its password may then be
+   * set without presenting the current one, and the last-login guard does not
+   * count a password as a remaining sign-in method.
+   *
+   * @generated from field: bool password_set = 19;
+   */
+  passwordSet: boolean;
 };
 
 /**

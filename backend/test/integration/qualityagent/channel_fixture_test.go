@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
-	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
+	"github.com/Ranxy/metaxisdata/backend/component/externalidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -36,7 +36,7 @@ func newIntegrationMember(t *testing.T, label, name string) *store.UserMessage {
 		Name:         name,
 		Type:         storepb.PrincipalType_END_USER,
 		PasswordHash: "integration-password",
-	}, nil)
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, _ = testEnv.Store.GetDB().ExecContext(context.Background(),
@@ -50,14 +50,12 @@ const imChannelIssuer = "tenant_it"
 
 // channelImSender builds the identity facts the channel bridge sees for one
 // Feishu sender.
-func channelImSender(openID, unionID string) imidentity.Sender {
-	return imidentity.Sender{
-		Key: imidentity.IdentityKey{
-			Provider: storepb.ImProvider_IM_PROVIDER_FEISHU,
-			Issuer:   imChannelIssuer,
-			Subject:  unionID,
-		},
-		AliasKind: imidentity.AliasKindOpenID,
+func channelImSender(openID, unionID string) externalidentity.Sender {
+	return externalidentity.Sender{
+		Provider:  storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
+		Issuer:    imChannelIssuer,
+		Subject:   unionID,
+		AliasKind: externalidentity.AliasKindOpenID,
 		Alias:     openID,
 	}
 }
@@ -100,28 +98,25 @@ func ensureChannelIssuer(t *testing.T, channel *store.QualityAgentChannelMessage
 	return refreshed
 }
 
-// linkChannelAccount creates a channel-narrowed code and consumes it as one
-// sender, the new account/alias path fixtures use for an already-linked owner
-// or member.
-func linkChannelAccount(t *testing.T, channel *store.QualityAgentChannelMessage, principalID int32, openID, unionID string) *store.ImLinkConsumeResult {
+// linkChannelAccount creates a provider-level code and consumes it as one
+// sender, the account/alias path fixtures use for an already-linked owner or
+// member.
+func linkChannelAccount(t *testing.T, channel *store.QualityAgentChannelMessage, principalID int32, openID, unionID string) *store.ExternalLinkConsumeResult {
 	t.Helper()
 	ctx := context.Background()
-	targetChannelID := channel.ID
-	code, err := testEnv.Store.CreateImLinkCode(ctx, &store.CreateImLinkCodeInput{
-		WorkspaceID:     channel.WorkspaceID,
-		PrincipalID:     principalID,
-		Provider:        storepb.ImProvider_IM_PROVIDER_FEISHU,
-		TargetChannelID: &targetChannelID,
-		TargetIssuer:    imChannelIssuer,
+	code, err := testEnv.Store.CreateExternalLinkCode(ctx, &store.CreateExternalLinkCodeInput{
+		WorkspaceID: channel.WorkspaceID,
+		PrincipalID: principalID,
+		Provider:    storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
 	})
 	require.NoError(t, err)
-	linked, err := testEnv.Store.ConsumeImLinkCode(ctx, &store.ImLinkConsumeInput{
+	linked, err := testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
 		Channel: channel,
 		Sender:  channelImSender(openID, unionID),
 		Code:    code.Code,
 	})
 	require.NoError(t, err)
-	require.Equal(t, store.ImLinkConsumeLinked, linked.Outcome)
+	require.Equal(t, store.ExternalLinkConsumeLinked, linked.Outcome)
 	require.True(t, linked.LinkedNow)
 	return linked
 }

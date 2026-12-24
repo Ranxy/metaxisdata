@@ -72,6 +72,17 @@ func idpCredentialFields() []idpCredentialField {
 				}
 			},
 		},
+		{
+			name: "app_secret",
+			get: func(config *storepb.IdentityProviderConfig) string {
+				return config.GetFeishuConfig().GetAppSecret()
+			},
+			set: func(config *storepb.IdentityProviderConfig, value string) {
+				if feishuConfig := config.GetFeishuConfig(); feishuConfig != nil {
+					feishuConfig.AppSecret = value
+				}
+			},
+		},
 	}
 }
 
@@ -365,11 +376,11 @@ func (s *Store) DeleteIdentityProvider(ctx context.Context, resourceID string) e
 	return nil
 }
 
-// encryptIdentityProviderConfig returns a copy of config whose client secret is
-// encrypted. An empty secret stays empty, and a config with no OAuth2 half is
+// encryptIdentityProviderConfig returns a copy of config whose credentials are
+// encrypted. An empty secret stays empty, and a config with no credential is
 // returned unchanged.
 func (s *Store) encryptIdentityProviderConfig(resourceID string, config *storepb.IdentityProviderConfig) (*storepb.IdentityProviderConfig, error) {
-	if config == nil || config.GetOauth2Config() == nil || !idpCredentialIsSet(config) {
+	if config == nil || !idpCredentialIsSet(config) {
 		return config, nil
 	}
 	encrypted, ok := proto.Clone(config).(*storepb.IdentityProviderConfig)
@@ -402,7 +413,7 @@ func identityProviderCredentialAAD(resourceID, fieldName string) string {
 	return "identityProvider/" + resourceID + "/" + fieldName
 }
 
-// decryptIdentityProviderConfig returns a copy of config whose client secret is
+// decryptIdentityProviderConfig returns a copy of config whose credentials are
 // decrypted.
 //
 // A value that is not a ciphertext this deployment can open is an error, never a
@@ -411,7 +422,7 @@ func identityProviderCredentialAAD(resourceID, fieldName string) string {
 // the credential would turn a key mistake into an authentication failure that
 // looks like a wrong secret.
 func (s *Store) decryptIdentityProviderConfig(resourceID string, config *storepb.IdentityProviderConfig) (*storepb.IdentityProviderConfig, error) {
-	if config == nil || config.GetOauth2Config() == nil || !idpCredentialIsSet(config) {
+	if config == nil || !idpCredentialIsSet(config) {
 		return config, nil
 	}
 	decrypted, ok := proto.Clone(config).(*storepb.IdentityProviderConfig)
@@ -440,6 +451,8 @@ func convertIdentityProviderType(identityProviderType string) storepb.IdentityPr
 	switch identityProviderType {
 	case "OAUTH2":
 		return storepb.IdentityProviderType_OAUTH2
+	case "FEISHU":
+		return storepb.IdentityProviderType_FEISHU
 	default:
 		return storepb.IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED
 	}
@@ -451,6 +464,8 @@ func identityProviderTypeString(identityProviderType storepb.IdentityProviderTyp
 	switch identityProviderType {
 	case storepb.IdentityProviderType_OAUTH2:
 		return "OAUTH2"
+	case storepb.IdentityProviderType_FEISHU:
+		return "FEISHU"
 	default:
 		return ""
 	}
@@ -465,7 +480,7 @@ func identityProviderTypeString(identityProviderType storepb.IdentityProviderTyp
 // unknown under `DiscardUnknown` and yields an empty config: reads succeed and
 // the login then fails with a mapping that is silently blank.
 func (s *Store) convertIdentityProviderConfigString(identityProviderType storepb.IdentityProviderType, resourceID, config string) (*storepb.IdentityProviderConfig, error) {
-	if identityProviderType != storepb.IdentityProviderType_OAUTH2 {
+	if identityProviderType != storepb.IdentityProviderType_OAUTH2 && identityProviderType != storepb.IdentityProviderType_FEISHU {
 		// Unknown identity provider types have no configuration to decode. The
 		// type check constraint keeps them out of the table.
 		return nil, nil
@@ -476,9 +491,19 @@ func (s *Store) convertIdentityProviderConfigString(identityProviderType storepb
 	}
 	// A row whose oneof names another protocol is a row this build cannot serve.
 	// Reporting it beats returning an empty config that turns into an
-	// inexplicable sign-in failure.
-	if formattedConfig.GetOauth2Config() == nil {
-		return nil, errors.New("the stored config of an OAUTH2 identity provider carries no oauth2Config")
+	// inexplicable sign-in failure. The row's type has to match its config half
+	// for the same reason: a FEISHU row carrying an oauth2Config would be served
+	// with the wrong client.
+	switch identityProviderType {
+	case storepb.IdentityProviderType_OAUTH2:
+		if formattedConfig.GetOauth2Config() == nil {
+			return nil, errors.New("the stored config of an OAUTH2 identity provider carries no oauth2Config")
+		}
+	case storepb.IdentityProviderType_FEISHU:
+		if formattedConfig.GetFeishuConfig() == nil {
+			return nil, errors.New("the stored config of a FEISHU identity provider carries no feishuConfig")
+		}
+	default:
 	}
 	return s.decryptIdentityProviderConfig(resourceID, &formattedConfig)
 }

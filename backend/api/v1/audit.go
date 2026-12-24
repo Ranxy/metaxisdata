@@ -148,7 +148,7 @@ func (in *AuditInterceptor) createAuditLog(ctx context.Context, req connect.AnyR
 	if !ok {
 		return pkgerrors.New("failed to cast request to proto.Message")
 	}
-	requestStruct, requestMap := audit.MarshalAuditMessage(requestMessage)
+	requestStruct, requestMap := audit.MarshalAuditMessage(redactAuditRequest(requestMessage))
 	requestStruct = audit.AttachDetail(ctx, requestStruct)
 
 	var responseMessage proto.Message
@@ -189,6 +189,24 @@ func (in *AuditInterceptor) createAuditLog(ctx context.Context, req connect.AnyR
 // original, unmodified response.
 func redactAuditResponse(message proto.Message) proto.Message {
 	switch response := message.(type) {
+	case *v1pb.CompleteOAuthResponse:
+		cloned, ok := proto.Clone(response).(*v1pb.CompleteOAuthResponse)
+		if !ok {
+			return message
+		}
+		// The test outcome reports the raw provider identity (Feishu union_id /
+		// open_id, generic subject) which must not enter the permanent ledger. The
+		// login outcome keeps the user (parity with the audited password Login) and
+		// the account choice's token is redacted generically as a "token" field; its
+		// provider email claim is cleared, as is the raw identity data in the test
+		// outcome.
+		if test := cloned.GetTest(); test != nil {
+			test.UserInfo = nil
+		}
+		if login := cloned.GetLogin(); login != nil && login.GetAccountChoice() != nil {
+			login.GetAccountChoice().Email = ""
+		}
+		return cloned
 	case *v1pb.QualityAgentSessionMessage:
 		cloned, ok := proto.Clone(response).(*v1pb.QualityAgentSessionMessage)
 		if !ok {
@@ -215,6 +233,25 @@ func redactAuditResponse(message proto.Message) proto.Message {
 			item.Reasoning = ""
 			item.ToolCalls = nil
 		}
+		return cloned
+	default:
+		return message
+	}
+}
+
+// redactAuditRequest strips request fields the generic field-name redactor
+// cannot see. The OAuth state is a server-issued single-use flow handle, and the
+// design keeps state out of the permanent ledger; the authorization code is
+// already redacted generically because the field is named code. The handler still
+// receives the original, unmodified request.
+func redactAuditRequest(message proto.Message) proto.Message {
+	switch request := message.(type) {
+	case *v1pb.CompleteOAuthRequest:
+		cloned, ok := proto.Clone(request).(*v1pb.CompleteOAuthRequest)
+		if !ok {
+			return message
+		}
+		cloned.State = ""
 		return cloned
 	default:
 		return message

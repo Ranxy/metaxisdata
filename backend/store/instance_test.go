@@ -116,6 +116,10 @@ var unencryptedCredentialLikeFields = map[string]string{
 	"auth_url":   "the authorization endpoint a browser is sent to, not a credential",
 	"token_url":  "the token endpoint's address, not the token it issues",
 	"auth_style": "which transport carries the client credentials, not the credentials",
+	// The Feishu accounts host matches the "auth" word but is a public address
+	// the browser is redirected to, like auth_url. The credential it pairs with is
+	// app_secret, which is encrypted.
+	"oauth_domain": "the Feishu accounts host a browser is sent to, not a credential",
 	// A oneof selector names which protocol's config follows; it holds no value of
 	// its own, and the walk recurses into the message it selects, so a credential
 	// inside that config is still checked.

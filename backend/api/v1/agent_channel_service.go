@@ -12,7 +12,6 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/common/permission"
 	"github.com/Ranxy/metaxisdata/backend/component/agentim"
-	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
@@ -38,7 +37,8 @@ type AgentChannelTester interface {
 type AgentChannelTesterFactory func(provider ch.Provider, appID, appSecret string) AgentChannelTester
 
 // AgentChannelService implements AgentChannelService: channel credentials,
-// agent binding, self-service identity linking and the owner's link codes.
+// agent binding and group-binding lifecycle. External accounts and link codes
+// are owned by ExternalAccountService.
 type AgentChannelService struct {
 	v1connect.UnimplementedAgentChannelServiceHandler
 	store         *store.Store
@@ -148,7 +148,7 @@ func (s *AgentChannelService) ListQualityAgentChannels(ctx context.Context, req 
 	if err != nil {
 		return nil, err
 	}
-	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListExternalChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (s *AgentChannelService) GetQualityAgentChannel(ctx context.Context, req *c
 	if err != nil {
 		return nil, err
 	}
-	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListExternalChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +260,7 @@ func (s *AgentChannelService) UpdateQualityAgentChannel(ctx context.Context, req
 	if updated == nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("the channel was not found"))
 	}
-	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListExternalChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +320,7 @@ func (s *AgentChannelService) TestQualityAgentChannel(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
-	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListExternalChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +364,7 @@ func (s *AgentChannelService) BindQualityAgentChannel(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
-	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListExternalChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -407,69 +407,11 @@ func (s *AgentChannelService) UnbindQualityAgentChannel(ctx context.Context, req
 	if err != nil {
 		return nil, err
 	}
-	links, err := s.store.ListImChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
+	links, err := s.store.ListExternalChannelLinksByPrincipal(ctx, int32(currentUserID(ctx)))
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(s.channelToV1(workspaceID, updated, links[updated.ID])), nil
-}
-
-// CreateQualityAgentLinkCode is the deprecated channel-scoped compatibility
-// wrapper. It creates a provider-level code narrowed to this channel and issuer;
-// prefer ImAccountService.CreateImLinkCode.
-func (s *AgentChannelService) CreateQualityAgentLinkCode(ctx context.Context, req *connect.Request[v1pb.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1pb.QualityAgentLinkCode], error) {
-	_, resourceID, err := s.channelResourceID(ctx, req.Msg.GetName())
-	if err != nil {
-		return nil, err
-	}
-	channel, err := s.fetchChannel(ctx, resourceID)
-	if err != nil {
-		return nil, err
-	}
-	workspaceID, err := s.store.GetWorkspaceID(ctx)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to resolve the workspace"))
-	}
-	provider := imidentity.ProviderFromChannel(channel.Provider)
-	if !imidentity.SupportedProvider(provider) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("this channel's provider does not support link codes yet"))
-	}
-	targetChannelID := channel.ID
-	created, err := s.store.CreateImLinkCode(ctx, &store.CreateImLinkCodeInput{
-		WorkspaceID:     workspaceID,
-		PrincipalID:     int32(currentUserID(ctx)),
-		Provider:        provider,
-		TargetChannelID: &targetChannelID,
-		TargetIssuer:    channel.TenantKey,
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to create the link code"))
-	}
-	return connect.NewResponse(&v1pb.QualityAgentLinkCode{
-		Channel:     common.FormatWorkspace(workspaceID) + "/" + qualityAgentChannelPrefix + channel.ResourceID,
-		Code:        created.Code,
-		ExpiresAt:   timestamppb.New(created.ExpiresAt),
-		LinkCommand: "link " + created.Code,
-	}), nil
-}
-
-// UnlinkQualityAgentIdentity is the deprecated channel-scoped compatibility
-// wrapper. The revoke is account-level: it removes every channel alias of the
-// caller's account recognized on this channel. Prefer
-// ImAccountService.UnlinkImAccount.
-func (s *AgentChannelService) UnlinkQualityAgentIdentity(ctx context.Context, req *connect.Request[v1pb.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
-	_, resourceID, err := s.channelResourceID(ctx, req.Msg.GetName())
-	if err != nil {
-		return nil, err
-	}
-	channel, err := s.fetchChannel(ctx, resourceID)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := s.store.UnlinkImAccountForChannel(ctx, channel.ID, int32(currentUserID(ctx))); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Wrap(err, "failed to unlink the IM account"))
-	}
-	return connect.NewResponse(&emptypb.Empty{}), nil
 }
 
 // ListQualityAgentGroupBindings lists the agent's group chat bindings. Revoked
@@ -915,7 +857,7 @@ func qualityAgentGroupBindingStoragePolicyFromV1(value v1pb.QualityAgentConversa
 	}
 }
 
-func (*AgentChannelService) channelToV1(workspaceID string, channel *store.QualityAgentChannelMessage, link *store.ImChannelLink) *v1pb.QualityAgentChannel {
+func (*AgentChannelService) channelToV1(workspaceID string, channel *store.QualityAgentChannelMessage, link *store.ExternalChannelLink) *v1pb.QualityAgentChannel {
 	if channel == nil {
 		return nil
 	}

@@ -102,7 +102,7 @@ func TestQualityAgentMultiAgentSameGroupIsolatesMentions(t *testing.T) {
 	outcome, err = bridge.Process(ctx, agentB.channel, bEvent, nil)
 	require.NoError(t, err)
 	_ = outcome
-	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, memberID)
+	links, err := testEnv.Store.ListExternalChannelLinksByPrincipal(ctx, memberID)
 	require.NoError(t, err)
 	require.Contains(t, links, agentA.channel.ID)
 	require.Contains(t, links, agentB.channel.ID, "a STABLE account linked on A is recognized on B")
@@ -188,7 +188,7 @@ func TestQualityAgentCrossAgentOwnerAutoApprove(t *testing.T) {
 	require.Equal(t, storepb.QualityAgentConversationBindingStatus_QUALITY_AGENT_CONVERSATION_BINDING_STATUS_ACTIVE, binding.Status)
 	require.NotNil(t, binding.ApprovedBy)
 	require.Equal(t, ownerID, *binding.ApprovedBy)
-	links, err := testEnv.Store.ListImChannelLinksByPrincipal(ctx, ownerID)
+	links, err := testEnv.Store.ListExternalChannelLinksByPrincipal(ctx, ownerID)
 	require.NoError(t, err)
 	require.Contains(t, links, channelB.ID, "the operator's account is observed on B")
 }

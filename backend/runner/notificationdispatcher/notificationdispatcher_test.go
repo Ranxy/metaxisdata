@@ -454,6 +454,34 @@ func TestDispatchEmailWithoutResolvableRecipientIsDead(t *testing.T) {
 	require.Contains(t, fake.finished[0].lastError, "no email recipient")
 }
 
+// A generated OAuth placeholder address is not a deliverable mailbox: the
+// resolver skips it instead of handing it to SMTP.
+func TestDispatchEmailSkipsGeneratedOAuthPlaceholder(t *testing.T) {
+	t.Parallel()
+
+	host, port, _ := fakeSMTPServer(t)
+	channel := emailChannelMessage(nil, true)
+	message := delivery(37, 1, channel.ID)
+	message.Payload.AudienceUserIds = []int32{8}
+	fake := &fakeDispatcherStore{
+		claimed:  []*store.NotificationDeliveryMessage{message},
+		channels: []*store.NotificationChannelMessage{channel},
+		email:    emailSetting(host, port),
+		users: map[int]*store.UserMessage{8: {
+			ID:             8,
+			Email:          "oauth-feishu-placeholder@users.metaxisdata.invalid",
+			EmailGenerated: true,
+		}},
+	}
+	runner := NewRunner(nil, nil)
+	runner.store = fake
+	runner.dispatch(context.Background())
+
+	require.Len(t, fake.finished, 1)
+	require.Equal(t, storepb.NotificationDeliveryState_NOTIFICATION_DELIVERY_STATE_DEAD, fake.finished[0].state)
+	require.Contains(t, fake.finished[0].lastError, "no email recipient")
+}
+
 // One email delivery carries the fixed addresses and the event's audience, and a
 // completed SMTP transaction is the receipt.
 func TestDispatchSendsEmail(t *testing.T) {

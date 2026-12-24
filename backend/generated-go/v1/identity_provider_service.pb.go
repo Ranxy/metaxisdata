@@ -12,7 +12,6 @@ import (
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	fieldmaskpb "google.golang.org/protobuf/types/known/fieldmaskpb"
-	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -31,6 +30,8 @@ const (
 	IdentityProviderType_IDENTITY_PROVIDER_TYPE_UNSPECIFIED IdentityProviderType = 0
 	// OAuth 2.0 authorization-code flow.
 	IdentityProviderType_OAUTH2 IdentityProviderType = 1
+	// A Feishu self-built application used for web OAuth sign-in.
+	IdentityProviderType_FEISHU IdentityProviderType = 2
 )
 
 // Enum value maps for IdentityProviderType.
@@ -38,10 +39,12 @@ var (
 	IdentityProviderType_name = map[int32]string{
 		0: "IDENTITY_PROVIDER_TYPE_UNSPECIFIED",
 		1: "OAUTH2",
+		2: "FEISHU",
 	}
 	IdentityProviderType_value = map[string]int32{
 		"IDENTITY_PROVIDER_TYPE_UNSPECIFIED": 0,
 		"OAUTH2":                             1,
+		"FEISHU":                             2,
 	}
 )
 
@@ -70,59 +73,6 @@ func (x IdentityProviderType) Number() protoreflect.EnumNumber {
 // Deprecated: Use IdentityProviderType.Descriptor instead.
 func (IdentityProviderType) EnumDescriptor() ([]byte, []int) {
 	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{0}
-}
-
-type OAuth2AuthStyle int32
-
-const (
-	OAuth2AuthStyle_OAUTH2_AUTH_STYLE_UNSPECIFIED OAuth2AuthStyle = 0
-	// IN_PARAMS sends the "client_id" and "client_secret" in the POST body as
-	// application/x-www-form-urlencoded parameters.
-	OAuth2AuthStyle_IN_PARAMS OAuth2AuthStyle = 1
-	// IN_HEADER sends the client_id and client_secret using HTTP Basic
-	// Authorization, as described in the OAuth2 RFC 6749 section 2.3.1.
-	OAuth2AuthStyle_IN_HEADER OAuth2AuthStyle = 2
-)
-
-// Enum value maps for OAuth2AuthStyle.
-var (
-	OAuth2AuthStyle_name = map[int32]string{
-		0: "OAUTH2_AUTH_STYLE_UNSPECIFIED",
-		1: "IN_PARAMS",
-		2: "IN_HEADER",
-	}
-	OAuth2AuthStyle_value = map[string]int32{
-		"OAUTH2_AUTH_STYLE_UNSPECIFIED": 0,
-		"IN_PARAMS":                     1,
-		"IN_HEADER":                     2,
-	}
-)
-
-func (x OAuth2AuthStyle) Enum() *OAuth2AuthStyle {
-	p := new(OAuth2AuthStyle)
-	*p = x
-	return p
-}
-
-func (x OAuth2AuthStyle) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (OAuth2AuthStyle) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_identity_provider_service_proto_enumTypes[1].Descriptor()
-}
-
-func (OAuth2AuthStyle) Type() protoreflect.EnumType {
-	return &file_v1_identity_provider_service_proto_enumTypes[1]
-}
-
-func (x OAuth2AuthStyle) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use OAuth2AuthStyle.Descriptor instead.
-func (OAuth2AuthStyle) EnumDescriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{1}
 }
 
 type GetIdentityProviderRequest struct {
@@ -437,33 +387,29 @@ func (x *DeleteIdentityProviderRequest) GetName() string {
 	return ""
 }
 
-type TestIdentityProviderRequest struct {
+type StartIdentityProviderTestRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The name of the stored identity provider to test.
 	// Format: idps/{idp}
-	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Types that are valid to be assigned to Context:
-	//
-	//	*TestIdentityProviderRequest_Oauth2Context
-	Context       isTestIdentityProviderRequest_Context `protobuf_oneof:"context"`
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *TestIdentityProviderRequest) Reset() {
-	*x = TestIdentityProviderRequest{}
+func (x *StartIdentityProviderTestRequest) Reset() {
+	*x = StartIdentityProviderTestRequest{}
 	mi := &file_v1_identity_provider_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *TestIdentityProviderRequest) String() string {
+func (x *StartIdentityProviderTestRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*TestIdentityProviderRequest) ProtoMessage() {}
+func (*StartIdentityProviderTestRequest) ProtoMessage() {}
 
-func (x *TestIdentityProviderRequest) ProtoReflect() protoreflect.Message {
+func (x *StartIdentityProviderTestRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_v1_identity_provider_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -475,429 +421,14 @@ func (x *TestIdentityProviderRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use TestIdentityProviderRequest.ProtoReflect.Descriptor instead.
-func (*TestIdentityProviderRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use StartIdentityProviderTestRequest.ProtoReflect.Descriptor instead.
+func (*StartIdentityProviderTestRequest) Descriptor() ([]byte, []int) {
 	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{6}
 }
 
-func (x *TestIdentityProviderRequest) GetName() string {
+func (x *StartIdentityProviderTestRequest) GetName() string {
 	if x != nil {
 		return x.Name
-	}
-	return ""
-}
-
-func (x *TestIdentityProviderRequest) GetContext() isTestIdentityProviderRequest_Context {
-	if x != nil {
-		return x.Context
-	}
-	return nil
-}
-
-func (x *TestIdentityProviderRequest) GetOauth2Context() *OAuth2IdentityProviderTestRequestContext {
-	if x != nil {
-		if x, ok := x.Context.(*TestIdentityProviderRequest_Oauth2Context); ok {
-			return x.Oauth2Context
-		}
-	}
-	return nil
-}
-
-type isTestIdentityProviderRequest_Context interface {
-	isTestIdentityProviderRequest_Context()
-}
-
-type TestIdentityProviderRequest_Oauth2Context struct {
-	Oauth2Context *OAuth2IdentityProviderTestRequestContext `protobuf:"bytes,2,opt,name=oauth2_context,json=oauth2Context,proto3,oneof"`
-}
-
-func (*TestIdentityProviderRequest_Oauth2Context) isTestIdentityProviderRequest_Context() {}
-
-type OAuth2IdentityProviderTestRequestContext struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The authorization code the provider returned to the callback.
-	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
-	// The code_verifier matching the code_challenge sent to the provider.
-	CodeVerifier  string `protobuf:"bytes,2,opt,name=code_verifier,json=codeVerifier,proto3" json:"code_verifier,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *OAuth2IdentityProviderTestRequestContext) Reset() {
-	*x = OAuth2IdentityProviderTestRequestContext{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *OAuth2IdentityProviderTestRequestContext) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*OAuth2IdentityProviderTestRequestContext) ProtoMessage() {}
-
-func (x *OAuth2IdentityProviderTestRequestContext) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use OAuth2IdentityProviderTestRequestContext.ProtoReflect.Descriptor instead.
-func (*OAuth2IdentityProviderTestRequestContext) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{7}
-}
-
-func (x *OAuth2IdentityProviderTestRequestContext) GetCode() string {
-	if x != nil {
-		return x.Code
-	}
-	return ""
-}
-
-func (x *OAuth2IdentityProviderTestRequestContext) GetCodeVerifier() string {
-	if x != nil {
-		return x.CodeVerifier
-	}
-	return ""
-}
-
-type TestIdentityProviderResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The identity the provider resolved. Field mapping is applied, so a claim
-	// that did not resolve is visible as an empty field here.
-	UserInfo      *IdentityProviderUserInfo `protobuf:"bytes,1,opt,name=user_info,json=userInfo,proto3" json:"user_info,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *TestIdentityProviderResponse) Reset() {
-	*x = TestIdentityProviderResponse{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *TestIdentityProviderResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*TestIdentityProviderResponse) ProtoMessage() {}
-
-func (x *TestIdentityProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use TestIdentityProviderResponse.ProtoReflect.Descriptor instead.
-func (*TestIdentityProviderResponse) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *TestIdentityProviderResponse) GetUserInfo() *IdentityProviderUserInfo {
-	if x != nil {
-		return x.UserInfo
-	}
-	return nil
-}
-
-type ListIdentityProviderBindingsRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Optional. Restrict the answer to one identity provider.
-	// Format: idps/{idp}
-	Idp string `protobuf:"bytes,1,opt,name=idp,proto3" json:"idp,omitempty"`
-	// Optional. Restrict the answer to one account.
-	// Format: users/{user}
-	User string `protobuf:"bytes,2,opt,name=user,proto3" json:"user,omitempty"`
-	// The maximum number of bindings to return. If unspecified, at most 50 are
-	// returned. The maximum value is 1000; values above 1000 are coerced to 1000.
-	PageSize int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	// A page token, received from a previous ListIdentityProviderBindings call. Provide this to retrieve
-	// the subsequent page.
-	PageToken     string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListIdentityProviderBindingsRequest) Reset() {
-	*x = ListIdentityProviderBindingsRequest{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListIdentityProviderBindingsRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListIdentityProviderBindingsRequest) ProtoMessage() {}
-
-func (x *ListIdentityProviderBindingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListIdentityProviderBindingsRequest.ProtoReflect.Descriptor instead.
-func (*ListIdentityProviderBindingsRequest) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *ListIdentityProviderBindingsRequest) GetIdp() string {
-	if x != nil {
-		return x.Idp
-	}
-	return ""
-}
-
-func (x *ListIdentityProviderBindingsRequest) GetUser() string {
-	if x != nil {
-		return x.User
-	}
-	return ""
-}
-
-func (x *ListIdentityProviderBindingsRequest) GetPageSize() int32 {
-	if x != nil {
-		return x.PageSize
-	}
-	return 0
-}
-
-func (x *ListIdentityProviderBindingsRequest) GetPageToken() string {
-	if x != nil {
-		return x.PageToken
-	}
-	return ""
-}
-
-type ListIdentityProviderBindingsResponse struct {
-	state                    protoimpl.MessageState     `protogen:"open.v1"`
-	IdentityProviderBindings []*IdentityProviderBinding `protobuf:"bytes,1,rep,name=identity_provider_bindings,json=identityProviderBindings,proto3" json:"identity_provider_bindings,omitempty"`
-	// A token, which can be sent as page_token to retrieve the next page. If this
-	// field is omitted, there are no subsequent pages.
-	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListIdentityProviderBindingsResponse) Reset() {
-	*x = ListIdentityProviderBindingsResponse{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListIdentityProviderBindingsResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListIdentityProviderBindingsResponse) ProtoMessage() {}
-
-func (x *ListIdentityProviderBindingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListIdentityProviderBindingsResponse.ProtoReflect.Descriptor instead.
-func (*ListIdentityProviderBindingsResponse) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{10}
-}
-
-func (x *ListIdentityProviderBindingsResponse) GetIdentityProviderBindings() []*IdentityProviderBinding {
-	if x != nil {
-		return x.IdentityProviderBindings
-	}
-	return nil
-}
-
-func (x *ListIdentityProviderBindingsResponse) GetNextPageToken() string {
-	if x != nil {
-		return x.NextPageToken
-	}
-	return ""
-}
-
-// IdentityProviderBinding is one account's way in through one identity provider.
-type IdentityProviderBinding struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The account. Format: users/{user}
-	User string `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
-	// The account's address, for display. Read-only.
-	UserEmail string `protobuf:"bytes,2,opt,name=user_email,json=userEmail,proto3" json:"user_email,omitempty"`
-	// The account's display name, for display. Read-only.
-	UserTitle string `protobuf:"bytes,3,opt,name=user_title,json=userTitle,proto3" json:"user_title,omitempty"`
-	// The identity provider. Format: idps/{idp}
-	Idp string `protobuf:"bytes,4,opt,name=idp,proto3" json:"idp,omitempty"`
-	// The provider-assigned subject the account is bound to. This is the value a
-	// login resolves against; it is not necessarily the address.
-	Subject string `protobuf:"bytes,5,opt,name=subject,proto3" json:"subject,omitempty"`
-	// When the binding was written.
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *IdentityProviderBinding) Reset() {
-	*x = IdentityProviderBinding{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *IdentityProviderBinding) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*IdentityProviderBinding) ProtoMessage() {}
-
-func (x *IdentityProviderBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use IdentityProviderBinding.ProtoReflect.Descriptor instead.
-func (*IdentityProviderBinding) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *IdentityProviderBinding) GetUser() string {
-	if x != nil {
-		return x.User
-	}
-	return ""
-}
-
-func (x *IdentityProviderBinding) GetUserEmail() string {
-	if x != nil {
-		return x.UserEmail
-	}
-	return ""
-}
-
-func (x *IdentityProviderBinding) GetUserTitle() string {
-	if x != nil {
-		return x.UserTitle
-	}
-	return ""
-}
-
-func (x *IdentityProviderBinding) GetIdp() string {
-	if x != nil {
-		return x.Idp
-	}
-	return ""
-}
-
-func (x *IdentityProviderBinding) GetSubject() string {
-	if x != nil {
-		return x.Subject
-	}
-	return ""
-}
-
-func (x *IdentityProviderBinding) GetCreatedAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.CreatedAt
-	}
-	return nil
-}
-
-type DeleteIdentityProviderBindingRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The account to unbind. Format: users/{user}
-	User string `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
-	// The identity provider to unbind from. Format: idps/{idp}
-	Idp string `protobuf:"bytes,2,opt,name=idp,proto3" json:"idp,omitempty"`
-	// The subject to unbind. The binding row is keyed by (idp, subject), so this
-	// pins exactly one row: an account may in principle carry several subjects
-	// from the same provider. It is a plain field rather than a segment of the
-	// resource name because a subject is an opaque provider string that can
-	// contain `/`, `@` and `:`.
-	Subject       string `protobuf:"bytes,3,opt,name=subject,proto3" json:"subject,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DeleteIdentityProviderBindingRequest) Reset() {
-	*x = DeleteIdentityProviderBindingRequest{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DeleteIdentityProviderBindingRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DeleteIdentityProviderBindingRequest) ProtoMessage() {}
-
-func (x *DeleteIdentityProviderBindingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DeleteIdentityProviderBindingRequest.ProtoReflect.Descriptor instead.
-func (*DeleteIdentityProviderBindingRequest) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *DeleteIdentityProviderBindingRequest) GetUser() string {
-	if x != nil {
-		return x.User
-	}
-	return ""
-}
-
-func (x *DeleteIdentityProviderBindingRequest) GetIdp() string {
-	if x != nil {
-		return x.Idp
-	}
-	return ""
-}
-
-func (x *DeleteIdentityProviderBindingRequest) GetSubject() string {
-	if x != nil {
-		return x.Subject
 	}
 	return ""
 }
@@ -925,7 +456,7 @@ type IdentityProvider struct {
 
 func (x *IdentityProvider) Reset() {
 	*x = IdentityProvider{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[13]
+	mi := &file_v1_identity_provider_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -937,7 +468,7 @@ func (x *IdentityProvider) String() string {
 func (*IdentityProvider) ProtoMessage() {}
 
 func (x *IdentityProvider) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[13]
+	mi := &file_v1_identity_provider_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -950,7 +481,7 @@ func (x *IdentityProvider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdentityProvider.ProtoReflect.Descriptor instead.
 func (*IdentityProvider) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{13}
+	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *IdentityProvider) GetName() string {
@@ -993,6 +524,7 @@ type IdentityProviderConfig struct {
 	// Types that are valid to be assigned to Config:
 	//
 	//	*IdentityProviderConfig_Oauth2Config
+	//	*IdentityProviderConfig_FeishuConfig
 	Config        isIdentityProviderConfig_Config `protobuf_oneof:"config"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1000,7 +532,7 @@ type IdentityProviderConfig struct {
 
 func (x *IdentityProviderConfig) Reset() {
 	*x = IdentityProviderConfig{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[14]
+	mi := &file_v1_identity_provider_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1012,7 +544,7 @@ func (x *IdentityProviderConfig) String() string {
 func (*IdentityProviderConfig) ProtoMessage() {}
 
 func (x *IdentityProviderConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[14]
+	mi := &file_v1_identity_provider_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1025,7 +557,7 @@ func (x *IdentityProviderConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdentityProviderConfig.ProtoReflect.Descriptor instead.
 func (*IdentityProviderConfig) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{14}
+	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *IdentityProviderConfig) GetConfig() isIdentityProviderConfig_Config {
@@ -1044,6 +576,15 @@ func (x *IdentityProviderConfig) GetOauth2Config() *OAuth2IdentityProviderConfig
 	return nil
 }
 
+func (x *IdentityProviderConfig) GetFeishuConfig() *FeishuIdentityProviderConfig {
+	if x != nil {
+		if x, ok := x.Config.(*IdentityProviderConfig_FeishuConfig); ok {
+			return x.FeishuConfig
+		}
+	}
+	return nil
+}
+
 type isIdentityProviderConfig_Config interface {
 	isIdentityProviderConfig_Config()
 }
@@ -1052,7 +593,13 @@ type IdentityProviderConfig_Oauth2Config struct {
 	Oauth2Config *OAuth2IdentityProviderConfig `protobuf:"bytes,1,opt,name=oauth2_config,json=oauth2Config,proto3,oneof"`
 }
 
+type IdentityProviderConfig_FeishuConfig struct {
+	FeishuConfig *FeishuIdentityProviderConfig `protobuf:"bytes,2,opt,name=feishu_config,json=feishuConfig,proto3,oneof"`
+}
+
 func (*IdentityProviderConfig_Oauth2Config) isIdentityProviderConfig_Config() {}
+
+func (*IdentityProviderConfig_FeishuConfig) isIdentityProviderConfig_Config() {}
 
 // OAuth2IdentityProviderConfig is an OAuth2 provider's configuration.
 type OAuth2IdentityProviderConfig struct {
@@ -1091,7 +638,7 @@ type OAuth2IdentityProviderConfig struct {
 
 func (x *OAuth2IdentityProviderConfig) Reset() {
 	*x = OAuth2IdentityProviderConfig{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[15]
+	mi := &file_v1_identity_provider_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1103,7 +650,7 @@ func (x *OAuth2IdentityProviderConfig) String() string {
 func (*OAuth2IdentityProviderConfig) ProtoMessage() {}
 
 func (x *OAuth2IdentityProviderConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[15]
+	mi := &file_v1_identity_provider_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1116,7 +663,7 @@ func (x *OAuth2IdentityProviderConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OAuth2IdentityProviderConfig.ProtoReflect.Descriptor instead.
 func (*OAuth2IdentityProviderConfig) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{15}
+	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *OAuth2IdentityProviderConfig) GetAuthUrl() string {
@@ -1182,43 +729,45 @@ func (x *OAuth2IdentityProviderConfig) GetAuthStyle() OAuth2AuthStyle {
 	return OAuth2AuthStyle_OAUTH2_AUTH_STYLE_UNSPECIFIED
 }
 
-// FieldMapping names the claims that carry each field of the identity.
-type FieldMapping struct {
+// FeishuIdentityProviderConfig configures a Feishu self-built application for
+// web OAuth sign-in. The app is independent of every Agent channel app; a user's
+// union_id is shared across the tenant's self-built apps, while open_id is
+// app-scoped.
+type FeishuIdentityProviderConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The claim holding the identifier, normally the address. Required.
-	Identifier string `protobuf:"bytes,1,opt,name=identifier,proto3" json:"identifier,omitempty"`
-	// The claim holding the display name. Optional; defaults to the identifier.
-	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	// The claim holding the phone number. Optional.
-	Phone string `protobuf:"bytes,4,opt,name=phone,proto3" json:"phone,omitempty"`
-	// The claim holding the provider-assigned, immutable subject. Optional here
-	// but required in effect: a login is bound to it, and the server refuses a
-	// provider that maps no subject unless the workspace lists the provider as one
-	// whose address claim may stand in for it (`sso_email_identity_idps`).
-	Subject string `protobuf:"bytes,6,opt,name=subject,proto3" json:"subject,omitempty"`
-	// The claim holding group memberships. Optional. When set, each login syncs
-	// the account's group membership to the matching workspace groups, which is
-	// what lets an IAM policy grant roles by group.
-	Groups        string `protobuf:"bytes,5,opt,name=groups,proto3" json:"groups,omitempty"`
+	// The Feishu self-built application's App ID. Required.
+	AppId string `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	// The app secret. Required on create. Never returned by a read, and an empty
+	// value on update keeps the stored one. Stored encrypted with the deployment's
+	// data key.
+	AppSecret string `protobuf:"bytes,2,opt,name=app_secret,json=appSecret,proto3" json:"app_secret,omitempty"`
+	// Override the accounts host. Empty uses https://accounts.feishu.cn.
+	OauthDomain string `protobuf:"bytes,3,opt,name=oauth_domain,json=oauthDomain,proto3" json:"oauth_domain,omitempty"`
+	// Override the open API host. Empty uses https://open.feishu.cn.
+	BaseDomain string `protobuf:"bytes,4,opt,name=base_domain,json=baseDomain,proto3" json:"base_domain,omitempty"`
+	// Optional additional OAuth scopes to request, for example
+	// "contact:user.email:readonly" so the provider returns the email claim used
+	// by automatic account claiming.
+	Scopes        []string `protobuf:"bytes,5,rep,name=scopes,proto3" json:"scopes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *FieldMapping) Reset() {
-	*x = FieldMapping{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[16]
+func (x *FeishuIdentityProviderConfig) Reset() {
+	*x = FeishuIdentityProviderConfig{}
+	mi := &file_v1_identity_provider_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *FieldMapping) String() string {
+func (x *FeishuIdentityProviderConfig) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*FieldMapping) ProtoMessage() {}
+func (*FeishuIdentityProviderConfig) ProtoMessage() {}
 
-func (x *FieldMapping) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[16]
+func (x *FeishuIdentityProviderConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_identity_provider_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1229,144 +778,51 @@ func (x *FieldMapping) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use FieldMapping.ProtoReflect.Descriptor instead.
-func (*FieldMapping) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{16}
+// Deprecated: Use FeishuIdentityProviderConfig.ProtoReflect.Descriptor instead.
+func (*FeishuIdentityProviderConfig) Descriptor() ([]byte, []int) {
+	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *FieldMapping) GetIdentifier() string {
+func (x *FeishuIdentityProviderConfig) GetAppId() string {
 	if x != nil {
-		return x.Identifier
+		return x.AppId
 	}
 	return ""
 }
 
-func (x *FieldMapping) GetDisplayName() string {
+func (x *FeishuIdentityProviderConfig) GetAppSecret() string {
 	if x != nil {
-		return x.DisplayName
+		return x.AppSecret
 	}
 	return ""
 }
 
-func (x *FieldMapping) GetPhone() string {
+func (x *FeishuIdentityProviderConfig) GetOauthDomain() string {
 	if x != nil {
-		return x.Phone
+		return x.OauthDomain
 	}
 	return ""
 }
 
-func (x *FieldMapping) GetSubject() string {
+func (x *FeishuIdentityProviderConfig) GetBaseDomain() string {
 	if x != nil {
-		return x.Subject
+		return x.BaseDomain
 	}
 	return ""
 }
 
-func (x *FieldMapping) GetGroups() string {
+func (x *FeishuIdentityProviderConfig) GetScopes() []string {
 	if x != nil {
-		return x.Groups
-	}
-	return ""
-}
-
-// IdentityProviderUserInfo is the identity a login resolved from the claims.
-type IdentityProviderUserInfo struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The identifier claim, normally the address.
-	Identifier string `protobuf:"bytes,1,opt,name=identifier,proto3" json:"identifier,omitempty"`
-	// The subject claim: the value the account is bound to.
-	Subject string `protobuf:"bytes,7,opt,name=subject,proto3" json:"subject,omitempty"`
-	// The display name.
-	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	// The phone number.
-	Phone string `protobuf:"bytes,4,opt,name=phone,proto3" json:"phone,omitempty"`
-	// The group claims.
-	Groups []string `protobuf:"bytes,5,rep,name=groups,proto3" json:"groups,omitempty"`
-	// Whether the provider returned a group claim at all. Distinguishes "no
-	// groups" from "groups not configured", so an empty list does not clear a
-	// membership.
-	HasGroups     bool `protobuf:"varint,6,opt,name=has_groups,json=hasGroups,proto3" json:"has_groups,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *IdentityProviderUserInfo) Reset() {
-	*x = IdentityProviderUserInfo{}
-	mi := &file_v1_identity_provider_service_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *IdentityProviderUserInfo) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*IdentityProviderUserInfo) ProtoMessage() {}
-
-func (x *IdentityProviderUserInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_identity_provider_service_proto_msgTypes[17]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use IdentityProviderUserInfo.ProtoReflect.Descriptor instead.
-func (*IdentityProviderUserInfo) Descriptor() ([]byte, []int) {
-	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{17}
-}
-
-func (x *IdentityProviderUserInfo) GetIdentifier() string {
-	if x != nil {
-		return x.Identifier
-	}
-	return ""
-}
-
-func (x *IdentityProviderUserInfo) GetSubject() string {
-	if x != nil {
-		return x.Subject
-	}
-	return ""
-}
-
-func (x *IdentityProviderUserInfo) GetDisplayName() string {
-	if x != nil {
-		return x.DisplayName
-	}
-	return ""
-}
-
-func (x *IdentityProviderUserInfo) GetPhone() string {
-	if x != nil {
-		return x.Phone
-	}
-	return ""
-}
-
-func (x *IdentityProviderUserInfo) GetGroups() []string {
-	if x != nil {
-		return x.Groups
+		return x.Scopes
 	}
 	return nil
-}
-
-func (x *IdentityProviderUserInfo) GetHasGroups() bool {
-	if x != nil {
-		return x.HasGroups
-	}
-	return false
 }
 
 var File_v1_identity_provider_service_proto protoreflect.FileDescriptor
 
 const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\n" +
-	"\"v1/identity_provider_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\"V\n" +
+	"\"v1/identity_provider_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x13v1/annotation.proto\x1a\x15v1/auth_service.proto\x1a\x17v1/identity_types.proto\"V\n" +
 	"\x1aGetIdentityProviderRequest\x128\n" +
 	"\x04name\x18\x01 \x01(\tB$\xe0A\x02\xfaA\x1e\n" +
 	"\x1cmetaxisdata/IdentityProviderR\x04name\"Z\n" +
@@ -1386,44 +842,10 @@ const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"updateMask\"Y\n" +
 	"\x1dDeleteIdentityProviderRequest\x128\n" +
 	"\x04name\x18\x01 \x01(\tB$\xe0A\x02\xfaA\x1e\n" +
-	"\x1cmetaxisdata/IdentityProviderR\x04name\"\xc5\x01\n" +
-	"\x1bTestIdentityProviderRequest\x128\n" +
+	"\x1cmetaxisdata/IdentityProviderR\x04name\"\\\n" +
+	" StartIdentityProviderTestRequest\x128\n" +
 	"\x04name\x18\x01 \x01(\tB$\xe0A\x02\xfaA\x1e\n" +
-	"\x1cmetaxisdata/IdentityProviderR\x04name\x12a\n" +
-	"\x0eoauth2_context\x18\x02 \x01(\v28.metaxisdata.v1.OAuth2IdentityProviderTestRequestContextH\x00R\roauth2ContextB\t\n" +
-	"\acontext\"c\n" +
-	"(OAuth2IdentityProviderTestRequestContext\x12\x12\n" +
-	"\x04code\x18\x01 \x01(\tR\x04code\x12#\n" +
-	"\rcode_verifier\x18\x02 \x01(\tR\fcodeVerifier\"e\n" +
-	"\x1cTestIdentityProviderResponse\x12E\n" +
-	"\tuser_info\x18\x01 \x01(\v2(.metaxisdata.v1.IdentityProviderUserInfoR\buserInfo\"\xc1\x01\n" +
-	"#ListIdentityProviderBindingsRequest\x123\n" +
-	"\x03idp\x18\x01 \x01(\tB!\xfaA\x1e\n" +
-	"\x1cmetaxisdata/IdentityProviderR\x03idp\x12)\n" +
-	"\x04user\x18\x02 \x01(\tB\x15\xfaA\x12\n" +
-	"\x10metaxisdata/UserR\x04user\x12\x1b\n" +
-	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
-	"\n" +
-	"page_token\x18\x04 \x01(\tR\tpageToken\"\xb5\x01\n" +
-	"$ListIdentityProviderBindingsResponse\x12e\n" +
-	"\x1aidentity_provider_bindings\x18\x01 \x03(\v2'.metaxisdata.v1.IdentityProviderBindingR\x18identityProviderBindings\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xe1\x01\n" +
-	"\x17IdentityProviderBinding\x12\x12\n" +
-	"\x04user\x18\x01 \x01(\tR\x04user\x12\"\n" +
-	"\n" +
-	"user_email\x18\x02 \x01(\tB\x03\xe0A\x03R\tuserEmail\x12\"\n" +
-	"\n" +
-	"user_title\x18\x03 \x01(\tB\x03\xe0A\x03R\tuserTitle\x12\x10\n" +
-	"\x03idp\x18\x04 \x01(\tR\x03idp\x12\x18\n" +
-	"\asubject\x18\x05 \x01(\tR\asubject\x12>\n" +
-	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampB\x03\xe0A\x03R\tcreatedAt\"\xab\x01\n" +
-	"$DeleteIdentityProviderBindingRequest\x12,\n" +
-	"\x04user\x18\x01 \x01(\tB\x18\xe0A\x02\xfaA\x12\n" +
-	"\x10metaxisdata/UserR\x04user\x126\n" +
-	"\x03idp\x18\x02 \x01(\tB$\xe0A\x02\xfaA\x1e\n" +
-	"\x1cmetaxisdata/IdentityProviderR\x03idp\x12\x1d\n" +
-	"\asubject\x18\x03 \x01(\tB\x03\xe0A\x02R\asubject\"\x96\x02\n" +
+	"\x1cmetaxisdata/IdentityProviderR\x04name\"\x96\x02\n" +
 	"\x10IdentityProvider\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x03R\x04name\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tB\x03\xe0A\x02R\x05title\x12\x1b\n" +
@@ -1431,10 +853,11 @@ const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\x04type\x18\x04 \x01(\x0e2$.metaxisdata.v1.IdentityProviderTypeB\x03\xe0A\x02R\x04type\x12C\n" +
 	"\x06config\x18\x05 \x01(\v2&.metaxisdata.v1.IdentityProviderConfigB\x03\xe0A\x02R\x06config:-\xeaA*\n" +
 	"\x1cmetaxisdata/IdentityProvider\x12\n" +
-	"idps/{idp}\"\x9d\x01\n" +
+	"idps/{idp}\"\xec\x01\n" +
 	"\x16IdentityProviderConfig\x12S\n" +
-	"\roauth2_config\x18\x01 \x01(\v2,.metaxisdata.v1.OAuth2IdentityProviderConfigH\x00R\foauth2ConfigB\b\n" +
-	"\x06configJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\voidc_configR\vldap_config\"\x89\x03\n" +
+	"\roauth2_config\x18\x01 \x01(\v2,.metaxisdata.v1.OAuth2IdentityProviderConfigH\x00R\foauth2Config\x12S\n" +
+	"\rfeishu_config\x18\x02 \x01(\v2,.metaxisdata.v1.FeishuIdentityProviderConfigH\x00R\ffeishuConfigB\b\n" +
+	"\x06configJ\x04\b\x03\x10\x04R\voidc_configR\vldap_config\"\x89\x03\n" +
 	"\x1cOAuth2IdentityProviderConfig\x12\x19\n" +
 	"\bauth_url\x18\x01 \x01(\tR\aauthUrl\x12\x1b\n" +
 	"\ttoken_url\x18\x02 \x01(\tR\btokenUrl\x12\"\n" +
@@ -1445,43 +868,29 @@ const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\rfield_mapping\x18\a \x01(\v2\x1c.metaxisdata.v1.FieldMappingB\x03\xe0A\x02R\ffieldMapping\x12&\n" +
 	"\x0fskip_tls_verify\x18\b \x01(\bR\rskipTlsVerify\x12>\n" +
 	"\n" +
-	"auth_style\x18\t \x01(\x0e2\x1f.metaxisdata.v1.OAuth2AuthStyleR\tauthStyle\"\x9f\x01\n" +
-	"\fFieldMapping\x12\x1e\n" +
+	"auth_style\x18\t \x01(\x0e2\x1f.metaxisdata.v1.OAuth2AuthStyleR\tauthStyle\"\xb5\x01\n" +
+	"\x1cFeishuIdentityProviderConfig\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\"\n" +
 	"\n" +
-	"identifier\x18\x01 \x01(\tR\n" +
-	"identifier\x12!\n" +
-	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x14\n" +
-	"\x05phone\x18\x04 \x01(\tR\x05phone\x12\x18\n" +
-	"\asubject\x18\x06 \x01(\tR\asubject\x12\x16\n" +
-	"\x06groups\x18\x05 \x01(\tR\x06groupsJ\x04\b\x03\x10\x04\"\xca\x01\n" +
-	"\x18IdentityProviderUserInfo\x12\x1e\n" +
-	"\n" +
-	"identifier\x18\x01 \x01(\tR\n" +
-	"identifier\x12\x18\n" +
-	"\asubject\x18\a \x01(\tR\asubject\x12!\n" +
-	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x14\n" +
-	"\x05phone\x18\x04 \x01(\tR\x05phone\x12\x16\n" +
-	"\x06groups\x18\x05 \x03(\tR\x06groups\x12\x1d\n" +
-	"\n" +
-	"has_groups\x18\x06 \x01(\bR\thasGroupsJ\x04\b\x03\x10\x04*b\n" +
+	"app_secret\x18\x02 \x01(\tB\x03\xe0A\x04R\tappSecret\x12!\n" +
+	"\foauth_domain\x18\x03 \x01(\tR\voauthDomain\x12\x1f\n" +
+	"\vbase_domain\x18\x04 \x01(\tR\n" +
+	"baseDomain\x12\x16\n" +
+	"\x06scopes\x18\x05 \x03(\tR\x06scopes*h\n" +
 	"\x14IdentityProviderType\x12&\n" +
 	"\"IDENTITY_PROVIDER_TYPE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
-	"\x06OAUTH2\x10\x01\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x04OIDC*\x04LDAP*R\n" +
-	"\x0fOAuth2AuthStyle\x12!\n" +
-	"\x1dOAUTH2_AUTH_STYLE_UNSPECIFIED\x10\x00\x12\r\n" +
-	"\tIN_PARAMS\x10\x01\x12\r\n" +
-	"\tIN_HEADER\x10\x022\xf0\f\n" +
+	"\x06OAUTH2\x10\x01\x12\n" +
+	"\n" +
+	"\x06FEISHU\x10\x02\"\x04\b\x03\x10\x03*\x04OIDC*\x04LDAP2\xcf\t\n" +
 	"\x17IdentityProviderService\x12\xaa\x01\n" +
 	"\x13GetIdentityProvider\x12*.metaxisdata.v1.GetIdentityProviderRequest\x1a .metaxisdata.v1.IdentityProvider\"E\xdaA\x04name\x8a\xea0!metaxisdata.identityProviders.get\x82\xd3\xe4\x93\x02\x13\x12\x11/v1/{name=idps/*}\x12\xb3\x01\n" +
 	"\x15ListIdentityProviders\x12,.metaxisdata.v1.ListIdentityProvidersRequest\x1a-.metaxisdata.v1.ListIdentityProvidersResponse\"=\xdaA\x00\x80\xea0\x01\x8a\xea0\"metaxisdata.identityProviders.list\x82\xd3\xe4\x93\x02\n" +
 	"\x12\b/v1/idps\x12\xe3\x01\n" +
 	"\x16CreateIdentityProvider\x12-.metaxisdata.v1.CreateIdentityProviderRequest\x1a .metaxisdata.v1.IdentityProvider\"x\xdaA&identity_provider,identity_provider_id\x8a\xea0$metaxisdata.identityProviders.create\x98\xea0\x01\x82\xd3\xe4\x93\x02\x1d:\x11identity_provider\"\b/v1/idps\x12\xf6\x01\n" +
 	"\x16UpdateIdentityProvider\x12-.metaxisdata.v1.UpdateIdentityProviderRequest\x1a .metaxisdata.v1.IdentityProvider\"\x8a\x01\xdaA\x1didentity_provider,update_mask\x8a\xea0$metaxisdata.identityProviders.update\x98\xea0\x01\x82\xd3\xe4\x93\x028:\x11identity_provider2#/v1/{identity_provider.name=idps/*}\x12\xad\x01\n" +
-	"\x16DeleteIdentityProvider\x12-.metaxisdata.v1.DeleteIdentityProviderRequest\x1a\x16.google.protobuf.Empty\"L\xdaA\x04name\x8a\xea0$metaxisdata.identityProviders.delete\x98\xea0\x01\x82\xd3\xe4\x93\x02\x13*\x11/v1/{name=idps/*}\x12\xbc\x01\n" +
-	"\x14TestIdentityProvider\x12+.metaxisdata.v1.TestIdentityProviderRequest\x1a,.metaxisdata.v1.TestIdentityProviderResponse\"I\x8a\xea0$metaxisdata.identityProviders.update\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/{name=idps/*}:test\x12\xd7\x01\n" +
-	"\x1cListIdentityProviderBindings\x123.metaxisdata.v1.ListIdentityProviderBindingsRequest\x1a4.metaxisdata.v1.ListIdentityProviderBindingsResponse\"L\xdaA\x00\x8a\xea0!metaxisdata.identityProviders.get\x82\xd3\xe4\x93\x02\x1e\x12\x1c/v1/identityProviderBindings\x12\xc9\x01\n" +
-	"\x1dDeleteIdentityProviderBinding\x124.metaxisdata.v1.DeleteIdentityProviderBindingRequest\x1a\x16.google.protobuf.Empty\"Z\x8a\xea0$metaxisdata.identityProviders.update\x98\xea0\x01\x82\xd3\xe4\x93\x02(:\x01*\"#/v1/identityProviderBindings:deleteB6Z4github.com/Ranxy/metaxisdata/backend/generated-go/v1b\x06proto3"
+	"\x16DeleteIdentityProvider\x12-.metaxisdata.v1.DeleteIdentityProviderRequest\x1a\x16.google.protobuf.Empty\"L\xdaA\x04name\x8a\xea0$metaxisdata.identityProviders.delete\x98\xea0\x01\x82\xd3\xe4\x93\x02\x13*\x11/v1/{name=idps/*}\x12\xc1\x01\n" +
+	"\x19StartIdentityProviderTest\x120.metaxisdata.v1.StartIdentityProviderTestRequest\x1a\".metaxisdata.v1.StartOAuthResponse\"N\x8a\xea0$metaxisdata.identityProviders.update\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/{name=idps/*}:testStartB6Z4github.com/Ranxy/metaxisdata/backend/generated-go/v1b\x06proto3"
 
 var (
 	file_v1_identity_provider_service_proto_rawDescOnce sync.Once
@@ -1495,68 +904,55 @@ func file_v1_identity_provider_service_proto_rawDescGZIP() []byte {
 	return file_v1_identity_provider_service_proto_rawDescData
 }
 
-var file_v1_identity_provider_service_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_v1_identity_provider_service_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_v1_identity_provider_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_v1_identity_provider_service_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_v1_identity_provider_service_proto_goTypes = []any{
-	(IdentityProviderType)(0),                        // 0: metaxisdata.v1.IdentityProviderType
-	(OAuth2AuthStyle)(0),                             // 1: metaxisdata.v1.OAuth2AuthStyle
-	(*GetIdentityProviderRequest)(nil),               // 2: metaxisdata.v1.GetIdentityProviderRequest
-	(*ListIdentityProvidersRequest)(nil),             // 3: metaxisdata.v1.ListIdentityProvidersRequest
-	(*ListIdentityProvidersResponse)(nil),            // 4: metaxisdata.v1.ListIdentityProvidersResponse
-	(*CreateIdentityProviderRequest)(nil),            // 5: metaxisdata.v1.CreateIdentityProviderRequest
-	(*UpdateIdentityProviderRequest)(nil),            // 6: metaxisdata.v1.UpdateIdentityProviderRequest
-	(*DeleteIdentityProviderRequest)(nil),            // 7: metaxisdata.v1.DeleteIdentityProviderRequest
-	(*TestIdentityProviderRequest)(nil),              // 8: metaxisdata.v1.TestIdentityProviderRequest
-	(*OAuth2IdentityProviderTestRequestContext)(nil), // 9: metaxisdata.v1.OAuth2IdentityProviderTestRequestContext
-	(*TestIdentityProviderResponse)(nil),             // 10: metaxisdata.v1.TestIdentityProviderResponse
-	(*ListIdentityProviderBindingsRequest)(nil),      // 11: metaxisdata.v1.ListIdentityProviderBindingsRequest
-	(*ListIdentityProviderBindingsResponse)(nil),     // 12: metaxisdata.v1.ListIdentityProviderBindingsResponse
-	(*IdentityProviderBinding)(nil),                  // 13: metaxisdata.v1.IdentityProviderBinding
-	(*DeleteIdentityProviderBindingRequest)(nil),     // 14: metaxisdata.v1.DeleteIdentityProviderBindingRequest
-	(*IdentityProvider)(nil),                         // 15: metaxisdata.v1.IdentityProvider
-	(*IdentityProviderConfig)(nil),                   // 16: metaxisdata.v1.IdentityProviderConfig
-	(*OAuth2IdentityProviderConfig)(nil),             // 17: metaxisdata.v1.OAuth2IdentityProviderConfig
-	(*FieldMapping)(nil),                             // 18: metaxisdata.v1.FieldMapping
-	(*IdentityProviderUserInfo)(nil),                 // 19: metaxisdata.v1.IdentityProviderUserInfo
-	(*fieldmaskpb.FieldMask)(nil),                    // 20: google.protobuf.FieldMask
-	(*timestamppb.Timestamp)(nil),                    // 21: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                            // 22: google.protobuf.Empty
+	(IdentityProviderType)(0),                // 0: metaxisdata.v1.IdentityProviderType
+	(*GetIdentityProviderRequest)(nil),       // 1: metaxisdata.v1.GetIdentityProviderRequest
+	(*ListIdentityProvidersRequest)(nil),     // 2: metaxisdata.v1.ListIdentityProvidersRequest
+	(*ListIdentityProvidersResponse)(nil),    // 3: metaxisdata.v1.ListIdentityProvidersResponse
+	(*CreateIdentityProviderRequest)(nil),    // 4: metaxisdata.v1.CreateIdentityProviderRequest
+	(*UpdateIdentityProviderRequest)(nil),    // 5: metaxisdata.v1.UpdateIdentityProviderRequest
+	(*DeleteIdentityProviderRequest)(nil),    // 6: metaxisdata.v1.DeleteIdentityProviderRequest
+	(*StartIdentityProviderTestRequest)(nil), // 7: metaxisdata.v1.StartIdentityProviderTestRequest
+	(*IdentityProvider)(nil),                 // 8: metaxisdata.v1.IdentityProvider
+	(*IdentityProviderConfig)(nil),           // 9: metaxisdata.v1.IdentityProviderConfig
+	(*OAuth2IdentityProviderConfig)(nil),     // 10: metaxisdata.v1.OAuth2IdentityProviderConfig
+	(*FeishuIdentityProviderConfig)(nil),     // 11: metaxisdata.v1.FeishuIdentityProviderConfig
+	(*fieldmaskpb.FieldMask)(nil),            // 12: google.protobuf.FieldMask
+	(*FieldMapping)(nil),                     // 13: metaxisdata.v1.FieldMapping
+	(OAuth2AuthStyle)(0),                     // 14: metaxisdata.v1.OAuth2AuthStyle
+	(*emptypb.Empty)(nil),                    // 15: google.protobuf.Empty
+	(*StartOAuthResponse)(nil),               // 16: metaxisdata.v1.StartOAuthResponse
 }
 var file_v1_identity_provider_service_proto_depIdxs = []int32{
-	15, // 0: metaxisdata.v1.ListIdentityProvidersResponse.identity_providers:type_name -> metaxisdata.v1.IdentityProvider
-	15, // 1: metaxisdata.v1.CreateIdentityProviderRequest.identity_provider:type_name -> metaxisdata.v1.IdentityProvider
-	15, // 2: metaxisdata.v1.UpdateIdentityProviderRequest.identity_provider:type_name -> metaxisdata.v1.IdentityProvider
-	20, // 3: metaxisdata.v1.UpdateIdentityProviderRequest.update_mask:type_name -> google.protobuf.FieldMask
-	9,  // 4: metaxisdata.v1.TestIdentityProviderRequest.oauth2_context:type_name -> metaxisdata.v1.OAuth2IdentityProviderTestRequestContext
-	19, // 5: metaxisdata.v1.TestIdentityProviderResponse.user_info:type_name -> metaxisdata.v1.IdentityProviderUserInfo
-	13, // 6: metaxisdata.v1.ListIdentityProviderBindingsResponse.identity_provider_bindings:type_name -> metaxisdata.v1.IdentityProviderBinding
-	21, // 7: metaxisdata.v1.IdentityProviderBinding.created_at:type_name -> google.protobuf.Timestamp
-	0,  // 8: metaxisdata.v1.IdentityProvider.type:type_name -> metaxisdata.v1.IdentityProviderType
-	16, // 9: metaxisdata.v1.IdentityProvider.config:type_name -> metaxisdata.v1.IdentityProviderConfig
-	17, // 10: metaxisdata.v1.IdentityProviderConfig.oauth2_config:type_name -> metaxisdata.v1.OAuth2IdentityProviderConfig
-	18, // 11: metaxisdata.v1.OAuth2IdentityProviderConfig.field_mapping:type_name -> metaxisdata.v1.FieldMapping
-	1,  // 12: metaxisdata.v1.OAuth2IdentityProviderConfig.auth_style:type_name -> metaxisdata.v1.OAuth2AuthStyle
-	2,  // 13: metaxisdata.v1.IdentityProviderService.GetIdentityProvider:input_type -> metaxisdata.v1.GetIdentityProviderRequest
-	3,  // 14: metaxisdata.v1.IdentityProviderService.ListIdentityProviders:input_type -> metaxisdata.v1.ListIdentityProvidersRequest
-	5,  // 15: metaxisdata.v1.IdentityProviderService.CreateIdentityProvider:input_type -> metaxisdata.v1.CreateIdentityProviderRequest
-	6,  // 16: metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider:input_type -> metaxisdata.v1.UpdateIdentityProviderRequest
-	7,  // 17: metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider:input_type -> metaxisdata.v1.DeleteIdentityProviderRequest
-	8,  // 18: metaxisdata.v1.IdentityProviderService.TestIdentityProvider:input_type -> metaxisdata.v1.TestIdentityProviderRequest
-	11, // 19: metaxisdata.v1.IdentityProviderService.ListIdentityProviderBindings:input_type -> metaxisdata.v1.ListIdentityProviderBindingsRequest
-	14, // 20: metaxisdata.v1.IdentityProviderService.DeleteIdentityProviderBinding:input_type -> metaxisdata.v1.DeleteIdentityProviderBindingRequest
-	15, // 21: metaxisdata.v1.IdentityProviderService.GetIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
-	4,  // 22: metaxisdata.v1.IdentityProviderService.ListIdentityProviders:output_type -> metaxisdata.v1.ListIdentityProvidersResponse
-	15, // 23: metaxisdata.v1.IdentityProviderService.CreateIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
-	15, // 24: metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
-	22, // 25: metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider:output_type -> google.protobuf.Empty
-	10, // 26: metaxisdata.v1.IdentityProviderService.TestIdentityProvider:output_type -> metaxisdata.v1.TestIdentityProviderResponse
-	12, // 27: metaxisdata.v1.IdentityProviderService.ListIdentityProviderBindings:output_type -> metaxisdata.v1.ListIdentityProviderBindingsResponse
-	22, // 28: metaxisdata.v1.IdentityProviderService.DeleteIdentityProviderBinding:output_type -> google.protobuf.Empty
-	21, // [21:29] is the sub-list for method output_type
-	13, // [13:21] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	8,  // 0: metaxisdata.v1.ListIdentityProvidersResponse.identity_providers:type_name -> metaxisdata.v1.IdentityProvider
+	8,  // 1: metaxisdata.v1.CreateIdentityProviderRequest.identity_provider:type_name -> metaxisdata.v1.IdentityProvider
+	8,  // 2: metaxisdata.v1.UpdateIdentityProviderRequest.identity_provider:type_name -> metaxisdata.v1.IdentityProvider
+	12, // 3: metaxisdata.v1.UpdateIdentityProviderRequest.update_mask:type_name -> google.protobuf.FieldMask
+	0,  // 4: metaxisdata.v1.IdentityProvider.type:type_name -> metaxisdata.v1.IdentityProviderType
+	9,  // 5: metaxisdata.v1.IdentityProvider.config:type_name -> metaxisdata.v1.IdentityProviderConfig
+	10, // 6: metaxisdata.v1.IdentityProviderConfig.oauth2_config:type_name -> metaxisdata.v1.OAuth2IdentityProviderConfig
+	11, // 7: metaxisdata.v1.IdentityProviderConfig.feishu_config:type_name -> metaxisdata.v1.FeishuIdentityProviderConfig
+	13, // 8: metaxisdata.v1.OAuth2IdentityProviderConfig.field_mapping:type_name -> metaxisdata.v1.FieldMapping
+	14, // 9: metaxisdata.v1.OAuth2IdentityProviderConfig.auth_style:type_name -> metaxisdata.v1.OAuth2AuthStyle
+	1,  // 10: metaxisdata.v1.IdentityProviderService.GetIdentityProvider:input_type -> metaxisdata.v1.GetIdentityProviderRequest
+	2,  // 11: metaxisdata.v1.IdentityProviderService.ListIdentityProviders:input_type -> metaxisdata.v1.ListIdentityProvidersRequest
+	4,  // 12: metaxisdata.v1.IdentityProviderService.CreateIdentityProvider:input_type -> metaxisdata.v1.CreateIdentityProviderRequest
+	5,  // 13: metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider:input_type -> metaxisdata.v1.UpdateIdentityProviderRequest
+	6,  // 14: metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider:input_type -> metaxisdata.v1.DeleteIdentityProviderRequest
+	7,  // 15: metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest:input_type -> metaxisdata.v1.StartIdentityProviderTestRequest
+	8,  // 16: metaxisdata.v1.IdentityProviderService.GetIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
+	3,  // 17: metaxisdata.v1.IdentityProviderService.ListIdentityProviders:output_type -> metaxisdata.v1.ListIdentityProvidersResponse
+	8,  // 18: metaxisdata.v1.IdentityProviderService.CreateIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
+	8,  // 19: metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
+	15, // 20: metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider:output_type -> google.protobuf.Empty
+	16, // 21: metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest:output_type -> metaxisdata.v1.StartOAuthResponse
+	16, // [16:22] is the sub-list for method output_type
+	10, // [10:16] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_v1_identity_provider_service_proto_init() }
@@ -1565,19 +961,19 @@ func file_v1_identity_provider_service_proto_init() {
 		return
 	}
 	file_v1_annotation_proto_init()
-	file_v1_identity_provider_service_proto_msgTypes[6].OneofWrappers = []any{
-		(*TestIdentityProviderRequest_Oauth2Context)(nil),
-	}
-	file_v1_identity_provider_service_proto_msgTypes[14].OneofWrappers = []any{
+	file_v1_auth_service_proto_init()
+	file_v1_identity_types_proto_init()
+	file_v1_identity_provider_service_proto_msgTypes[8].OneofWrappers = []any{
 		(*IdentityProviderConfig_Oauth2Config)(nil),
+		(*IdentityProviderConfig_FeishuConfig)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_identity_provider_service_proto_rawDesc), len(file_v1_identity_provider_service_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   18,
+			NumEnums:      1,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

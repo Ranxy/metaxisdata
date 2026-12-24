@@ -59,9 +59,9 @@ const (
 	qualityProfileRetention    = 7 * 24 * time.Hour
 	qualityLLMCacheRetention   = 7 * 24 * time.Hour
 	qualitySuggestionRetention = 90 * 24 * time.Hour
-	// IM link codes are one-time, 10-minute credentials; used/expired rows keep
+	// External link codes are one-time, 10-minute credentials; used/expired rows keep
 	// no authority and are reclaimed after a short grace for support.
-	imLinkCodeRetention = 30 * 24 * time.Hour
+	externalLinkCodeRetention = 30 * 24 * time.Hour
 	// A finished outbound delivery is a diagnostic record: long enough to explain
 	// a missed alert, short enough that the outbox does not grow forever.
 	notificationDeliveryRetention = 30 * 24 * time.Hour
@@ -113,7 +113,7 @@ type maintenanceStore interface {
 	DeleteExpiredQualitySuggestions(ctx context.Context, cutoff time.Time) (int64, error)
 	DeleteExpiredColumnProfiles(ctx context.Context, cutoff time.Time) (int64, error)
 	DeleteExpiredDataQualityLLMCache(ctx context.Context, cutoff time.Time) (int64, error)
-	DeleteExpiredImLinkCodes(ctx context.Context, cutoff time.Time) (int64, error)
+	DeleteExpiredExternalLinkCodes(ctx context.Context, cutoff time.Time) (int64, error)
 	PruneNotificationDeliveries(ctx context.Context, before time.Time) (int64, error)
 	GetWorkspaceGeneralSetting(ctx context.Context) (*storepb.WorkspaceProfileSetting, error)
 	// Quality agent files reclaim their metadata rows and the bytes those rows own.
@@ -331,11 +331,11 @@ func (r *Runner) runOnce(ctx context.Context) *passSummary {
 			},
 		},
 		{
-			name:    "im_link_codes",
-			failure: "Failed to prune expired IM link codes",
-			success: "Pruned expired IM link codes",
+			name:    "external_link_codes",
+			failure: "Failed to prune expired external link codes",
+			success: "Pruned expired external link codes",
 			delete: func(ctx context.Context) (int64, error) {
-				return r.store.DeleteExpiredImLinkCodes(ctx, now.Add(-imLinkCodeRetention))
+				return r.store.DeleteExpiredExternalLinkCodes(ctx, now.Add(-externalLinkCodeRetention))
 			},
 		},
 		{

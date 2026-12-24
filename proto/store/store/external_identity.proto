@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package metaxisdata.store;
+
+option go_package = "generated-go/store";
+
+// ExternalProvider identifies the platform that issued an external account.
+enum ExternalProvider {
+  EXTERNAL_PROVIDER_UNSPECIFIED = 0;
+  EXTERNAL_PROVIDER_FEISHU = 1;
+  EXTERNAL_PROVIDER_IDP = 2;
+}
+
+// ExternalAccountStatus is whether an external account still maps to a product
+// user.
+enum ExternalAccountStatus {
+  EXTERNAL_ACCOUNT_STATUS_UNSPECIFIED = 0;
+  EXTERNAL_ACCOUNT_STATUS_ACTIVE = 1;
+  EXTERNAL_ACCOUNT_STATUS_REVOKED = 2;
+}
+
+// ExternalLoginSource is how an external account's sign-in capability was
+// established.
+enum ExternalLoginSource {
+  EXTERNAL_LOGIN_SOURCE_UNSPECIFIED = 0;
+  EXTERNAL_LOGIN_SOURCE_OAUTH_LOGIN = 1;
+  EXTERNAL_LOGIN_SOURCE_OAUTH_CLAIM = 2;
+  EXTERNAL_LOGIN_SOURCE_OAUTH_BIND = 3;
+  EXTERNAL_LOGIN_SOURCE_OAUTH_CONNECT = 4;
+}
+
+// ExternalRecognitionSource is how an external account's Agent recognition
+// capability was established.
+enum ExternalRecognitionSource {
+  EXTERNAL_RECOGNITION_SOURCE_UNSPECIFIED = 0;
+  EXTERNAL_RECOGNITION_SOURCE_OAUTH_LOGIN = 1;
+  EXTERNAL_RECOGNITION_SOURCE_OAUTH_CLAIM = 2;
+  EXTERNAL_RECOGNITION_SOURCE_OAUTH_BIND = 3;
+  EXTERNAL_RECOGNITION_SOURCE_OAUTH_CONNECT = 4;
+  EXTERNAL_RECOGNITION_SOURCE_LINK_CODE = 5;
+}
+
+// ExternalIdentifierOrigin says how an app- or channel-scoped identifier was
+// learned.
+enum ExternalIdentifierOrigin {
+  EXTERNAL_IDENTIFIER_ORIGIN_UNSPECIFIED = 0;
+  EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_LOGIN = 1;
+  EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_CLAIM = 2;
+  EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_BIND = 3;
+  EXTERNAL_IDENTIFIER_ORIGIN_OAUTH_CONNECT = 4;
+  EXTERNAL_IDENTIFIER_ORIGIN_LINK_CODE = 5;
+  EXTERNAL_IDENTIFIER_ORIGIN_OBSERVED = 6;
+}
+
+// ExternalIdentityConflictKind names what produced a stored identity conflict.
+enum ExternalIdentityConflictKind {
+  EXTERNAL_IDENTITY_CONFLICT_KIND_UNSPECIFIED = 0;
+  EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_ISSUER_MISMATCH = 1;
+  EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH = 2;
+  EXTERNAL_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT = 3;
+}

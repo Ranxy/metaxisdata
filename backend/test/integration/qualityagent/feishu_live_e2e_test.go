@@ -49,7 +49,7 @@ func TestFeishuLiveEndToEnd(t *testing.T) {
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 	channelsClient := v1connect.NewAgentChannelServiceClient(httpClient, testEnv.BaseURL)
 	imClient := v1connect.NewQualityAgentImServiceClient(httpClient, testEnv.BaseURL)
-	imAccountsClient := v1connect.NewImAccountServiceClient(httpClient, testEnv.BaseURL)
+	externalAccountsClient := v1connect.NewExternalAccountServiceClient(httpClient, testEnv.BaseURL)
 	settingsClient := v1connect.NewSettingServiceClient(httpClient, testEnv.BaseURL)
 	dataQualityClient := v1connect.NewDataQualityServiceClient(httpClient, testEnv.BaseURL)
 	sdk := lark.NewClient(appID, appSecret,
@@ -136,9 +136,9 @@ func TestFeishuLiveEndToEnd(t *testing.T) {
 
 	// Link the owner through the real one-time direct-message command.
 	ownerID := *f.agent.OwnerPrincipalID
-	linkCode, err := imAccountsClient.CreateImLinkCode(ctx, withToken(f.ownerToken, &v1pb.CreateImLinkCodeRequest{
+	linkCode, err := externalAccountsClient.CreateLinkCode(ctx, withToken(f.ownerToken, &v1pb.CreateLinkCodeRequest{
 		Parent:   common.FormatUserUID(int(ownerID)),
-		Provider: v1pb.ImProvider_IM_PROVIDER_FEISHU,
+		Provider: v1pb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
 	}))
 	require.NoError(t, err)
 	linkCommand := strings.TrimSpace(linkCode.Msg.GetLinkCommand())
@@ -148,8 +148,8 @@ func TestFeishuLiveEndToEnd(t *testing.T) {
 	var ownerOpenID string
 	require.Eventually(t, func() bool {
 		return testEnv.Store.GetDB().QueryRowContext(ctx,
-			`SELECT al.alias FROM im_account_alias al
-			 JOIN im_account ac ON ac.id = al.account_id
+			`SELECT al.alias FROM external_identifier al
+			 JOIN external_account ac ON ac.id = al.account_id
 			 WHERE al.channel_id = $1 AND ac.principal_id = $2
 			   AND al.status = 1 AND ac.status = 1
 			 ORDER BY al.id DESC LIMIT 1`,

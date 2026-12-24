@@ -24,6 +24,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// OAuthIntent says what a started OAuth flow should do on completion.
+type OAuthIntent int32
+
+const (
+	OAuthIntent_OAUTH_INTENT_UNSPECIFIED OAuthIntent = 0
+	// Sign in, auto-claim an existing account by email, or ask for an account
+	// choice.
+	OAuthIntent_OAUTH_INTENT_LOGIN OAuthIntent = 1
+	// Attach the external account to the already signed-in caller.
+	OAuthIntent_OAUTH_INTENT_CONNECT OAuthIntent = 2
+)
+
+// Enum value maps for OAuthIntent.
+var (
+	OAuthIntent_name = map[int32]string{
+		0: "OAUTH_INTENT_UNSPECIFIED",
+		1: "OAUTH_INTENT_LOGIN",
+		2: "OAUTH_INTENT_CONNECT",
+	}
+	OAuthIntent_value = map[string]int32{
+		"OAUTH_INTENT_UNSPECIFIED": 0,
+		"OAUTH_INTENT_LOGIN":       1,
+		"OAUTH_INTENT_CONNECT":     2,
+	}
+)
+
+func (x OAuthIntent) Enum() *OAuthIntent {
+	p := new(OAuthIntent)
+	*p = x
+	return p
+}
+
+func (x OAuthIntent) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OAuthIntent) Descriptor() protoreflect.EnumDescriptor {
+	return file_v1_auth_service_proto_enumTypes[0].Descriptor()
+}
+
+func (OAuthIntent) Type() protoreflect.EnumType {
+	return &file_v1_auth_service_proto_enumTypes[0]
+}
+
+func (x OAuthIntent) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OAuthIntent.Descriptor instead.
+func (OAuthIntent) EnumDescriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{0}
+}
+
 type DeviceLoginState int32
 
 const (
@@ -63,11 +116,11 @@ func (x DeviceLoginState) String() string {
 }
 
 func (DeviceLoginState) Descriptor() protoreflect.EnumDescriptor {
-	return file_v1_auth_service_proto_enumTypes[0].Descriptor()
+	return file_v1_auth_service_proto_enumTypes[1].Descriptor()
 }
 
 func (DeviceLoginState) Type() protoreflect.EnumType {
-	return &file_v1_auth_service_proto_enumTypes[0]
+	return &file_v1_auth_service_proto_enumTypes[1]
 }
 
 func (x DeviceLoginState) Number() protoreflect.EnumNumber {
@@ -76,51 +129,7 @@ func (x DeviceLoginState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DeviceLoginState.Descriptor instead.
 func (DeviceLoginState) EnumDescriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{0}
-}
-
-type CreateSSOStateResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         string                 `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CreateSSOStateResponse) Reset() {
-	*x = CreateSSOStateResponse{}
-	mi := &file_v1_auth_service_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CreateSSOStateResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CreateSSOStateResponse) ProtoMessage() {}
-
-func (x *CreateSSOStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CreateSSOStateResponse.ProtoReflect.Descriptor instead.
-func (*CreateSSOStateResponse) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *CreateSSOStateResponse) GetState() string {
-	if x != nil {
-		return x.State
-	}
-	return ""
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{1}
 }
 
 type LoginRequest struct {
@@ -129,19 +138,14 @@ type LoginRequest struct {
 	Password string                 `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
 	// If web is set, the access token and the refresh token are set as HttpOnly
 	// cookies instead of being returned in the response body.
-	Web bool `protobuf:"varint,3,opt,name=web,proto3" json:"web,omitempty"`
-	// The name of the identity provider.
-	// Format: idps/{idp}
-	IdpName string `protobuf:"bytes,4,opt,name=idp_name,json=idpName,proto3" json:"idp_name,omitempty"`
-	// The idp_context is using to get the user information from identity provider.
-	IdpContext    *IdentityProviderContext `protobuf:"bytes,5,opt,name=idp_context,json=idpContext,proto3" json:"idp_context,omitempty"`
+	Web           bool `protobuf:"varint,3,opt,name=web,proto3" json:"web,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LoginRequest) Reset() {
 	*x = LoginRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[1]
+	mi := &file_v1_auth_service_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -153,7 +157,7 @@ func (x *LoginRequest) String() string {
 func (*LoginRequest) ProtoMessage() {}
 
 func (x *LoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[1]
+	mi := &file_v1_auth_service_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -166,7 +170,7 @@ func (x *LoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginRequest.ProtoReflect.Descriptor instead.
 func (*LoginRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{1}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *LoginRequest) GetEmail() string {
@@ -190,150 +194,6 @@ func (x *LoginRequest) GetWeb() bool {
 	return false
 }
 
-func (x *LoginRequest) GetIdpName() string {
-	if x != nil {
-		return x.IdpName
-	}
-	return ""
-}
-
-func (x *LoginRequest) GetIdpContext() *IdentityProviderContext {
-	if x != nil {
-		return x.IdpContext
-	}
-	return nil
-}
-
-type IdentityProviderContext struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Context:
-	//
-	//	*IdentityProviderContext_Oauth2Context
-	Context       isIdentityProviderContext_Context `protobuf_oneof:"context"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *IdentityProviderContext) Reset() {
-	*x = IdentityProviderContext{}
-	mi := &file_v1_auth_service_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *IdentityProviderContext) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*IdentityProviderContext) ProtoMessage() {}
-
-func (x *IdentityProviderContext) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use IdentityProviderContext.ProtoReflect.Descriptor instead.
-func (*IdentityProviderContext) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *IdentityProviderContext) GetContext() isIdentityProviderContext_Context {
-	if x != nil {
-		return x.Context
-	}
-	return nil
-}
-
-func (x *IdentityProviderContext) GetOauth2Context() *OAuth2IdentityProviderContext {
-	if x != nil {
-		if x, ok := x.Context.(*IdentityProviderContext_Oauth2Context); ok {
-			return x.Oauth2Context
-		}
-	}
-	return nil
-}
-
-type isIdentityProviderContext_Context interface {
-	isIdentityProviderContext_Context()
-}
-
-type IdentityProviderContext_Oauth2Context struct {
-	Oauth2Context *OAuth2IdentityProviderContext `protobuf:"bytes,1,opt,name=oauth2_context,json=oauth2Context,proto3,oneof"`
-}
-
-func (*IdentityProviderContext_Oauth2Context) isIdentityProviderContext_Context() {}
-
-type OAuth2IdentityProviderContext struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Code  string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
-	// The state issued by CreateSSOState. Required: the server rejects a login
-	// whose state is missing, unknown or already used.
-	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
-	// code_verifier is the PKCE verifier matching the code_challenge sent to the
-	// identity provider. Optional; providers that do not use PKCE ignore it.
-	CodeVerifier  string `protobuf:"bytes,3,opt,name=code_verifier,json=codeVerifier,proto3" json:"code_verifier,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *OAuth2IdentityProviderContext) Reset() {
-	*x = OAuth2IdentityProviderContext{}
-	mi := &file_v1_auth_service_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *OAuth2IdentityProviderContext) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*OAuth2IdentityProviderContext) ProtoMessage() {}
-
-func (x *OAuth2IdentityProviderContext) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use OAuth2IdentityProviderContext.ProtoReflect.Descriptor instead.
-func (*OAuth2IdentityProviderContext) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *OAuth2IdentityProviderContext) GetCode() string {
-	if x != nil {
-		return x.Code
-	}
-	return ""
-}
-
-func (x *OAuth2IdentityProviderContext) GetState() string {
-	if x != nil {
-		return x.State
-	}
-	return ""
-}
-
-func (x *OAuth2IdentityProviderContext) GetCodeVerifier() string {
-	if x != nil {
-		return x.CodeVerifier
-	}
-	return ""
-}
-
 type LoginResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The access token. Empty for a web login, which carries the token in an
@@ -344,21 +204,14 @@ type LoginResponse struct {
 	// restricted to changing the user's own password (and logging out).
 	RequireResetPassword bool `protobuf:"varint,3,opt,name=require_reset_password,json=requireResetPassword,proto3" json:"require_reset_password,omitempty"`
 	// The user of successful login.
-	User *User `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
-	// Set when this SSO login adopted an existing account that already carried the
-	// identity provider's address: the account's password was replaced with a
-	// random one and every session minted before that was retired, so the client
-	// has to tell the user to sign in through the identity provider from now on.
-	// Always false for a password login. The name avoids the audit redaction's
-	// "password" marker so the adoption is visible in the ledger.
-	AccountAdopted bool `protobuf:"varint,5,opt,name=account_adopted,json=accountAdopted,proto3" json:"account_adopted,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	User          *User `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LoginResponse) Reset() {
 	*x = LoginResponse{}
-	mi := &file_v1_auth_service_proto_msgTypes[4]
+	mi := &file_v1_auth_service_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -370,7 +223,7 @@ func (x *LoginResponse) String() string {
 func (*LoginResponse) ProtoMessage() {}
 
 func (x *LoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[4]
+	mi := &file_v1_auth_service_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -383,7 +236,7 @@ func (x *LoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginResponse.ProtoReflect.Descriptor instead.
 func (*LoginResponse) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{4}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *LoginResponse) GetToken() string {
@@ -407,11 +260,834 @@ func (x *LoginResponse) GetUser() *User {
 	return nil
 }
 
-func (x *LoginResponse) GetAccountAdopted() bool {
+type StartOAuthRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The identity provider to use. Format: idps/{idp}.
+	IdpName string      `protobuf:"bytes,1,opt,name=idp_name,json=idpName,proto3" json:"idp_name,omitempty"`
+	Intent  OAuthIntent `protobuf:"varint,2,opt,name=intent,proto3,enum=metaxisdata.v1.OAuthIntent" json:"intent,omitempty"`
+	// A same-origin path to land on after a successful login or connect. For
+	// CONNECT, empty lets the client fall back to the Linked accounts page.
+	// Rejected when it is not a safe local target.
+	Redirect      string `protobuf:"bytes,3,opt,name=redirect,proto3" json:"redirect,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartOAuthRequest) Reset() {
+	*x = StartOAuthRequest{}
+	mi := &file_v1_auth_service_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartOAuthRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartOAuthRequest) ProtoMessage() {}
+
+func (x *StartOAuthRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[2]
 	if x != nil {
-		return x.AccountAdopted
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartOAuthRequest.ProtoReflect.Descriptor instead.
+func (*StartOAuthRequest) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *StartOAuthRequest) GetIdpName() string {
+	if x != nil {
+		return x.IdpName
+	}
+	return ""
+}
+
+func (x *StartOAuthRequest) GetIntent() OAuthIntent {
+	if x != nil {
+		return x.Intent
+	}
+	return OAuthIntent_OAUTH_INTENT_UNSPECIFIED
+}
+
+func (x *StartOAuthRequest) GetRedirect() string {
+	if x != nil {
+		return x.Redirect
+	}
+	return ""
+}
+
+type StartOAuthResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The provider authorization endpoint with every query parameter set.
+	AuthorizationUrl string `protobuf:"bytes,1,opt,name=authorization_url,json=authorizationUrl,proto3" json:"authorization_url,omitempty"`
+	// When the server-side flow state expires.
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartOAuthResponse) Reset() {
+	*x = StartOAuthResponse{}
+	mi := &file_v1_auth_service_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartOAuthResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartOAuthResponse) ProtoMessage() {}
+
+func (x *StartOAuthResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartOAuthResponse.ProtoReflect.Descriptor instead.
+func (*StartOAuthResponse) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *StartOAuthResponse) GetAuthorizationUrl() string {
+	if x != nil {
+		return x.AuthorizationUrl
+	}
+	return ""
+}
+
+func (x *StartOAuthResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+type CompleteOAuthRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The authorization code returned by the provider.
+	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	// The state echoed back by the provider; it must match a live server-side flow
+	// and the browser-bound cookie.
+	State         string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteOAuthRequest) Reset() {
+	*x = CompleteOAuthRequest{}
+	mi := &file_v1_auth_service_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteOAuthRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteOAuthRequest) ProtoMessage() {}
+
+func (x *CompleteOAuthRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteOAuthRequest.ProtoReflect.Descriptor instead.
+func (*CompleteOAuthRequest) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CompleteOAuthRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *CompleteOAuthRequest) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+type CompleteOAuthResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Outcome:
+	//
+	//	*CompleteOAuthResponse_Login
+	//	*CompleteOAuthResponse_Connect
+	//	*CompleteOAuthResponse_Test
+	Outcome       isCompleteOAuthResponse_Outcome `protobuf_oneof:"outcome"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompleteOAuthResponse) Reset() {
+	*x = CompleteOAuthResponse{}
+	mi := &file_v1_auth_service_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompleteOAuthResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompleteOAuthResponse) ProtoMessage() {}
+
+func (x *CompleteOAuthResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompleteOAuthResponse.ProtoReflect.Descriptor instead.
+func (*CompleteOAuthResponse) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CompleteOAuthResponse) GetOutcome() isCompleteOAuthResponse_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return nil
+}
+
+func (x *CompleteOAuthResponse) GetLogin() *OAuthLoginOutcome {
+	if x != nil {
+		if x, ok := x.Outcome.(*CompleteOAuthResponse_Login); ok {
+			return x.Login
+		}
+	}
+	return nil
+}
+
+func (x *CompleteOAuthResponse) GetConnect() *OAuthConnectOutcome {
+	if x != nil {
+		if x, ok := x.Outcome.(*CompleteOAuthResponse_Connect); ok {
+			return x.Connect
+		}
+	}
+	return nil
+}
+
+func (x *CompleteOAuthResponse) GetTest() *OAuthTestOutcome {
+	if x != nil {
+		if x, ok := x.Outcome.(*CompleteOAuthResponse_Test); ok {
+			return x.Test
+		}
+	}
+	return nil
+}
+
+type isCompleteOAuthResponse_Outcome interface {
+	isCompleteOAuthResponse_Outcome()
+}
+
+type CompleteOAuthResponse_Login struct {
+	Login *OAuthLoginOutcome `protobuf:"bytes,1,opt,name=login,proto3,oneof"`
+}
+
+type CompleteOAuthResponse_Connect struct {
+	Connect *OAuthConnectOutcome `protobuf:"bytes,2,opt,name=connect,proto3,oneof"`
+}
+
+type CompleteOAuthResponse_Test struct {
+	Test *OAuthTestOutcome `protobuf:"bytes,3,opt,name=test,proto3,oneof"`
+}
+
+func (*CompleteOAuthResponse_Login) isCompleteOAuthResponse_Outcome() {}
+
+func (*CompleteOAuthResponse_Connect) isCompleteOAuthResponse_Outcome() {}
+
+func (*CompleteOAuthResponse_Test) isCompleteOAuthResponse_Outcome() {}
+
+type OAuthLoginOutcome struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The signed-in user. Empty when account_choice is set.
+	User *User `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	// True when the login attached the external identity to an existing account
+	// found by the provider email claim. The account's password and sessions were
+	// left untouched.
+	AccountClaimed bool `protobuf:"varint,2,opt,name=account_claimed,json=accountClaimed,proto3" json:"account_claimed,omitempty"`
+	// Where to land after the session is established.
+	Redirect string `protobuf:"bytes,3,opt,name=redirect,proto3" json:"redirect,omitempty"`
+	// Set when no external account and no active account matched by email: the
+	// client must send the visitor to the account choice page. No session is
+	// established in this case.
+	AccountChoice *OAuthAccountChoice `protobuf:"bytes,4,opt,name=account_choice,json=accountChoice,proto3" json:"account_choice,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthLoginOutcome) Reset() {
+	*x = OAuthLoginOutcome{}
+	mi := &file_v1_auth_service_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthLoginOutcome) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthLoginOutcome) ProtoMessage() {}
+
+func (x *OAuthLoginOutcome) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthLoginOutcome.ProtoReflect.Descriptor instead.
+func (*OAuthLoginOutcome) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *OAuthLoginOutcome) GetUser() *User {
+	if x != nil {
+		return x.User
+	}
+	return nil
+}
+
+func (x *OAuthLoginOutcome) GetAccountClaimed() bool {
+	if x != nil {
+		return x.AccountClaimed
 	}
 	return false
+}
+
+func (x *OAuthLoginOutcome) GetRedirect() string {
+	if x != nil {
+		return x.Redirect
+	}
+	return ""
+}
+
+func (x *OAuthLoginOutcome) GetAccountChoice() *OAuthAccountChoice {
+	if x != nil {
+		return x.AccountChoice
+	}
+	return nil
+}
+
+type OAuthConnectOutcome struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ExternalAccount *ExternalAccount       `protobuf:"bytes,1,opt,name=external_account,json=externalAccount,proto3" json:"external_account,omitempty"`
+	Redirect        string                 `protobuf:"bytes,2,opt,name=redirect,proto3" json:"redirect,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *OAuthConnectOutcome) Reset() {
+	*x = OAuthConnectOutcome{}
+	mi := &file_v1_auth_service_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthConnectOutcome) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthConnectOutcome) ProtoMessage() {}
+
+func (x *OAuthConnectOutcome) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthConnectOutcome.ProtoReflect.Descriptor instead.
+func (*OAuthConnectOutcome) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *OAuthConnectOutcome) GetExternalAccount() *ExternalAccount {
+	if x != nil {
+		return x.ExternalAccount
+	}
+	return nil
+}
+
+func (x *OAuthConnectOutcome) GetRedirect() string {
+	if x != nil {
+		return x.Redirect
+	}
+	return ""
+}
+
+type OAuthTestOutcome struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	UserInfo      *IdentityProviderUserInfo `protobuf:"bytes,1,opt,name=user_info,json=userInfo,proto3" json:"user_info,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthTestOutcome) Reset() {
+	*x = OAuthTestOutcome{}
+	mi := &file_v1_auth_service_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthTestOutcome) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthTestOutcome) ProtoMessage() {}
+
+func (x *OAuthTestOutcome) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthTestOutcome.ProtoReflect.Descriptor instead.
+func (*OAuthTestOutcome) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *OAuthTestOutcome) GetUserInfo() *IdentityProviderUserInfo {
+	if x != nil {
+		return x.UserInfo
+	}
+	return nil
+}
+
+// OAuthAccountChoice is the pending identity waiting for the visitor to bind it
+// to an existing account or create a new one.
+type OAuthAccountChoice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Opaque single-use choice token. The browser-bound oauth_choice cookie is
+	// required alongside it.
+	Token    string           `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	Provider ExternalProvider `protobuf:"varint,2,opt,name=provider,proto3,enum=metaxisdata.v1.ExternalProvider" json:"provider,omitempty"`
+	// The provider's display title for the choice page.
+	ProviderTitle string `protobuf:"bytes,3,opt,name=provider_title,json=providerTitle,proto3" json:"provider_title,omitempty"`
+	DisplayName   string `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// The provider email claim, when the provider returned one. Display only.
+	Email     string                 `protobuf:"bytes,5,opt,name=email,proto3" json:"email,omitempty"`
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// Where to land after binding or creating.
+	Redirect      string `protobuf:"bytes,7,opt,name=redirect,proto3" json:"redirect,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OAuthAccountChoice) Reset() {
+	*x = OAuthAccountChoice{}
+	mi := &file_v1_auth_service_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OAuthAccountChoice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OAuthAccountChoice) ProtoMessage() {}
+
+func (x *OAuthAccountChoice) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OAuthAccountChoice.ProtoReflect.Descriptor instead.
+func (*OAuthAccountChoice) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *OAuthAccountChoice) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *OAuthAccountChoice) GetProvider() ExternalProvider {
+	if x != nil {
+		return x.Provider
+	}
+	return ExternalProvider_EXTERNAL_PROVIDER_UNSPECIFIED
+}
+
+func (x *OAuthAccountChoice) GetProviderTitle() string {
+	if x != nil {
+		return x.ProviderTitle
+	}
+	return ""
+}
+
+func (x *OAuthAccountChoice) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *OAuthAccountChoice) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *OAuthAccountChoice) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *OAuthAccountChoice) GetRedirect() string {
+	if x != nil {
+		return x.Redirect
+	}
+	return ""
+}
+
+type GetOAuthAccountChoiceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetOAuthAccountChoiceRequest) Reset() {
+	*x = GetOAuthAccountChoiceRequest{}
+	mi := &file_v1_auth_service_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetOAuthAccountChoiceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetOAuthAccountChoiceRequest) ProtoMessage() {}
+
+func (x *GetOAuthAccountChoiceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetOAuthAccountChoiceRequest.ProtoReflect.Descriptor instead.
+func (*GetOAuthAccountChoiceRequest) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetOAuthAccountChoiceRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type BindOAuthAccountToExistingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BindOAuthAccountToExistingRequest) Reset() {
+	*x = BindOAuthAccountToExistingRequest{}
+	mi := &file_v1_auth_service_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BindOAuthAccountToExistingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BindOAuthAccountToExistingRequest) ProtoMessage() {}
+
+func (x *BindOAuthAccountToExistingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BindOAuthAccountToExistingRequest.ProtoReflect.Descriptor instead.
+func (*BindOAuthAccountToExistingRequest) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *BindOAuthAccountToExistingRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type BindOAuthAccountToExistingResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ExternalAccount *ExternalAccount       `protobuf:"bytes,1,opt,name=external_account,json=externalAccount,proto3" json:"external_account,omitempty"`
+	Redirect        string                 `protobuf:"bytes,2,opt,name=redirect,proto3" json:"redirect,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *BindOAuthAccountToExistingResponse) Reset() {
+	*x = BindOAuthAccountToExistingResponse{}
+	mi := &file_v1_auth_service_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BindOAuthAccountToExistingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BindOAuthAccountToExistingResponse) ProtoMessage() {}
+
+func (x *BindOAuthAccountToExistingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BindOAuthAccountToExistingResponse.ProtoReflect.Descriptor instead.
+func (*BindOAuthAccountToExistingResponse) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *BindOAuthAccountToExistingResponse) GetExternalAccount() *ExternalAccount {
+	if x != nil {
+		return x.ExternalAccount
+	}
+	return nil
+}
+
+func (x *BindOAuthAccountToExistingResponse) GetRedirect() string {
+	if x != nil {
+		return x.Redirect
+	}
+	return ""
+}
+
+type CreateAccountFromOAuthRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateAccountFromOAuthRequest) Reset() {
+	*x = CreateAccountFromOAuthRequest{}
+	mi := &file_v1_auth_service_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAccountFromOAuthRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAccountFromOAuthRequest) ProtoMessage() {}
+
+func (x *CreateAccountFromOAuthRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAccountFromOAuthRequest.ProtoReflect.Descriptor instead.
+func (*CreateAccountFromOAuthRequest) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CreateAccountFromOAuthRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type CreateAccountFromOAuthResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	User           *User                  `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	Redirect       string                 `protobuf:"bytes,2,opt,name=redirect,proto3" json:"redirect,omitempty"`
+	EmailGenerated bool                   `protobuf:"varint,3,opt,name=email_generated,json=emailGenerated,proto3" json:"email_generated,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *CreateAccountFromOAuthResponse) Reset() {
+	*x = CreateAccountFromOAuthResponse{}
+	mi := &file_v1_auth_service_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAccountFromOAuthResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAccountFromOAuthResponse) ProtoMessage() {}
+
+func (x *CreateAccountFromOAuthResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAccountFromOAuthResponse.ProtoReflect.Descriptor instead.
+func (*CreateAccountFromOAuthResponse) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *CreateAccountFromOAuthResponse) GetUser() *User {
+	if x != nil {
+		return x.User
+	}
+	return nil
+}
+
+func (x *CreateAccountFromOAuthResponse) GetRedirect() string {
+	if x != nil {
+		return x.Redirect
+	}
+	return ""
+}
+
+func (x *CreateAccountFromOAuthResponse) GetEmailGenerated() bool {
+	if x != nil {
+		return x.EmailGenerated
+	}
+	return false
+}
+
+type CancelOAuthAccountChoiceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelOAuthAccountChoiceRequest) Reset() {
+	*x = CancelOAuthAccountChoiceRequest{}
+	mi := &file_v1_auth_service_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelOAuthAccountChoiceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelOAuthAccountChoiceRequest) ProtoMessage() {}
+
+func (x *CancelOAuthAccountChoiceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_auth_service_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelOAuthAccountChoiceRequest.ProtoReflect.Descriptor instead.
+func (*CancelOAuthAccountChoiceRequest) Descriptor() ([]byte, []int) {
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CancelOAuthAccountChoiceRequest) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
 }
 
 type LogoutRequest struct {
@@ -422,7 +1098,7 @@ type LogoutRequest struct {
 
 func (x *LogoutRequest) Reset() {
 	*x = LogoutRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[5]
+	mi := &file_v1_auth_service_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -434,7 +1110,7 @@ func (x *LogoutRequest) String() string {
 func (*LogoutRequest) ProtoMessage() {}
 
 func (x *LogoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[5]
+	mi := &file_v1_auth_service_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -447,7 +1123,7 @@ func (x *LogoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogoutRequest.ProtoReflect.Descriptor instead.
 func (*LogoutRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{5}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{16}
 }
 
 type RefreshRequest struct {
@@ -458,7 +1134,7 @@ type RefreshRequest struct {
 
 func (x *RefreshRequest) Reset() {
 	*x = RefreshRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[6]
+	mi := &file_v1_auth_service_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -470,7 +1146,7 @@ func (x *RefreshRequest) String() string {
 func (*RefreshRequest) ProtoMessage() {}
 
 func (x *RefreshRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[6]
+	mi := &file_v1_auth_service_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -483,7 +1159,7 @@ func (x *RefreshRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshRequest.ProtoReflect.Descriptor instead.
 func (*RefreshRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{6}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{17}
 }
 
 // RefreshResponse is empty: both credentials the refresh produces travel in
@@ -496,7 +1172,7 @@ type RefreshResponse struct {
 
 func (x *RefreshResponse) Reset() {
 	*x = RefreshResponse{}
-	mi := &file_v1_auth_service_proto_msgTypes[7]
+	mi := &file_v1_auth_service_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -508,7 +1184,7 @@ func (x *RefreshResponse) String() string {
 func (*RefreshResponse) ProtoMessage() {}
 
 func (x *RefreshResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[7]
+	mi := &file_v1_auth_service_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -521,7 +1197,7 @@ func (x *RefreshResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshResponse.ProtoReflect.Descriptor instead.
 func (*RefreshResponse) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{7}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{18}
 }
 
 type ExchangeRefreshTokenRequest struct {
@@ -536,7 +1212,7 @@ type ExchangeRefreshTokenRequest struct {
 
 func (x *ExchangeRefreshTokenRequest) Reset() {
 	*x = ExchangeRefreshTokenRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[8]
+	mi := &file_v1_auth_service_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -548,7 +1224,7 @@ func (x *ExchangeRefreshTokenRequest) String() string {
 func (*ExchangeRefreshTokenRequest) ProtoMessage() {}
 
 func (x *ExchangeRefreshTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[8]
+	mi := &file_v1_auth_service_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -561,7 +1237,7 @@ func (x *ExchangeRefreshTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeRefreshTokenRequest.ProtoReflect.Descriptor instead.
 func (*ExchangeRefreshTokenRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{8}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ExchangeRefreshTokenRequest) GetRefreshToken() string {
@@ -588,7 +1264,7 @@ type ExchangeRefreshTokenResponse struct {
 
 func (x *ExchangeRefreshTokenResponse) Reset() {
 	*x = ExchangeRefreshTokenResponse{}
-	mi := &file_v1_auth_service_proto_msgTypes[9]
+	mi := &file_v1_auth_service_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -600,7 +1276,7 @@ func (x *ExchangeRefreshTokenResponse) String() string {
 func (*ExchangeRefreshTokenResponse) ProtoMessage() {}
 
 func (x *ExchangeRefreshTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[9]
+	mi := &file_v1_auth_service_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -613,7 +1289,7 @@ func (x *ExchangeRefreshTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeRefreshTokenResponse.ProtoReflect.Descriptor instead.
 func (*ExchangeRefreshTokenResponse) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{9}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ExchangeRefreshTokenResponse) GetAccessToken() string {
@@ -656,7 +1332,7 @@ type CreateDeviceLoginRequest struct {
 
 func (x *CreateDeviceLoginRequest) Reset() {
 	*x = CreateDeviceLoginRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[10]
+	mi := &file_v1_auth_service_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -668,7 +1344,7 @@ func (x *CreateDeviceLoginRequest) String() string {
 func (*CreateDeviceLoginRequest) ProtoMessage() {}
 
 func (x *CreateDeviceLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[10]
+	mi := &file_v1_auth_service_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -681,7 +1357,7 @@ func (x *CreateDeviceLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDeviceLoginRequest.ProtoReflect.Descriptor instead.
 func (*CreateDeviceLoginRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{10}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CreateDeviceLoginRequest) GetClientName() string {
@@ -722,7 +1398,7 @@ type CreateDeviceLoginResponse struct {
 
 func (x *CreateDeviceLoginResponse) Reset() {
 	*x = CreateDeviceLoginResponse{}
-	mi := &file_v1_auth_service_proto_msgTypes[11]
+	mi := &file_v1_auth_service_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -734,7 +1410,7 @@ func (x *CreateDeviceLoginResponse) String() string {
 func (*CreateDeviceLoginResponse) ProtoMessage() {}
 
 func (x *CreateDeviceLoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[11]
+	mi := &file_v1_auth_service_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -747,7 +1423,7 @@ func (x *CreateDeviceLoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDeviceLoginResponse.ProtoReflect.Descriptor instead.
 func (*CreateDeviceLoginResponse) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{11}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CreateDeviceLoginResponse) GetDeviceCode() string {
@@ -803,7 +1479,7 @@ type GetDeviceLoginRequest struct {
 
 func (x *GetDeviceLoginRequest) Reset() {
 	*x = GetDeviceLoginRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[12]
+	mi := &file_v1_auth_service_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -815,7 +1491,7 @@ func (x *GetDeviceLoginRequest) String() string {
 func (*GetDeviceLoginRequest) ProtoMessage() {}
 
 func (x *GetDeviceLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[12]
+	mi := &file_v1_auth_service_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -828,7 +1504,7 @@ func (x *GetDeviceLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDeviceLoginRequest.ProtoReflect.Descriptor instead.
 func (*GetDeviceLoginRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{12}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetDeviceLoginRequest) GetName() string {
@@ -863,7 +1539,7 @@ type DeviceLogin struct {
 
 func (x *DeviceLogin) Reset() {
 	*x = DeviceLogin{}
-	mi := &file_v1_auth_service_proto_msgTypes[13]
+	mi := &file_v1_auth_service_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -875,7 +1551,7 @@ func (x *DeviceLogin) String() string {
 func (*DeviceLogin) ProtoMessage() {}
 
 func (x *DeviceLogin) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[13]
+	mi := &file_v1_auth_service_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -888,7 +1564,7 @@ func (x *DeviceLogin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceLogin.ProtoReflect.Descriptor instead.
 func (*DeviceLogin) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{13}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DeviceLogin) GetName() string {
@@ -972,7 +1648,7 @@ type ApproveDeviceLoginRequest struct {
 
 func (x *ApproveDeviceLoginRequest) Reset() {
 	*x = ApproveDeviceLoginRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[14]
+	mi := &file_v1_auth_service_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -984,7 +1660,7 @@ func (x *ApproveDeviceLoginRequest) String() string {
 func (*ApproveDeviceLoginRequest) ProtoMessage() {}
 
 func (x *ApproveDeviceLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[14]
+	mi := &file_v1_auth_service_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -997,7 +1673,7 @@ func (x *ApproveDeviceLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveDeviceLoginRequest.ProtoReflect.Descriptor instead.
 func (*ApproveDeviceLoginRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{14}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ApproveDeviceLoginRequest) GetName() string {
@@ -1023,7 +1699,7 @@ type ExchangeDeviceLoginRequest struct {
 
 func (x *ExchangeDeviceLoginRequest) Reset() {
 	*x = ExchangeDeviceLoginRequest{}
-	mi := &file_v1_auth_service_proto_msgTypes[15]
+	mi := &file_v1_auth_service_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1035,7 +1711,7 @@ func (x *ExchangeDeviceLoginRequest) String() string {
 func (*ExchangeDeviceLoginRequest) ProtoMessage() {}
 
 func (x *ExchangeDeviceLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[15]
+	mi := &file_v1_auth_service_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1724,7 @@ func (x *ExchangeDeviceLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeDeviceLoginRequest.ProtoReflect.Descriptor instead.
 func (*ExchangeDeviceLoginRequest) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{15}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ExchangeDeviceLoginRequest) GetDeviceCode() string {
@@ -1083,7 +1759,7 @@ type ExchangeDeviceLoginResponse struct {
 
 func (x *ExchangeDeviceLoginResponse) Reset() {
 	*x = ExchangeDeviceLoginResponse{}
-	mi := &file_v1_auth_service_proto_msgTypes[16]
+	mi := &file_v1_auth_service_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1095,7 +1771,7 @@ func (x *ExchangeDeviceLoginResponse) String() string {
 func (*ExchangeDeviceLoginResponse) ProtoMessage() {}
 
 func (x *ExchangeDeviceLoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_auth_service_proto_msgTypes[16]
+	mi := &file_v1_auth_service_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1108,7 +1784,7 @@ func (x *ExchangeDeviceLoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeDeviceLoginResponse.ProtoReflect.Descriptor instead.
 func (*ExchangeDeviceLoginResponse) Descriptor() ([]byte, []int) {
-	return file_v1_auth_service_proto_rawDescGZIP(), []int{16}
+	return file_v1_auth_service_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ExchangeDeviceLoginResponse) GetState() DeviceLoginState {
@@ -1157,28 +1833,66 @@ var File_v1_auth_service_proto protoreflect.FileDescriptor
 
 const file_v1_auth_service_proto_rawDesc = "" +
 	"\n" +
-	"\x15v1/auth_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\x1a\x15v1/user_service.proto\".\n" +
-	"\x16CreateSSOStateResponse\x12\x14\n" +
-	"\x05state\x18\x01 \x01(\tR\x05state\"\xb7\x01\n" +
+	"\x15v1/auth_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\x1a!v1/external_account_service.proto\x1a\x17v1/identity_types.proto\x1a\x15v1/user_service.proto\"u\n" +
 	"\fLoginRequest\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x10\n" +
-	"\x03web\x18\x03 \x01(\bR\x03web\x12\x19\n" +
-	"\bidp_name\x18\x04 \x01(\tR\aidpName\x12H\n" +
-	"\vidp_context\x18\x05 \x01(\v2'.metaxisdata.v1.IdentityProviderContextR\n" +
-	"idpContext\"|\n" +
-	"\x17IdentityProviderContext\x12V\n" +
-	"\x0eoauth2_context\x18\x01 \x01(\v2-.metaxisdata.v1.OAuth2IdentityProviderContextH\x00R\roauth2ContextB\t\n" +
-	"\acontext\"n\n" +
-	"\x1dOAuth2IdentityProviderContext\x12\x12\n" +
-	"\x04code\x18\x01 \x01(\tR\x04code\x12\x14\n" +
-	"\x05state\x18\x02 \x01(\tR\x05state\x12#\n" +
-	"\rcode_verifier\x18\x03 \x01(\tR\fcodeVerifier\"\xae\x01\n" +
+	"\x03web\x18\x03 \x01(\bR\x03webJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\bidp_nameR\vidp_context\"\xa2\x01\n" +
 	"\rLoginResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x124\n" +
 	"\x16require_reset_password\x18\x03 \x01(\bR\x14requireResetPassword\x12(\n" +
-	"\x04user\x18\x04 \x01(\v2\x14.metaxisdata.v1.UserR\x04user\x12'\n" +
-	"\x0faccount_adopted\x18\x05 \x01(\bR\x0eaccountAdopted\"\x0f\n" +
+	"\x04user\x18\x04 \x01(\v2\x14.metaxisdata.v1.UserR\x04userJ\x04\b\x02\x10\x03J\x04\b\x05\x10\x06R\x0faccount_adopted\"\xaa\x01\n" +
+	"\x11StartOAuthRequest\x12?\n" +
+	"\bidp_name\x18\x01 \x01(\tB$\xe0A\x02\xfaA\x1e\n" +
+	"\x1cmetaxisdata/IdentityProviderR\aidpName\x128\n" +
+	"\x06intent\x18\x02 \x01(\x0e2\x1b.metaxisdata.v1.OAuthIntentB\x03\xe0A\x02R\x06intent\x12\x1a\n" +
+	"\bredirect\x18\x03 \x01(\tR\bredirect\"|\n" +
+	"\x12StartOAuthResponse\x12+\n" +
+	"\x11authorization_url\x18\x01 \x01(\tR\x10authorizationUrl\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"J\n" +
+	"\x14CompleteOAuthRequest\x12\x17\n" +
+	"\x04code\x18\x01 \x01(\tB\x03\xe0A\x02R\x04code\x12\x19\n" +
+	"\x05state\x18\x02 \x01(\tB\x03\xe0A\x02R\x05state\"\xd6\x01\n" +
+	"\x15CompleteOAuthResponse\x129\n" +
+	"\x05login\x18\x01 \x01(\v2!.metaxisdata.v1.OAuthLoginOutcomeH\x00R\x05login\x12?\n" +
+	"\aconnect\x18\x02 \x01(\v2#.metaxisdata.v1.OAuthConnectOutcomeH\x00R\aconnect\x126\n" +
+	"\x04test\x18\x03 \x01(\v2 .metaxisdata.v1.OAuthTestOutcomeH\x00R\x04testB\t\n" +
+	"\aoutcome\"\xcd\x01\n" +
+	"\x11OAuthLoginOutcome\x12(\n" +
+	"\x04user\x18\x01 \x01(\v2\x14.metaxisdata.v1.UserR\x04user\x12'\n" +
+	"\x0faccount_claimed\x18\x02 \x01(\bR\x0eaccountClaimed\x12\x1a\n" +
+	"\bredirect\x18\x03 \x01(\tR\bredirect\x12I\n" +
+	"\x0eaccount_choice\x18\x04 \x01(\v2\".metaxisdata.v1.OAuthAccountChoiceR\raccountChoice\"}\n" +
+	"\x13OAuthConnectOutcome\x12J\n" +
+	"\x10external_account\x18\x01 \x01(\v2\x1f.metaxisdata.v1.ExternalAccountR\x0fexternalAccount\x12\x1a\n" +
+	"\bredirect\x18\x02 \x01(\tR\bredirect\"Y\n" +
+	"\x10OAuthTestOutcome\x12E\n" +
+	"\tuser_info\x18\x01 \x01(\v2(.metaxisdata.v1.IdentityProviderUserInfoR\buserInfo\"\x9f\x02\n" +
+	"\x12OAuthAccountChoice\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x12<\n" +
+	"\bprovider\x18\x02 \x01(\x0e2 .metaxisdata.v1.ExternalProviderR\bprovider\x12%\n" +
+	"\x0eprovider_title\x18\x03 \x01(\tR\rproviderTitle\x12!\n" +
+	"\fdisplay_name\x18\x04 \x01(\tR\vdisplayName\x12\x14\n" +
+	"\x05email\x18\x05 \x01(\tR\x05email\x129\n" +
+	"\n" +
+	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1a\n" +
+	"\bredirect\x18\a \x01(\tR\bredirect\"9\n" +
+	"\x1cGetOAuthAccountChoiceRequest\x12\x19\n" +
+	"\x05token\x18\x01 \x01(\tB\x03\xe0A\x02R\x05token\">\n" +
+	"!BindOAuthAccountToExistingRequest\x12\x19\n" +
+	"\x05token\x18\x01 \x01(\tB\x03\xe0A\x02R\x05token\"\x8c\x01\n" +
+	"\"BindOAuthAccountToExistingResponse\x12J\n" +
+	"\x10external_account\x18\x01 \x01(\v2\x1f.metaxisdata.v1.ExternalAccountR\x0fexternalAccount\x12\x1a\n" +
+	"\bredirect\x18\x02 \x01(\tR\bredirect\":\n" +
+	"\x1dCreateAccountFromOAuthRequest\x12\x19\n" +
+	"\x05token\x18\x01 \x01(\tB\x03\xe0A\x02R\x05token\"\x8f\x01\n" +
+	"\x1eCreateAccountFromOAuthResponse\x12(\n" +
+	"\x04user\x18\x01 \x01(\v2\x14.metaxisdata.v1.UserR\x04user\x12\x1a\n" +
+	"\bredirect\x18\x02 \x01(\tR\bredirect\x12'\n" +
+	"\x0femail_generated\x18\x03 \x01(\bR\x0eemailGenerated\"<\n" +
+	"\x1fCancelOAuthAccountChoiceRequest\x12\x19\n" +
+	"\x05token\x18\x01 \x01(\tB\x03\xe0A\x02R\x05token\"\x0f\n" +
 	"\rLogoutRequest\"\x10\n" +
 	"\x0eRefreshRequest\"\x11\n" +
 	"\x0fRefreshResponse\"G\n" +
@@ -1238,20 +1952,30 @@ const file_v1_auth_service_proto_rawDesc = "" +
 	"expires_in\x18\x03 \x01(\x03R\texpiresIn\x12(\n" +
 	"\x04user\x18\x04 \x01(\v2\x14.metaxisdata.v1.UserR\x04user\x12#\n" +
 	"\rrefresh_token\x18\x05 \x01(\tR\frefreshToken\x12,\n" +
-	"\x12refresh_expires_in\x18\x06 \x01(\x03R\x10refreshExpiresIn*j\n" +
+	"\x12refresh_expires_in\x18\x06 \x01(\x03R\x10refreshExpiresIn*]\n" +
+	"\vOAuthIntent\x12\x1c\n" +
+	"\x18OAUTH_INTENT_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12OAUTH_INTENT_LOGIN\x10\x01\x12\x18\n" +
+	"\x14OAUTH_INTENT_CONNECT\x10\x02*j\n" +
 	"\x10DeviceLoginState\x12\"\n" +
 	"\x1eDEVICE_LOGIN_STATE_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aPENDING\x10\x01\x12\f\n" +
 	"\bAPPROVED\x10\x02\x12\n" +
 	"\n" +
 	"\x06DENIED\x10\x03\x12\v\n" +
-	"\aEXPIRED\x10\x042\x9a\t\n" +
+	"\aEXPIRED\x10\x042\xb6\x0f\n" +
 	"\vAuthService\x12g\n" +
 	"\x05Login\x12\x1c.metaxisdata.v1.LoginRequest\x1a\x1d.metaxisdata.v1.LoginResponse\"!\x80\xea0\x01\x98\xea0\x01\x82\xd3\xe4\x93\x02\x13:\x01*\"\x0e/v1/auth/login\x12c\n" +
 	"\x06Logout\x12\x1d.metaxisdata.v1.LogoutRequest\x1a\x16.google.protobuf.Empty\"\"\x80\xea0\x01\x98\xea0\x01\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/v1/auth/logout\x12k\n" +
 	"\aRefresh\x12\x1e.metaxisdata.v1.RefreshRequest\x1a\x1f.metaxisdata.v1.RefreshResponse\"\x1f\x80\xea0\x01\x82\xd3\xe4\x93\x02\x15:\x01*\"\x10/v1/auth/refresh\x12\xa1\x01\n" +
-	"\x14ExchangeRefreshToken\x12+.metaxisdata.v1.ExchangeRefreshTokenRequest\x1a,.metaxisdata.v1.ExchangeRefreshTokenResponse\".\x80\xea0\x01\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/auth/refreshTokens:exchange\x12r\n" +
-	"\x0eCreateSSOState\x12\x16.google.protobuf.Empty\x1a&.metaxisdata.v1.CreateSSOStateResponse\" \x80\xea0\x01\x82\xd3\xe4\x93\x02\x16:\x01*\"\x11/v1/auth/ssoState\x12\x92\x01\n" +
+	"\x14ExchangeRefreshToken\x12+.metaxisdata.v1.ExchangeRefreshTokenRequest\x1a,.metaxisdata.v1.ExchangeRefreshTokenResponse\".\x80\xea0\x01\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/v1/auth/refreshTokens:exchange\x12x\n" +
+	"\n" +
+	"StartOAuth\x12!.metaxisdata.v1.StartOAuthRequest\x1a\".metaxisdata.v1.StartOAuthResponse\"#\x80\xea0\x01\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/v1/auth/oauth:start\x12\x88\x01\n" +
+	"\rCompleteOAuth\x12$.metaxisdata.v1.CompleteOAuthRequest\x1a%.metaxisdata.v1.CompleteOAuthResponse\"*\x80\xea0\x01\x98\xea0\x01\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/v1/auth/oauth:complete\x12\x93\x01\n" +
+	"\x15GetOAuthAccountChoice\x12,.metaxisdata.v1.GetOAuthAccountChoiceRequest\x1a\".metaxisdata.v1.OAuthAccountChoice\"(\x80\xea0\x01\x82\xd3\xe4\x93\x02\x1e\x12\x1c/v1/auth/oauth/accountChoice\x12\xae\x01\n" +
+	"\x1aBindOAuthAccountToExisting\x121.metaxisdata.v1.BindOAuthAccountToExistingRequest\x1a2.metaxisdata.v1.BindOAuthAccountToExistingResponse\")\x98\xea0\x01\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/v1/auth/oauth:bindAccount\x12\xa8\x01\n" +
+	"\x16CreateAccountFromOAuth\x12-.metaxisdata.v1.CreateAccountFromOAuthRequest\x1a..metaxisdata.v1.CreateAccountFromOAuthResponse\"/\x80\xea0\x01\x98\xea0\x01\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/v1/auth/oauth:createAccount\x12\x96\x01\n" +
+	"\x18CancelOAuthAccountChoice\x12/.metaxisdata.v1.CancelOAuthAccountChoiceRequest\x1a\x16.google.protobuf.Empty\"1\x80\xea0\x01\x82\xd3\xe4\x93\x02':\x01*\"\"/v1/auth/oauth:cancelAccountChoice\x12\x92\x01\n" +
 	"\x11CreateDeviceLogin\x12(.metaxisdata.v1.CreateDeviceLoginRequest\x1a).metaxisdata.v1.CreateDeviceLoginResponse\"(\x80\xea0\x01\x98\xea0\x01\x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/v1/auth/deviceLogins\x12w\n" +
 	"\x0eGetDeviceLogin\x12%.metaxisdata.v1.GetDeviceLoginRequest\x1a\x1b.metaxisdata.v1.DeviceLogin\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/{name=deviceLogins/*}\x12\x89\x01\n" +
 	"\x12ApproveDeviceLogin\x12).metaxisdata.v1.ApproveDeviceLoginRequest\x1a\x16.google.protobuf.Empty\"0\x98\xea0\x01\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/{name=deviceLogins/*}:approve\x12\x9d\x01\n" +
@@ -1269,64 +1993,100 @@ func file_v1_auth_service_proto_rawDescGZIP() []byte {
 	return file_v1_auth_service_proto_rawDescData
 }
 
-var file_v1_auth_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_v1_auth_service_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_v1_auth_service_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_v1_auth_service_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_v1_auth_service_proto_goTypes = []any{
-	(DeviceLoginState)(0),                 // 0: metaxisdata.v1.DeviceLoginState
-	(*CreateSSOStateResponse)(nil),        // 1: metaxisdata.v1.CreateSSOStateResponse
-	(*LoginRequest)(nil),                  // 2: metaxisdata.v1.LoginRequest
-	(*IdentityProviderContext)(nil),       // 3: metaxisdata.v1.IdentityProviderContext
-	(*OAuth2IdentityProviderContext)(nil), // 4: metaxisdata.v1.OAuth2IdentityProviderContext
-	(*LoginResponse)(nil),                 // 5: metaxisdata.v1.LoginResponse
-	(*LogoutRequest)(nil),                 // 6: metaxisdata.v1.LogoutRequest
-	(*RefreshRequest)(nil),                // 7: metaxisdata.v1.RefreshRequest
-	(*RefreshResponse)(nil),               // 8: metaxisdata.v1.RefreshResponse
-	(*ExchangeRefreshTokenRequest)(nil),   // 9: metaxisdata.v1.ExchangeRefreshTokenRequest
-	(*ExchangeRefreshTokenResponse)(nil),  // 10: metaxisdata.v1.ExchangeRefreshTokenResponse
-	(*CreateDeviceLoginRequest)(nil),      // 11: metaxisdata.v1.CreateDeviceLoginRequest
-	(*CreateDeviceLoginResponse)(nil),     // 12: metaxisdata.v1.CreateDeviceLoginResponse
-	(*GetDeviceLoginRequest)(nil),         // 13: metaxisdata.v1.GetDeviceLoginRequest
-	(*DeviceLogin)(nil),                   // 14: metaxisdata.v1.DeviceLogin
-	(*ApproveDeviceLoginRequest)(nil),     // 15: metaxisdata.v1.ApproveDeviceLoginRequest
-	(*ExchangeDeviceLoginRequest)(nil),    // 16: metaxisdata.v1.ExchangeDeviceLoginRequest
-	(*ExchangeDeviceLoginResponse)(nil),   // 17: metaxisdata.v1.ExchangeDeviceLoginResponse
-	(*User)(nil),                          // 18: metaxisdata.v1.User
-	(*timestamppb.Timestamp)(nil),         // 19: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                 // 20: google.protobuf.Empty
+	(OAuthIntent)(0),                           // 0: metaxisdata.v1.OAuthIntent
+	(DeviceLoginState)(0),                      // 1: metaxisdata.v1.DeviceLoginState
+	(*LoginRequest)(nil),                       // 2: metaxisdata.v1.LoginRequest
+	(*LoginResponse)(nil),                      // 3: metaxisdata.v1.LoginResponse
+	(*StartOAuthRequest)(nil),                  // 4: metaxisdata.v1.StartOAuthRequest
+	(*StartOAuthResponse)(nil),                 // 5: metaxisdata.v1.StartOAuthResponse
+	(*CompleteOAuthRequest)(nil),               // 6: metaxisdata.v1.CompleteOAuthRequest
+	(*CompleteOAuthResponse)(nil),              // 7: metaxisdata.v1.CompleteOAuthResponse
+	(*OAuthLoginOutcome)(nil),                  // 8: metaxisdata.v1.OAuthLoginOutcome
+	(*OAuthConnectOutcome)(nil),                // 9: metaxisdata.v1.OAuthConnectOutcome
+	(*OAuthTestOutcome)(nil),                   // 10: metaxisdata.v1.OAuthTestOutcome
+	(*OAuthAccountChoice)(nil),                 // 11: metaxisdata.v1.OAuthAccountChoice
+	(*GetOAuthAccountChoiceRequest)(nil),       // 12: metaxisdata.v1.GetOAuthAccountChoiceRequest
+	(*BindOAuthAccountToExistingRequest)(nil),  // 13: metaxisdata.v1.BindOAuthAccountToExistingRequest
+	(*BindOAuthAccountToExistingResponse)(nil), // 14: metaxisdata.v1.BindOAuthAccountToExistingResponse
+	(*CreateAccountFromOAuthRequest)(nil),      // 15: metaxisdata.v1.CreateAccountFromOAuthRequest
+	(*CreateAccountFromOAuthResponse)(nil),     // 16: metaxisdata.v1.CreateAccountFromOAuthResponse
+	(*CancelOAuthAccountChoiceRequest)(nil),    // 17: metaxisdata.v1.CancelOAuthAccountChoiceRequest
+	(*LogoutRequest)(nil),                      // 18: metaxisdata.v1.LogoutRequest
+	(*RefreshRequest)(nil),                     // 19: metaxisdata.v1.RefreshRequest
+	(*RefreshResponse)(nil),                    // 20: metaxisdata.v1.RefreshResponse
+	(*ExchangeRefreshTokenRequest)(nil),        // 21: metaxisdata.v1.ExchangeRefreshTokenRequest
+	(*ExchangeRefreshTokenResponse)(nil),       // 22: metaxisdata.v1.ExchangeRefreshTokenResponse
+	(*CreateDeviceLoginRequest)(nil),           // 23: metaxisdata.v1.CreateDeviceLoginRequest
+	(*CreateDeviceLoginResponse)(nil),          // 24: metaxisdata.v1.CreateDeviceLoginResponse
+	(*GetDeviceLoginRequest)(nil),              // 25: metaxisdata.v1.GetDeviceLoginRequest
+	(*DeviceLogin)(nil),                        // 26: metaxisdata.v1.DeviceLogin
+	(*ApproveDeviceLoginRequest)(nil),          // 27: metaxisdata.v1.ApproveDeviceLoginRequest
+	(*ExchangeDeviceLoginRequest)(nil),         // 28: metaxisdata.v1.ExchangeDeviceLoginRequest
+	(*ExchangeDeviceLoginResponse)(nil),        // 29: metaxisdata.v1.ExchangeDeviceLoginResponse
+	(*User)(nil),                               // 30: metaxisdata.v1.User
+	(*timestamppb.Timestamp)(nil),              // 31: google.protobuf.Timestamp
+	(*ExternalAccount)(nil),                    // 32: metaxisdata.v1.ExternalAccount
+	(*IdentityProviderUserInfo)(nil),           // 33: metaxisdata.v1.IdentityProviderUserInfo
+	(ExternalProvider)(0),                      // 34: metaxisdata.v1.ExternalProvider
+	(*emptypb.Empty)(nil),                      // 35: google.protobuf.Empty
 }
 var file_v1_auth_service_proto_depIdxs = []int32{
-	3,  // 0: metaxisdata.v1.LoginRequest.idp_context:type_name -> metaxisdata.v1.IdentityProviderContext
-	4,  // 1: metaxisdata.v1.IdentityProviderContext.oauth2_context:type_name -> metaxisdata.v1.OAuth2IdentityProviderContext
-	18, // 2: metaxisdata.v1.LoginResponse.user:type_name -> metaxisdata.v1.User
-	0,  // 3: metaxisdata.v1.DeviceLogin.state:type_name -> metaxisdata.v1.DeviceLoginState
-	19, // 4: metaxisdata.v1.DeviceLogin.create_time:type_name -> google.protobuf.Timestamp
-	19, // 5: metaxisdata.v1.DeviceLogin.expire_time:type_name -> google.protobuf.Timestamp
-	18, // 6: metaxisdata.v1.DeviceLogin.approved_by:type_name -> metaxisdata.v1.User
-	0,  // 7: metaxisdata.v1.ExchangeDeviceLoginResponse.state:type_name -> metaxisdata.v1.DeviceLoginState
-	18, // 8: metaxisdata.v1.ExchangeDeviceLoginResponse.user:type_name -> metaxisdata.v1.User
-	2,  // 9: metaxisdata.v1.AuthService.Login:input_type -> metaxisdata.v1.LoginRequest
-	6,  // 10: metaxisdata.v1.AuthService.Logout:input_type -> metaxisdata.v1.LogoutRequest
-	7,  // 11: metaxisdata.v1.AuthService.Refresh:input_type -> metaxisdata.v1.RefreshRequest
-	9,  // 12: metaxisdata.v1.AuthService.ExchangeRefreshToken:input_type -> metaxisdata.v1.ExchangeRefreshTokenRequest
-	20, // 13: metaxisdata.v1.AuthService.CreateSSOState:input_type -> google.protobuf.Empty
-	11, // 14: metaxisdata.v1.AuthService.CreateDeviceLogin:input_type -> metaxisdata.v1.CreateDeviceLoginRequest
-	13, // 15: metaxisdata.v1.AuthService.GetDeviceLogin:input_type -> metaxisdata.v1.GetDeviceLoginRequest
-	15, // 16: metaxisdata.v1.AuthService.ApproveDeviceLogin:input_type -> metaxisdata.v1.ApproveDeviceLoginRequest
-	16, // 17: metaxisdata.v1.AuthService.ExchangeDeviceLogin:input_type -> metaxisdata.v1.ExchangeDeviceLoginRequest
-	5,  // 18: metaxisdata.v1.AuthService.Login:output_type -> metaxisdata.v1.LoginResponse
-	20, // 19: metaxisdata.v1.AuthService.Logout:output_type -> google.protobuf.Empty
-	8,  // 20: metaxisdata.v1.AuthService.Refresh:output_type -> metaxisdata.v1.RefreshResponse
-	10, // 21: metaxisdata.v1.AuthService.ExchangeRefreshToken:output_type -> metaxisdata.v1.ExchangeRefreshTokenResponse
-	1,  // 22: metaxisdata.v1.AuthService.CreateSSOState:output_type -> metaxisdata.v1.CreateSSOStateResponse
-	12, // 23: metaxisdata.v1.AuthService.CreateDeviceLogin:output_type -> metaxisdata.v1.CreateDeviceLoginResponse
-	14, // 24: metaxisdata.v1.AuthService.GetDeviceLogin:output_type -> metaxisdata.v1.DeviceLogin
-	20, // 25: metaxisdata.v1.AuthService.ApproveDeviceLogin:output_type -> google.protobuf.Empty
-	17, // 26: metaxisdata.v1.AuthService.ExchangeDeviceLogin:output_type -> metaxisdata.v1.ExchangeDeviceLoginResponse
-	18, // [18:27] is the sub-list for method output_type
-	9,  // [9:18] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	30, // 0: metaxisdata.v1.LoginResponse.user:type_name -> metaxisdata.v1.User
+	0,  // 1: metaxisdata.v1.StartOAuthRequest.intent:type_name -> metaxisdata.v1.OAuthIntent
+	31, // 2: metaxisdata.v1.StartOAuthResponse.expires_at:type_name -> google.protobuf.Timestamp
+	8,  // 3: metaxisdata.v1.CompleteOAuthResponse.login:type_name -> metaxisdata.v1.OAuthLoginOutcome
+	9,  // 4: metaxisdata.v1.CompleteOAuthResponse.connect:type_name -> metaxisdata.v1.OAuthConnectOutcome
+	10, // 5: metaxisdata.v1.CompleteOAuthResponse.test:type_name -> metaxisdata.v1.OAuthTestOutcome
+	30, // 6: metaxisdata.v1.OAuthLoginOutcome.user:type_name -> metaxisdata.v1.User
+	11, // 7: metaxisdata.v1.OAuthLoginOutcome.account_choice:type_name -> metaxisdata.v1.OAuthAccountChoice
+	32, // 8: metaxisdata.v1.OAuthConnectOutcome.external_account:type_name -> metaxisdata.v1.ExternalAccount
+	33, // 9: metaxisdata.v1.OAuthTestOutcome.user_info:type_name -> metaxisdata.v1.IdentityProviderUserInfo
+	34, // 10: metaxisdata.v1.OAuthAccountChoice.provider:type_name -> metaxisdata.v1.ExternalProvider
+	31, // 11: metaxisdata.v1.OAuthAccountChoice.expires_at:type_name -> google.protobuf.Timestamp
+	32, // 12: metaxisdata.v1.BindOAuthAccountToExistingResponse.external_account:type_name -> metaxisdata.v1.ExternalAccount
+	30, // 13: metaxisdata.v1.CreateAccountFromOAuthResponse.user:type_name -> metaxisdata.v1.User
+	1,  // 14: metaxisdata.v1.DeviceLogin.state:type_name -> metaxisdata.v1.DeviceLoginState
+	31, // 15: metaxisdata.v1.DeviceLogin.create_time:type_name -> google.protobuf.Timestamp
+	31, // 16: metaxisdata.v1.DeviceLogin.expire_time:type_name -> google.protobuf.Timestamp
+	30, // 17: metaxisdata.v1.DeviceLogin.approved_by:type_name -> metaxisdata.v1.User
+	1,  // 18: metaxisdata.v1.ExchangeDeviceLoginResponse.state:type_name -> metaxisdata.v1.DeviceLoginState
+	30, // 19: metaxisdata.v1.ExchangeDeviceLoginResponse.user:type_name -> metaxisdata.v1.User
+	2,  // 20: metaxisdata.v1.AuthService.Login:input_type -> metaxisdata.v1.LoginRequest
+	18, // 21: metaxisdata.v1.AuthService.Logout:input_type -> metaxisdata.v1.LogoutRequest
+	19, // 22: metaxisdata.v1.AuthService.Refresh:input_type -> metaxisdata.v1.RefreshRequest
+	21, // 23: metaxisdata.v1.AuthService.ExchangeRefreshToken:input_type -> metaxisdata.v1.ExchangeRefreshTokenRequest
+	4,  // 24: metaxisdata.v1.AuthService.StartOAuth:input_type -> metaxisdata.v1.StartOAuthRequest
+	6,  // 25: metaxisdata.v1.AuthService.CompleteOAuth:input_type -> metaxisdata.v1.CompleteOAuthRequest
+	12, // 26: metaxisdata.v1.AuthService.GetOAuthAccountChoice:input_type -> metaxisdata.v1.GetOAuthAccountChoiceRequest
+	13, // 27: metaxisdata.v1.AuthService.BindOAuthAccountToExisting:input_type -> metaxisdata.v1.BindOAuthAccountToExistingRequest
+	15, // 28: metaxisdata.v1.AuthService.CreateAccountFromOAuth:input_type -> metaxisdata.v1.CreateAccountFromOAuthRequest
+	17, // 29: metaxisdata.v1.AuthService.CancelOAuthAccountChoice:input_type -> metaxisdata.v1.CancelOAuthAccountChoiceRequest
+	23, // 30: metaxisdata.v1.AuthService.CreateDeviceLogin:input_type -> metaxisdata.v1.CreateDeviceLoginRequest
+	25, // 31: metaxisdata.v1.AuthService.GetDeviceLogin:input_type -> metaxisdata.v1.GetDeviceLoginRequest
+	27, // 32: metaxisdata.v1.AuthService.ApproveDeviceLogin:input_type -> metaxisdata.v1.ApproveDeviceLoginRequest
+	28, // 33: metaxisdata.v1.AuthService.ExchangeDeviceLogin:input_type -> metaxisdata.v1.ExchangeDeviceLoginRequest
+	3,  // 34: metaxisdata.v1.AuthService.Login:output_type -> metaxisdata.v1.LoginResponse
+	35, // 35: metaxisdata.v1.AuthService.Logout:output_type -> google.protobuf.Empty
+	20, // 36: metaxisdata.v1.AuthService.Refresh:output_type -> metaxisdata.v1.RefreshResponse
+	22, // 37: metaxisdata.v1.AuthService.ExchangeRefreshToken:output_type -> metaxisdata.v1.ExchangeRefreshTokenResponse
+	5,  // 38: metaxisdata.v1.AuthService.StartOAuth:output_type -> metaxisdata.v1.StartOAuthResponse
+	7,  // 39: metaxisdata.v1.AuthService.CompleteOAuth:output_type -> metaxisdata.v1.CompleteOAuthResponse
+	11, // 40: metaxisdata.v1.AuthService.GetOAuthAccountChoice:output_type -> metaxisdata.v1.OAuthAccountChoice
+	14, // 41: metaxisdata.v1.AuthService.BindOAuthAccountToExisting:output_type -> metaxisdata.v1.BindOAuthAccountToExistingResponse
+	16, // 42: metaxisdata.v1.AuthService.CreateAccountFromOAuth:output_type -> metaxisdata.v1.CreateAccountFromOAuthResponse
+	35, // 43: metaxisdata.v1.AuthService.CancelOAuthAccountChoice:output_type -> google.protobuf.Empty
+	24, // 44: metaxisdata.v1.AuthService.CreateDeviceLogin:output_type -> metaxisdata.v1.CreateDeviceLoginResponse
+	26, // 45: metaxisdata.v1.AuthService.GetDeviceLogin:output_type -> metaxisdata.v1.DeviceLogin
+	35, // 46: metaxisdata.v1.AuthService.ApproveDeviceLogin:output_type -> google.protobuf.Empty
+	29, // 47: metaxisdata.v1.AuthService.ExchangeDeviceLogin:output_type -> metaxisdata.v1.ExchangeDeviceLoginResponse
+	34, // [34:48] is the sub-list for method output_type
+	20, // [20:34] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_v1_auth_service_proto_init() }
@@ -1335,17 +2095,21 @@ func file_v1_auth_service_proto_init() {
 		return
 	}
 	file_v1_annotation_proto_init()
+	file_v1_external_account_service_proto_init()
+	file_v1_identity_types_proto_init()
 	file_v1_user_service_proto_init()
-	file_v1_auth_service_proto_msgTypes[2].OneofWrappers = []any{
-		(*IdentityProviderContext_Oauth2Context)(nil),
+	file_v1_auth_service_proto_msgTypes[5].OneofWrappers = []any{
+		(*CompleteOAuthResponse_Login)(nil),
+		(*CompleteOAuthResponse_Connect)(nil),
+		(*CompleteOAuthResponse_Test)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_auth_service_proto_rawDesc), len(file_v1_auth_service_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   17,
+			NumEnums:      2,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

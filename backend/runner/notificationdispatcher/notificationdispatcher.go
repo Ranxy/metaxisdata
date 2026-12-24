@@ -278,16 +278,16 @@ func (r *Runner) attempt(ctx context.Context, delivery *store.NotificationDelive
 	r.finish(ctx, delivery, storepb.NotificationDeliveryState_NOTIFICATION_DELIVERY_STATE_SENT, "", time.Now())
 }
 
-// userEmail resolves one audience user id to its address. A missing or deleted
-// account yields an empty address, which the resolver skips: the event's other
-// recipients still receive the message, and a deleted account's old address is
-// not mailed.
+// userEmail resolves one audience user id to its address. A missing, deleted or
+// placeholder-email account yields an empty address, which the resolver skips:
+// the event's other recipients still receive the message, and a generated OAuth
+// placeholder is never handed to SMTP.
 func (r *Runner) userEmail(ctx context.Context, userID int32) (string, error) {
 	user, err := r.store.GetUserByID(ctx, int(userID))
 	if err != nil {
 		return "", err
 	}
-	if user == nil || user.MemberDeleted {
+	if user == nil || user.MemberDeleted || user.EmailGenerated {
 		return "", nil
 	}
 	return user.Email, nil

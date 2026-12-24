@@ -310,7 +310,7 @@ func (s *Store) UpdateQualityAgentChannel(ctx context.Context, input *UpdateQual
 	// observes them; the user-level accounts survive for other channels.
 	if clearAliases {
 		now := time.Now().UTC()
-		if err := revokeImAliasesForChannelTx(ctx, tx, current.ID, now); err != nil {
+		if err := revokeExternalChannelIdentifiersTx(ctx, tx, current.ID, now); err != nil {
 			return nil, err
 		}
 		// The old app's owner direct-message binding names an external chat and

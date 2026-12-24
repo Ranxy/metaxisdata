@@ -2,11 +2,9 @@ package v1
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -15,7 +13,6 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/common/log"
 	"github.com/Ranxy/metaxisdata/backend/component/state"
 	"github.com/Ranxy/metaxisdata/backend/generated-go/v1/v1connect"
-	"github.com/Ranxy/metaxisdata/backend/plugin/idp/oauth2"
 
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/bcrypt"
@@ -53,6 +50,12 @@ type AuthService struct {
 	secret   string
 	profile  *config.Profile
 	stateCfg *state.State
+	// oauth is the slice of the store the OAuth sign-in paths use, so their tests
+	// can substitute a fake without a database. In production it is the store
+	// itself; nil means "use store".
+	oauth oauthStore
+	// now is the clock the OAuth handlers read. In production it is time.Now.
+	now func() time.Time
 }
 
 // NewAuthService creates a new AuthService.
@@ -62,46 +65,33 @@ func NewAuthService(store *store.Store, secret string, profile *config.Profile, 
 		secret:   secret,
 		profile:  profile,
 		stateCfg: stateCfg,
+		oauth:    store,
+		now:      time.Now,
 	}
 }
 
-// Login is the auth login method including SSO.
+// Login is the password sign-in method.
 func (s *AuthService) Login(ctx context.Context, req *connect.Request[v1pb.LoginRequest]) (*connect.Response[v1pb.LoginResponse], error) {
 	request := req.Msg
-	var loginUser *store.UserMessage
-	loginViaIDP := request.GetIdpName() != ""
 
 	response := &v1pb.LoginResponse{}
 	resp := connect.NewResponse(response)
-	var err error
-	if loginViaIDP {
-		var accountAdopted bool
-		loginUser, accountAdopted, err = s.getOrCreateUserWithIDP(ctx, request)
-		if err != nil {
-			return nil, err
-		}
-		// The client has to tell the user their password no longer works; the
-		// login that just adopted the account is the only moment we can reach
-		// them.
-		response.AccountAdopted = accountAdopted
-	} else {
-		// The source is the resolved client address, not the TCP peer: behind a
-		// proxy the peer is the proxy for every caller, which would let one client
-		// lock every account and would collapse all sources onto one budget. The
-		// same resolver the audit ledger uses keeps the two from disagreeing.
-		source := audit.BuildRequestMetadata(req.Header(), req.Peer().Addr, s.profile.TrustedProxies).GetIp()
-		if s.stateCfg.LoginLimiter.Blocked(request.Email, source, time.Now()) {
-			return nil, connect.NewError(connect.CodeResourceExhausted, errors.Errorf("too many failed login attempts, try again later"))
-		}
-		loginUser, err = s.getAndVerifyUser(ctx, request)
-		if err != nil {
-			s.stateCfg.LoginLimiter.RecordFailure(request.Email, source, time.Now())
-			return nil, err
-		}
-		s.stateCfg.LoginLimiter.ResetAccount(request.Email)
-		// Reset password restriction only works for end user with email & password login.
-		response.RequireResetPassword = s.needResetPassword(ctx, loginUser)
+	// The source is the resolved client address, not the TCP peer: behind a
+	// proxy the peer is the proxy for every caller, which would let one client
+	// lock every account and would collapse all sources onto one budget. The
+	// same resolver the audit ledger uses keeps the two from disagreeing.
+	source := audit.BuildRequestMetadata(req.Header(), req.Peer().Addr, s.profile.TrustedProxies).GetIp()
+	if s.stateCfg.LoginLimiter.Blocked(request.Email, source, time.Now()) {
+		return nil, connect.NewError(connect.CodeResourceExhausted, errors.Errorf("too many failed login attempts, try again later"))
 	}
+	loginUser, err := s.getAndVerifyUser(ctx, request)
+	if err != nil {
+		s.stateCfg.LoginLimiter.RecordFailure(request.Email, source, time.Now())
+		return nil, err
+	}
+	s.stateCfg.LoginLimiter.ResetAccount(request.Email)
+	// Reset password restriction only works for end user with email & password login.
+	response.RequireResetPassword = s.needResetPassword(ctx, loginUser)
 
 	if loginUser.MemberDeleted {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.Errorf("user has been deactivated by administrators"))
@@ -118,7 +108,7 @@ func (s *AuthService) Login(ctx context.Context, req *connect.Request[v1pb.Login
 	// disallow_password_signin covers every principal that authenticates with a
 	// password-style credential. A service account signs in with its access
 	// key, so exempting it was a policy bypass.
-	if !isWorkspaceAdmin && setting.DisallowPasswordSignin && !loginViaIDP {
+	if !isWorkspaceAdmin && setting.DisallowPasswordSignin {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.Errorf("password signin is disallowed"))
 	}
 	if !isWorkspaceAdmin && loginUser.Type == storepb.PrincipalType_END_USER {
@@ -264,33 +254,6 @@ func (s *AuthService) needResetPassword(ctx context.Context, user *store.UserMes
 	return false
 }
 
-// CreateSSOState issues a one-time OAuth2 state nonce. The client passes it to
-// the identity provider and then back with the login request. The Connect entry
-// budgets it per source and globally, because the cache holding these nonces is
-// bounded: an unlimited caller would evict the state of everyone mid-sign-in.
-func (s *AuthService) CreateSSOState(_ context.Context, _ *connect.Request[emptypb.Empty]) (*connect.Response[v1pb.CreateSSOStateResponse], error) {
-	state, err := common.RandomString(32)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, errors.Errorf("failed to generate the SSO state"))
-	}
-	s.stateCfg.SSOStateCache.Add(state, time.Now())
-	return connect.NewResponse(&v1pb.CreateSSOStateResponse{State: state}), nil
-}
-
-// consumeSSOState validates a state nonce and removes it: a state can be used
-// exactly once and only within state.SSOStateTTL.
-func (s *AuthService) consumeSSOState(nonce string) bool {
-	if nonce == "" {
-		return false
-	}
-	issuedAt, ok := s.stateCfg.SSOStateCache.Get(nonce)
-	if !ok {
-		return false
-	}
-	s.stateCfg.SSOStateCache.Remove(nonce)
-	return time.Since(issuedAt) <= state.SSOStateTTL
-}
-
 // Logout is the auth logout method.
 func (s *AuthService) Logout(ctx context.Context, req *connect.Request[v1pb.LogoutRequest]) (*connect.Response[emptypb.Empty], error) {
 	accessTokenStr, err := auth.GetTokenFromHeaders(req.Header())
@@ -394,204 +357,12 @@ func (s *AuthService) getAndVerifyUser(ctx context.Context, request *v1pb.LoginR
 	return user, nil
 }
 
-func (s *AuthService) getOrCreateUserWithIDP(ctx context.Context, request *v1pb.LoginRequest) (*store.UserMessage, bool, error) {
-	idpID, err := common.GetIdentityProviderID(request.IdpName)
-	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "failed to get identity provider ID"))
-	}
-	idp, err := s.store.GetIdentityProvider(ctx, &store.FindIdentityProviderMessage{
-		ResourceID: &idpID,
-	})
-	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get identity provider"))
-	}
-	if idp == nil {
-		return nil, false, connect.NewError(connect.CodeNotFound, errors.Errorf("identity provider not found"))
-	}
-
-	setting, err := s.store.GetWorkspaceGeneralSetting(ctx)
-	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get workspace setting"))
-	}
-	// For a provider an administrator has listed as trusting its own address
-	// claim, the address may stand in for the subject and a login may make an
-	// existing account with that address reachable through it.
-	allowEmailIdentity := slices.Contains(setting.GetSsoEmailIdentityIdps(), idpID)
-
-	var userInfo *storepb.IdentityProviderUserInfo
-	switch idp.Type {
-	case storepb.IdentityProviderType_OAUTH2:
-		oauth2Context := request.IdpContext.GetOauth2Context()
-		if oauth2Context == nil {
-			return nil, false, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing OAuth2 context"))
-		}
-		oauth2Config := idp.Config.GetOauth2Config()
-		if err := validateIDPSubjectMapping(oauth2Config.GetFieldMapping(), allowEmailIdentity); err != nil {
-			return nil, false, connect.NewError(connect.CodeFailedPrecondition, errors.Wrapf(err, "identity provider %q cannot resolve logins", idp.Title))
-		}
-		// The state binds the callback to the client that started the flow,
-		// which is what stops an attacker from completing a code exchange in
-		// someone else's browser (login CSRF / authorization code injection).
-		if !s.consumeSSOState(oauth2Context.State) {
-			return nil, false, connect.NewError(connect.CodePermissionDenied, errors.Errorf("invalid or expired OAuth2 state, request a new one first"))
-		}
-		oauth2IdentityProvider, err := oauth2.NewIdentityProvider(oauth2Config)
-		if err != nil {
-			return nil, false, connect.NewError(connect.CodeFailedPrecondition, errors.Wrapf(err, "failed to create new OAuth2 identity provider"))
-		}
-		if setting.ExternalUrl == "" {
-			return nil, false, connect.NewError(connect.CodeFailedPrecondition, errors.New("external URL is not configured: set it in the workspace general settings"))
-		}
-		redirectURL := fmt.Sprintf("%s/oauth/callback", setting.ExternalUrl)
-		token, err := oauth2IdentityProvider.ExchangeToken(ctx, redirectURL, oauth2Context.Code, oauth2Context.CodeVerifier)
-		if err != nil {
-			return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to exchange token"))
-		}
-		userInfo, _, err = oauth2IdentityProvider.UserInfo(ctx, token)
-		if err != nil {
-			return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to get user info"))
-		}
-	default:
-		return nil, false, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("identity provider type %s not supported", idp.Type.String()))
-	}
-	if userInfo == nil {
-		return nil, false, connect.NewError(connect.CodeNotFound, errors.Errorf("failed to get user info from identity provider %q", idp.Title))
-	}
-	if userInfo.Identifier == "" {
-		return nil, false, connect.NewError(connect.CodeInvalidArgument, errors.Errorf("missing identifier in user info from identity provider %q", idp.Title))
-	}
-	// The subject is the identity the account is bound to. The identifier — the
-	// email claim — is mutable, so by default a login must never resolve against
-	// it: that is how a member who registered (or moved to) someone else's
-	// address took over the account the real owner signed in with. The workspace
-	// can accept the address as an identity instead, which is what
-	// allowEmailIdentity carries; the switch is administrator-set and the
-	// identity provider it applies to is administrator-configured.
-	subject, err := idpLoginSubject(idp.Config.GetOauth2Config().GetFieldMapping(), userInfo, allowEmailIdentity)
-	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "identity provider %q", idp.Title))
-	}
-
-	boundUser, err := s.store.GetUserByIDPBinding(ctx, &store.IDPBinding{ResourceID: idpID, Subject: subject})
-	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find the user bound to identity provider %q", idp.Title))
-	}
-	if boundUser != nil {
-		// A deactivated account stays deactivated: restoring it is an explicit
-		// administrative decision, not a side effect of signing in. Its groups
-		// are left alone too — the login above refuses it before any of this
-		// matters.
-		if !boundUser.MemberDeleted && userInfo.HasGroups {
-			// Sync user groups with the identity provider.
-			// The userInfo.Groups is the groups that the user belongs to in the identity provider.
-			if err := s.syncUserGroups(ctx, boundUser, userInfo.Groups); err != nil {
-				return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to sync user groups"))
-			}
-		}
-		return boundUser, false, nil
-	}
-
-	// The userinfo's email comes from identity provider, it has to be converted to lower-case.
-	email := strings.ToLower(userInfo.Identifier)
-	if err := validateEmail(email); err != nil {
-		// If the email is invalid, we will try to use the domain and identifier to construct the email.
-		domain := extractDomain(idp.Domain)
-		if domain != "" {
-			email = strings.ToLower(fmt.Sprintf("%s@%s", email, domain))
-		} else {
-			return nil, false, connect.NewError(connect.CodeInvalidArgument, errors.Wrapf(err, "invalid email %q", userInfo.Identifier))
-		}
-	}
-	// If the email is still invalid, we will return an error.
-	if err := validateEmailWithDomains(ctx, s.store, email, false); err != nil {
-		return nil, false, err
-	}
-
-	// A deleted row is ignored: it cannot sign in, its address is free again
-	// (which is what the partial unique email index assumes), and refusing it
-	// would make the remedy — an administrator deletes the account that squats
-	// the address — impossible to carry out.
-	existedUser, err := s.store.GetActiveUserByEmail(ctx, email)
-	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to find user by email %s", email))
-	}
-	if existedUser != nil {
-		if !allowEmailIdentity {
-			return nil, false, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("email %s already belongs to an active account that is not linked to identity provider %q; an administrator has to move that account's address, or delete it, before this login can create the account", email, idp.Title))
-		}
-		// The workspace lists this provider as one whose address claim is its
-		// identity, and its configuration is administrator-written, so the login
-		// makes the account reachable through it instead of refusing. An account
-		// that had no provider binding is adopted: its password is voided, which
-		// also retires whatever sessions the previous holder had.
-		if existedUser.Type != storepb.PrincipalType_END_USER {
-			return nil, false, connect.NewError(connect.CodeFailedPrecondition, errors.Errorf("email %s belongs to a %s, which cannot sign in through an identity provider", email, existedUser.Type.String()))
-		}
-		passwordHash, err := randomPasswordHash()
-		if err != nil {
-			return nil, false, connect.NewError(connect.CodeInternal, err)
-		}
-		adopted, err := s.store.BindAccountForSSO(ctx, existedUser, &store.IDPBinding{ResourceID: idpID, Subject: subject}, passwordHash)
-		if err != nil {
-			if common.ErrorCode(err) == common.Conflict {
-				return nil, false, connect.NewError(connect.CodeFailedPrecondition, errors.Wrapf(err, "account %s; sign in again", email))
-			}
-			return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to bind user %d to identity provider %q", existedUser.ID, idp.Title))
-		}
-		if adopted {
-			slog.Warn("an SSO login adopted an existing account and invalidated its password",
-				slog.String("idp", idp.Title),
-				slog.Int("user_id", existedUser.ID),
-				slog.String("email", email))
-		}
-		// Re-read: the caller keeps the returned user, and the adoption just
-		// rewrote its profile, which is where the password change time lives.
-		if user, err := s.store.GetUserByID(ctx, existedUser.ID); err != nil {
-			return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to reload user %d after binding it", existedUser.ID))
-		} else if user != nil {
-			existedUser = user
-		}
-		if userInfo.HasGroups {
-			if err := s.syncUserGroups(ctx, existedUser, userInfo.Groups); err != nil {
-				return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to sync user groups"))
-			}
-		}
-		return existedUser, adopted, nil
-	}
-
-	// Create new user from identity provider. The password exists so the column
-	// stays a valid hash and is never disclosed: the account signs in through the
-	// provider. It is generated here rather than up front so that a login that is
-	// refused costs no bcrypt work.
-	passwordHash, err := randomPasswordHash()
-	if err != nil {
-		return nil, false, connect.NewError(connect.CodeInternal, err)
-	}
-	newUser, err := s.store.CreateUser(ctx, &store.UserMessage{
-		Name:         clampUserTitle(userInfo.DisplayName),
-		Email:        email,
-		Phone:        userInfo.Phone,
-		Type:         storepb.PrincipalType_END_USER,
-		PasswordHash: passwordHash,
-	}, &store.IDPBinding{ResourceID: idpID, Subject: subject})
-	if err != nil {
-		return nil, false, errors.Wrap(err, "failed to create user")
-	}
-	if userInfo.HasGroups {
-		// Sync user groups with the identity provider.
-		// The userInfo.Groups is the groups that the user belongs to in the identity provider.
-		if err := s.syncUserGroups(ctx, newUser, userInfo.Groups); err != nil {
-			return nil, false, connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to sync user groups"))
-		}
-	}
-	return newUser, false, nil
-}
-
 // syncUserGroups syncs the user groups with the given groups.
 // The given groups are the groups that the user belongs to in the identity provider.
 // Supported groups format: ["group1", "group2", ...], ["dev.example.com", ...]
 func (s *AuthService) syncUserGroups(ctx context.Context, user *store.UserMessage, groups []string) error {
-	groupMessageList, err := s.store.ListGroups(ctx, &store.FindGroupMessage{})
+	stores := s.oauthStore()
+	groupMessageList, err := stores.ListGroups(ctx, &store.FindGroupMessage{})
 	if err != nil {
 		return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to list groups"))
 	}
@@ -635,7 +406,7 @@ func (s *AuthService) syncUserGroups(ctx context.Context, user *store.UserMessag
 					return member.Member == common.FormatUserUID(user.ID)
 				})
 			}
-			if _, err := s.store.UpdateGroup(ctx, groupMessage.Email, &store.UpdateGroupMessage{
+			if _, err := stores.UpdateGroup(ctx, groupMessage.Email, &store.UpdateGroupMessage{
 				Payload: payload,
 			}); err != nil {
 				return connect.NewError(connect.CodeInternal, errors.Wrapf(err, "failed to update group %q", groupMessage.Email))

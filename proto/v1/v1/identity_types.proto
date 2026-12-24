@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package metaxisdata.v1;
+
+option go_package = "github.com/Ranxy/metaxisdata/backend/generated-go/v1";
+
+// FieldMapping names the claims that carry each field of an identity provider
+// user info response.
+message FieldMapping {
+  reserved 3;
+
+  // The claim holding the identifier, normally the address. Required.
+  string identifier = 1;
+
+  // The claim holding the display name. Optional; defaults to the identifier.
+  string display_name = 2;
+
+  // The claim holding the phone number. Optional.
+  string phone = 4;
+
+  // The claim holding the provider-assigned, immutable subject. Required: a
+  // login is bound to it, never to the mutable address claim.
+  string subject = 6;
+
+  // The claim holding group memberships. Optional. When set, each login syncs
+  // the account's group membership to the matching workspace groups.
+  string groups = 5;
+}
+
+// IdentityProviderUserInfo is the identity a login resolved from the claims.
+message IdentityProviderUserInfo {
+  reserved 3;
+
+  // The identifier claim, normally the address.
+  string identifier = 1;
+
+  // The subject claim: the value the external account is bound to.
+  string subject = 7;
+
+  // The display name.
+  string display_name = 2;
+
+  // The phone number.
+  string phone = 4;
+
+  // The group claims.
+  repeated string groups = 5;
+
+  // Whether the provider returned a group claim at all. Distinguishes "no
+  // groups" from "groups not configured", so an empty list does not clear a
+  // membership.
+  bool has_groups = 6;
+}
+
+enum OAuth2AuthStyle {
+  OAUTH2_AUTH_STYLE_UNSPECIFIED = 0;
+
+  // IN_PARAMS sends the "client_id" and "client_secret" in the POST body as
+  // application/x-www-form-urlencoded parameters.
+  IN_PARAMS = 1;
+
+  // IN_HEADER sends the client_id and client_secret using HTTP Basic
+  // Authorization, as described in the OAuth2 RFC 6749 section 2.3.1.
+  IN_HEADER = 2;
+}

@@ -626,7 +626,16 @@ type User struct {
 	// prose — the Explain SQL answer — is written in the language the user
 	// selected. The SPA records it when the user switches language; empty means
 	// never chosen, and server-side prose then falls back to en-US.
-	Language      string `protobuf:"bytes,16,opt,name=language,proto3" json:"language,omitempty"`
+	Language string `protobuf:"bytes,16,opt,name=language,proto3" json:"language,omitempty"`
+	// Whether the address is a non-deliverable placeholder generated for an OAuth
+	// account that did not return a usable email claim. The user may replace it
+	// with a real address; placeholder addresses are skipped by outbound email.
+	EmailGenerated bool `protobuf:"varint,18,opt,name=email_generated,json=emailGenerated,proto3" json:"email_generated,omitempty"`
+	// Whether the account has a usable password. FALSE for an OAuth-created
+	// account that has not set its first password yet: its password may then be
+	// set without presenting the current one, and the last-login guard does not
+	// count a password as a remaining sign-in method.
+	PasswordSet   bool `protobuf:"varint,19,opt,name=password_set,json=passwordSet,proto3" json:"password_set,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -752,6 +761,20 @@ func (x *User) GetLanguage() string {
 	return ""
 }
 
+func (x *User) GetEmailGenerated() bool {
+	if x != nil {
+		return x.EmailGenerated
+	}
+	return false
+}
+
+func (x *User) GetPasswordSet() bool {
+	if x != nil {
+		return x.PasswordSet
+	}
+	return false
+}
+
 type UserProfile struct {
 	state                  protoimpl.MessageState `protogen:"open.v1"`
 	LastLoginTime          *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=last_login_time,json=lastLoginTime,proto3" json:"last_login_time,omitempty"`
@@ -839,7 +862,7 @@ const file_v1_user_service_proto_rawDesc = "" +
 	"\x10metaxisdata/UserR\x04name\"C\n" +
 	"\x13UndeleteUserRequest\x12,\n" +
 	"\x04name\x18\x01 \x01(\tB\x18\xe0A\x02\xfaA\x12\n" +
-	"\x10metaxisdata/UserR\x04name\"\x92\x04\n" +
+	"\x10metaxisdata/UserR\x04name\"\xe8\x04\n" +
 	"\x04User\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x03R\x04name\x12+\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x15.metaxisdata.v1.StateR\x05state\x12\x14\n" +
@@ -854,7 +877,9 @@ const file_v1_user_service_proto_rawDesc = "" +
 	"\x06groups\x18\x0e \x03(\tB\x03\xe0A\x03R\x06groups\x12%\n" +
 	"\vpermissions\x18\x0f \x03(\tB\x03\xe0A\x03R\vpermissions\x122\n" +
 	"\x12scoped_permissions\x18\x11 \x03(\tB\x03\xe0A\x03R\x11scopedPermissions\x12\x1a\n" +
-	"\blanguage\x18\x10 \x01(\tR\blanguage:#\xeaA \n" +
+	"\blanguage\x18\x10 \x01(\tR\blanguage\x12,\n" +
+	"\x0femail_generated\x18\x12 \x01(\bB\x03\xe0A\x03R\x0eemailGenerated\x12&\n" +
+	"\fpassword_set\x18\x13 \x01(\bB\x03\xe0A\x03R\vpasswordSet:#\xeaA \n" +
 	"\x10metaxisdata/User\x12\fusers/{user}J\x04\b\v\x10\fR\x0erecovery_codes\"\xb6\x01\n" +
 	"\vUserProfile\x12B\n" +
 	"\x0flast_login_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\rlastLoginTime\x12U\n" +

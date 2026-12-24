@@ -58,12 +58,6 @@ const (
 	// AgentChannelServiceUnbindQualityAgentChannelProcedure is the fully-qualified name of the
 	// AgentChannelService's UnbindQualityAgentChannel RPC.
 	AgentChannelServiceUnbindQualityAgentChannelProcedure = "/metaxisdata.v1.AgentChannelService/UnbindQualityAgentChannel"
-	// AgentChannelServiceCreateQualityAgentLinkCodeProcedure is the fully-qualified name of the
-	// AgentChannelService's CreateQualityAgentLinkCode RPC.
-	AgentChannelServiceCreateQualityAgentLinkCodeProcedure = "/metaxisdata.v1.AgentChannelService/CreateQualityAgentLinkCode"
-	// AgentChannelServiceUnlinkQualityAgentIdentityProcedure is the fully-qualified name of the
-	// AgentChannelService's UnlinkQualityAgentIdentity RPC.
-	AgentChannelServiceUnlinkQualityAgentIdentityProcedure = "/metaxisdata.v1.AgentChannelService/UnlinkQualityAgentIdentity"
 	// AgentChannelServiceListQualityAgentGroupBindingsProcedure is the fully-qualified name of the
 	// AgentChannelService's ListQualityAgentGroupBindings RPC.
 	AgentChannelServiceListQualityAgentGroupBindingsProcedure = "/metaxisdata.v1.AgentChannelService/ListQualityAgentGroupBindings"
@@ -111,18 +105,6 @@ type AgentChannelServiceClient interface {
 	// bindings and cancels pending outbound messages. The agent's owner or an
 	// administrator may unbind.
 	UnbindQualityAgentChannel(context.Context, *connect.Request[v1.UnbindQualityAgentChannelRequest]) (*connect.Response[v1.QualityAgentChannel], error)
-	// Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
-	// wrapper creates a provider-level code narrowed to this channel and issuer.
-	// The caller sends "link <code>" to the channel bot in a direct message.
-	//
-	// Deprecated: do not use.
-	CreateQualityAgentLinkCode(context.Context, *connect.Request[v1.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1.QualityAgentLinkCode], error)
-	// Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
-	// account-level: it removes every channel alias of the caller's account
-	// recognized on this channel, so other channels lose recognition too.
-	//
-	// Deprecated: do not use.
-	UnlinkQualityAgentIdentity(context.Context, *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error)
 	// List the group chats bound to one agent. The owner or an administrator may
 	// list; pending bindings never process messages.
 	ListQualityAgentGroupBindings(context.Context, *connect.Request[v1.ListQualityAgentGroupBindingsRequest]) (*connect.Response[v1.ListQualityAgentGroupBindingsResponse], error)
@@ -203,18 +185,6 @@ func NewAgentChannelServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(agentChannelServiceMethods.ByName("UnbindQualityAgentChannel")),
 			connect.WithClientOptions(opts...),
 		),
-		createQualityAgentLinkCode: connect.NewClient[v1.CreateQualityAgentLinkCodeRequest, v1.QualityAgentLinkCode](
-			httpClient,
-			baseURL+AgentChannelServiceCreateQualityAgentLinkCodeProcedure,
-			connect.WithSchema(agentChannelServiceMethods.ByName("CreateQualityAgentLinkCode")),
-			connect.WithClientOptions(opts...),
-		),
-		unlinkQualityAgentIdentity: connect.NewClient[v1.UnlinkQualityAgentIdentityRequest, emptypb.Empty](
-			httpClient,
-			baseURL+AgentChannelServiceUnlinkQualityAgentIdentityProcedure,
-			connect.WithSchema(agentChannelServiceMethods.ByName("UnlinkQualityAgentIdentity")),
-			connect.WithClientOptions(opts...),
-		),
 		listQualityAgentGroupBindings: connect.NewClient[v1.ListQualityAgentGroupBindingsRequest, v1.ListQualityAgentGroupBindingsResponse](
 			httpClient,
 			baseURL+AgentChannelServiceListQualityAgentGroupBindingsProcedure,
@@ -264,8 +234,6 @@ type agentChannelServiceClient struct {
 	testQualityAgentChannel         *connect.Client[v1.TestQualityAgentChannelRequest, v1.QualityAgentChannel]
 	bindQualityAgentChannel         *connect.Client[v1.BindQualityAgentChannelRequest, v1.QualityAgentChannel]
 	unbindQualityAgentChannel       *connect.Client[v1.UnbindQualityAgentChannelRequest, v1.QualityAgentChannel]
-	createQualityAgentLinkCode      *connect.Client[v1.CreateQualityAgentLinkCodeRequest, v1.QualityAgentLinkCode]
-	unlinkQualityAgentIdentity      *connect.Client[v1.UnlinkQualityAgentIdentityRequest, emptypb.Empty]
 	listQualityAgentGroupBindings   *connect.Client[v1.ListQualityAgentGroupBindingsRequest, v1.ListQualityAgentGroupBindingsResponse]
 	getQualityAgentGroupBinding     *connect.Client[v1.GetQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding]
 	approveQualityAgentGroupBinding *connect.Client[v1.ApproveQualityAgentGroupBindingRequest, v1.QualityAgentGroupBinding]
@@ -312,20 +280,6 @@ func (c *agentChannelServiceClient) BindQualityAgentChannel(ctx context.Context,
 // UnbindQualityAgentChannel calls metaxisdata.v1.AgentChannelService.UnbindQualityAgentChannel.
 func (c *agentChannelServiceClient) UnbindQualityAgentChannel(ctx context.Context, req *connect.Request[v1.UnbindQualityAgentChannelRequest]) (*connect.Response[v1.QualityAgentChannel], error) {
 	return c.unbindQualityAgentChannel.CallUnary(ctx, req)
-}
-
-// CreateQualityAgentLinkCode calls metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode.
-//
-// Deprecated: do not use.
-func (c *agentChannelServiceClient) CreateQualityAgentLinkCode(ctx context.Context, req *connect.Request[v1.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1.QualityAgentLinkCode], error) {
-	return c.createQualityAgentLinkCode.CallUnary(ctx, req)
-}
-
-// UnlinkQualityAgentIdentity calls metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity.
-//
-// Deprecated: do not use.
-func (c *agentChannelServiceClient) UnlinkQualityAgentIdentity(ctx context.Context, req *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
-	return c.unlinkQualityAgentIdentity.CallUnary(ctx, req)
 }
 
 // ListQualityAgentGroupBindings calls
@@ -391,18 +345,6 @@ type AgentChannelServiceHandler interface {
 	// bindings and cancels pending outbound messages. The agent's owner or an
 	// administrator may unbind.
 	UnbindQualityAgentChannel(context.Context, *connect.Request[v1.UnbindQualityAgentChannelRequest]) (*connect.Response[v1.QualityAgentChannel], error)
-	// Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
-	// wrapper creates a provider-level code narrowed to this channel and issuer.
-	// The caller sends "link <code>" to the channel bot in a direct message.
-	//
-	// Deprecated: do not use.
-	CreateQualityAgentLinkCode(context.Context, *connect.Request[v1.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1.QualityAgentLinkCode], error)
-	// Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
-	// account-level: it removes every channel alias of the caller's account
-	// recognized on this channel, so other channels lose recognition too.
-	//
-	// Deprecated: do not use.
-	UnlinkQualityAgentIdentity(context.Context, *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error)
 	// List the group chats bound to one agent. The owner or an administrator may
 	// list; pending bindings never process messages.
 	ListQualityAgentGroupBindings(context.Context, *connect.Request[v1.ListQualityAgentGroupBindingsRequest]) (*connect.Response[v1.ListQualityAgentGroupBindingsResponse], error)
@@ -479,18 +421,6 @@ func NewAgentChannelServiceHandler(svc AgentChannelServiceHandler, opts ...conne
 		connect.WithSchema(agentChannelServiceMethods.ByName("UnbindQualityAgentChannel")),
 		connect.WithHandlerOptions(opts...),
 	)
-	agentChannelServiceCreateQualityAgentLinkCodeHandler := connect.NewUnaryHandler(
-		AgentChannelServiceCreateQualityAgentLinkCodeProcedure,
-		svc.CreateQualityAgentLinkCode,
-		connect.WithSchema(agentChannelServiceMethods.ByName("CreateQualityAgentLinkCode")),
-		connect.WithHandlerOptions(opts...),
-	)
-	agentChannelServiceUnlinkQualityAgentIdentityHandler := connect.NewUnaryHandler(
-		AgentChannelServiceUnlinkQualityAgentIdentityProcedure,
-		svc.UnlinkQualityAgentIdentity,
-		connect.WithSchema(agentChannelServiceMethods.ByName("UnlinkQualityAgentIdentity")),
-		connect.WithHandlerOptions(opts...),
-	)
 	agentChannelServiceListQualityAgentGroupBindingsHandler := connect.NewUnaryHandler(
 		AgentChannelServiceListQualityAgentGroupBindingsProcedure,
 		svc.ListQualityAgentGroupBindings,
@@ -545,10 +475,6 @@ func NewAgentChannelServiceHandler(svc AgentChannelServiceHandler, opts ...conne
 			agentChannelServiceBindQualityAgentChannelHandler.ServeHTTP(w, r)
 		case AgentChannelServiceUnbindQualityAgentChannelProcedure:
 			agentChannelServiceUnbindQualityAgentChannelHandler.ServeHTTP(w, r)
-		case AgentChannelServiceCreateQualityAgentLinkCodeProcedure:
-			agentChannelServiceCreateQualityAgentLinkCodeHandler.ServeHTTP(w, r)
-		case AgentChannelServiceUnlinkQualityAgentIdentityProcedure:
-			agentChannelServiceUnlinkQualityAgentIdentityHandler.ServeHTTP(w, r)
 		case AgentChannelServiceListQualityAgentGroupBindingsProcedure:
 			agentChannelServiceListQualityAgentGroupBindingsHandler.ServeHTTP(w, r)
 		case AgentChannelServiceGetQualityAgentGroupBindingProcedure:
@@ -600,14 +526,6 @@ func (UnimplementedAgentChannelServiceHandler) BindQualityAgentChannel(context.C
 
 func (UnimplementedAgentChannelServiceHandler) UnbindQualityAgentChannel(context.Context, *connect.Request[v1.UnbindQualityAgentChannelRequest]) (*connect.Response[v1.QualityAgentChannel], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.UnbindQualityAgentChannel is not implemented"))
-}
-
-func (UnimplementedAgentChannelServiceHandler) CreateQualityAgentLinkCode(context.Context, *connect.Request[v1.CreateQualityAgentLinkCodeRequest]) (*connect.Response[v1.QualityAgentLinkCode], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.CreateQualityAgentLinkCode is not implemented"))
-}
-
-func (UnimplementedAgentChannelServiceHandler) UnlinkQualityAgentIdentity(context.Context, *connect.Request[v1.UnlinkQualityAgentIdentityRequest]) (*connect.Response[emptypb.Empty], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.AgentChannelService.UnlinkQualityAgentIdentity is not implemented"))
 }
 
 func (UnimplementedAgentChannelServiceHandler) ListQualityAgentGroupBindings(context.Context, *connect.Request[v1.ListQualityAgentGroupBindingsRequest]) (*connect.Response[v1.ListQualityAgentGroupBindingsResponse], error) {

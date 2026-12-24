@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -30,13 +31,6 @@ type FindUserMessage struct {
 	// ExcludeQualityAgents drops principals that back a built-in quality agent:
 	// they are internal IAM/audit actors, not people an operator manages.
 	ExcludeQualityAgents bool
-}
-
-// IDPBinding identifies the identity provider subject an account may sign in
-// with. It is the identity an SSO login resolves against; the email is not.
-type IDPBinding struct {
-	ResourceID string
-	Subject    string
 }
 
 // UpdateUserMessage is the message to update a user.
@@ -69,6 +63,13 @@ type UserMessage struct {
 	CreatedAt time.Time
 	// The group email list
 	Groups []string
+	// EmailGenerated reports whether Email is a non-deliverable placeholder
+	// generated for an OAuth account that returned no usable email claim.
+	EmailGenerated bool
+	// PasswordSet reports whether the account has a password the user chose.
+	// An OAuth-created account starts false and may set its first password
+	// without proving a current one. The database default is true.
+	PasswordSet bool
 }
 
 type UserStat struct {
@@ -155,17 +156,12 @@ func (s *Store) GetActiveUserByEmail(ctx context.Context, email string) (*UserMe
 	return s.getUser(ctx, &FindUserMessage{Email: &email})
 }
 
-// GetUserByIDPBinding gets the user an identity provider subject is bound to. The
-// binding is what an SSO login resolves against: a user who changed their email at
-// the provider keeps the same account, and nobody can claim it by taking the
-// address first. Soft-deleted rows are returned too, so that signing in cannot
-// resurrect a deactivated account.
-func (s *Store) GetUserByIDPBinding(ctx context.Context, binding *IDPBinding) (*UserMessage, error) {
-	userID, found, err := s.idpBindingOwner(ctx, s.GetDB(), binding)
-	if err != nil || !found {
-		return nil, err
-	}
-	return s.GetUserByID(ctx, userID)
+// GetActiveEndUserByEmail gets an active end user by email. A soft-deleted row
+// or a service account at that address is not returned, so an OAuth login can
+// tell a claimable address from one that belongs to something else.
+func (s *Store) GetActiveEndUserByEmail(ctx context.Context, email string) (*UserMessage, error) {
+	endUser := storepb.PrincipalType_END_USER
+	return s.getUser(ctx, &FindUserMessage{Email: &email, Type: &endUser})
 }
 
 // userEmailCacheKey normalizes an email the same way listUserImpl does, so a
@@ -305,6 +301,8 @@ func listUserImpl(ctx context.Context, q Queryer, find *FindUserMessage) ([]*Use
 		principal.phone,
 		principal.profile,
 		principal.created_at,
+		principal.email_generated,
+		principal.password_set,
 		user_groups.groups
 	FROM principal
 	INNER JOIN user_groups ON principal.id = user_groups.user_id
@@ -340,6 +338,8 @@ func listUserImpl(ctx context.Context, q Queryer, find *FindUserMessage) ([]*Use
 			&userMessage.Phone,
 			&profileBytes,
 			&userMessage.CreatedAt,
+			&userMessage.EmailGenerated,
+			&userMessage.PasswordSet,
 			&groups,
 		); err != nil {
 			return nil, err
@@ -370,21 +370,34 @@ func listUserImpl(ctx context.Context, q Queryer, find *FindUserMessage) ([]*Use
 // concurrent registrations cannot both be elected as the first workspace admin.
 const createEndUserAdvisoryLockKey int64 = 0x6d65746178697301
 
+// CreateUserOption customizes one account creation.
+type CreateUserOption func(*createUserOptions)
+
+type createUserOptions struct {
+	skipFirstAdmin bool
+}
+
+// WithSkipFirstAdmin stops CreateUser from electing the first end user as the
+// workspace admin. OAuth account creation uses it: the first administrator is
+// always a local registration, and an OAuth login must never become one.
+func WithSkipFirstAdmin() CreateUserOption {
+	return func(options *createUserOptions) {
+		options.skipFirstAdmin = true
+	}
+}
+
 // CreateUser creates an user.
 //
 // When the new user is an end user and there is no other active end user, the
 // user is granted the workspace admin role in the same transaction. This is
 // what bootstraps a fresh workspace, and doing it atomically prevents a
 // concurrent registration from also being elected admin.
-//
-// A binding makes the account reachable through an identity provider subject; it
-// is written in the same transaction, because an SSO account without one could
-// not sign in again. Password accounts pass nil.
-func (s *Store) CreateUser(ctx context.Context, create *UserMessage, binding *IDPBinding) (*UserMessage, error) {
-	// Double check the passing-in emails.
-	// We use lower-case for emails.
-	if create.Email != strings.ToLower(create.Email) {
-		return nil, errors.Errorf("emails must be lower-case when they are passed into store")
+func (s *Store) CreateUser(ctx context.Context, create *UserMessage, options ...CreateUserOption) (*UserMessage, error) {
+	opts := createUserOptions{}
+	for _, option := range options {
+		if option != nil {
+			option(&opts)
+		}
 	}
 
 	tx, err := s.GetDB().BeginTx(ctx, nil)
@@ -397,8 +410,33 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage, binding *ID
 		return nil, err
 	}
 
+	user, err := s.insertUserTx(ctx, tx, create, opts.skipFirstAdmin)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	s.policyCache.Remove(getPolicyCacheKey(storepb.Policy_WORKSPACE, "", storepb.Policy_IAM))
+
+	s.userIDCache.Add(user.ID, user)
+	s.userEmailCache.Add(user.Email, user)
+	return user, nil
+}
+
+// insertUserTx inserts one principal row inside the caller's transaction and
+// elects the first end user as workspace admin unless skipFirstAdmin is set.
+// The caller owns the transaction.
+func (s *Store) insertUserTx(ctx context.Context, tx *sql.Tx, create *UserMessage, skipFirstAdmin bool) (*UserMessage, error) {
+	// Double check the passing-in emails.
+	// We use lower-case for emails.
+	if create.Email != strings.ToLower(create.Email) {
+		return nil, errors.Errorf("emails must be lower-case when they are passed into store")
+	}
+
 	activeEndUserCount := 0
-	if create.Type == storepb.PrincipalType_END_USER {
+	if create.Type == storepb.PrincipalType_END_USER && !skipFirstAdmin {
 		if err := tx.QueryRowContext(ctx, `
 			SELECT COUNT(*)
 			FROM principal
@@ -417,8 +455,14 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage, binding *ID
 		return nil, err
 	}
 
-	set := []string{"email", "name", "type", "password_hash", "phone", "profile"}
-	args := []any{create.Email, create.Name, create.Type.String(), create.PasswordHash, create.Phone, profileBytes}
+	// A principal created without a password (a service account, an OAuth
+	// account whose password is a random placeholder) has no password the user
+	// chose. Any non-empty hash counts as a set password unless the caller
+	// explicitly says otherwise.
+	passwordSet := create.PasswordSet || create.PasswordHash != ""
+
+	set := []string{"email", "name", "type", "password_hash", "phone", "profile", "email_generated", "password_set"}
+	args := []any{create.Email, create.Name, create.Type.String(), create.PasswordHash, create.Phone, profileBytes, create.EmailGenerated, passwordSet}
 	placeholder := []string{}
 	for index := range set {
 		placeholder = append(placeholder, fmt.Sprintf("$%d", index+1))
@@ -442,13 +486,7 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage, binding *ID
 		return nil, err
 	}
 
-	if binding != nil {
-		if err := insertIDPBinding(ctx, tx, userID, binding); err != nil {
-			return nil, err
-		}
-	}
-
-	if create.Type == storepb.PrincipalType_END_USER && activeEndUserCount == 0 {
+	if create.Type == storepb.PrincipalType_END_USER && !skipFirstAdmin && activeEndUserCount == 0 {
 		if err := s.patchWorkspaceIamPolicyImpl(ctx, tx, &PatchIamPolicyMessage{
 			Member: common.FormatUserUID(userID),
 			Roles:  []string{common.FormatRole(common.WorkspaceAdmin)},
@@ -457,25 +495,18 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage, binding *ID
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
-	s.policyCache.Remove(getPolicyCacheKey(storepb.Policy_WORKSPACE, "", storepb.Policy_IAM))
-
-	user := &UserMessage{
-		ID:           userID,
-		Email:        create.Email,
-		Name:         create.Name,
-		Type:         create.Type,
-		PasswordHash: create.PasswordHash,
-		Phone:        create.Phone,
-		CreatedAt:    create.CreatedAt,
-		Profile:      create.Profile,
-	}
-	s.userIDCache.Add(user.ID, user)
-	s.userEmailCache.Add(user.Email, user)
-	return user, nil
+	return &UserMessage{
+		ID:             userID,
+		Email:          create.Email,
+		Name:           create.Name,
+		Type:           create.Type,
+		PasswordHash:   create.PasswordHash,
+		Phone:          create.Phone,
+		CreatedAt:      create.CreatedAt,
+		Profile:        create.Profile,
+		EmailGenerated: create.EmailGenerated,
+		PasswordSet:    passwordSet,
+	}, nil
 }
 
 // profileAssignments returns the SET fragments and arguments that persist the
@@ -523,12 +554,20 @@ func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch 
 	}
 	if v := patch.Email; v != nil {
 		principalSet, principalArgs = append(principalSet, fmt.Sprintf("email = $%d", len(principalArgs)+1)), append(principalArgs, strings.ToLower(*v))
+		if !strings.EqualFold(*v, currentUser.Email) {
+			// A real address replaces a generated placeholder: the flag marks the
+			// current value, so changing it clears the flag.
+			principalSet = append(principalSet, "email_generated = FALSE")
+		}
 	}
 	if v := patch.Name; v != nil {
 		principalSet, principalArgs = append(principalSet, fmt.Sprintf("name = $%d", len(principalArgs)+1)), append(principalArgs, *v)
 	}
 	if v := patch.PasswordHash; v != nil {
 		principalSet, principalArgs = append(principalSet, fmt.Sprintf("password_hash = $%d", len(principalArgs)+1)), append(principalArgs, *v)
+		// A user who sets their first password, or rotates one, now has a password
+		// they chose; the last-login guard may rely on it.
+		principalSet = append(principalSet, "password_set = TRUE")
 		// Clone: patch.Profile (or currentUser.Profile) may be the shared cache
 		// entry. The change time is stamped even when the caller sends a profile
 		// in the same patch, otherwise it would be silently lost.
@@ -574,13 +613,13 @@ func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch 
 		}
 		return nil, err
 	}
-	// A soft-deleted account must not leave a live IM binding behind: Undelete
-	// restores the principal (and its owner pointer) but never the IM accounts,
-	// aliases, unused link codes or owner direct-message bindings. Doing this in
-	// the same transaction means a failed revocation cannot commit a delete that
-	// Undelete would turn back into a live link.
+	// A soft-deleted account must not leave live external identities behind:
+	// Undelete restores the principal (and its owner pointer) but never the
+	// recognition or channel identifiers. Doing this in the same transaction means
+	// a failed revocation cannot commit a delete that Undelete would turn back into
+	// a live recognition.
 	if patch.Delete != nil && *patch.Delete {
-		if err := RevokeImAccountsForPrincipalTx(ctx, tx, int32(currentUser.ID), time.Now().UTC()); err != nil {
+		if err := RevokeExternalIdentitiesForPrincipalTx(ctx, tx, int32(currentUser.ID), time.Now().UTC()); err != nil {
 			return nil, err
 		}
 	}
@@ -590,6 +629,9 @@ func (s *Store) UpdateUser(ctx context.Context, currentUser *UserMessage, patch 
 	}
 
 	s.userEmailCache.Remove(currentUser.Email)
+	if patch.Email != nil {
+		s.userEmailCache.Remove(strings.ToLower(*patch.Email))
+	}
 	s.userIDCache.Remove(currentUser.ID)
 	user, err := s.GetUserByID(ctx, currentUser.ID)
 	if err != nil {

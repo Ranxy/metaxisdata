@@ -32,7 +32,7 @@ var connectLongUnaryMethods = map[string]time.Duration{
 	v1connect.InstanceServiceUpdateInstanceProcedure:   connectLongUnaryTimeout,
 	v1connect.InstanceServiceCreateDataSourceProcedure: connectLongUnaryTimeout,
 	v1connect.InstanceServiceUpdateDataSourceProcedure: connectLongUnaryTimeout,
-	// Two sequential 30s exchanges with the identity provider land exactly on the
-	// default ceiling.
-	v1connect.IdentityProviderServiceTestIdentityProviderProcedure: connectLongUnaryTimeout,
+	// Two sequential 30s exchanges with the identity provider (token and user
+	// info) land exactly on the default ceiling.
+	v1connect.AuthServiceCompleteOAuthProcedure: connectLongUnaryTimeout,
 }

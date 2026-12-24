@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Ranxy/metaxisdata/backend/component/imidentity"
+	"github.com/Ranxy/metaxisdata/backend/component/externalidentity"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	ch "github.com/Ranxy/metaxisdata/backend/plugin/channel"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -20,7 +20,7 @@ type ImLinkAuditEvent struct {
 	WorkspaceID       string
 	PrincipalID       int32
 	AccountResourceID string
-	Provider          storepb.ImProvider
+	Provider          storepb.ExternalProvider
 }
 
 // ImLinkAuditor records a completed link. DataQualityService implements it;
@@ -29,19 +29,16 @@ type ImLinkAuditor interface {
 	RecordImLinkAudit(ctx context.Context, event ImLinkAuditEvent) error
 }
 
-func imSenderForMessage(channel *store.QualityAgentChannelMessage, message *ch.MessageEvent, issuer string) imidentity.Sender {
+func imSenderForMessage(channel *store.QualityAgentChannelMessage, message *ch.MessageEvent, issuer string) externalidentity.Sender {
 	return imSenderForOpenID(channel, message.Sender.ChannelLocalID, message.Sender.Key.Subject, issuer)
 }
 
-func imSenderForOpenID(channel *store.QualityAgentChannelMessage, openID, unionID, issuer string) imidentity.Sender {
-	provider := imidentity.ProviderFromChannel(channel.Provider)
-	return imidentity.Sender{
-		Key: imidentity.IdentityKey{
-			Provider: provider,
-			Issuer:   strings.TrimSpace(issuer),
-			Subject:  strings.TrimSpace(unionID),
-		},
-		AliasKind: imidentity.AliasKindOpenID,
+func imSenderForOpenID(channel *store.QualityAgentChannelMessage, openID, unionID, issuer string) externalidentity.Sender {
+	return externalidentity.Sender{
+		Provider:  externalidentity.ProviderFromChannel(channel.Provider),
+		Issuer:    strings.TrimSpace(issuer),
+		Subject:   strings.TrimSpace(unionID),
+		AliasKind: externalidentity.AliasKindOpenID,
 		Alias:     strings.TrimSpace(openID),
 	}
 }
@@ -130,31 +127,20 @@ func adapterCapabilities(adapter ch.Adapter) ch.Capabilities {
 }
 
 // imProviderLabel is the user-facing provider name. A compiled-in channel
-// adapter supplies its own label; providers that exist only as an identity
-// vocabulary (no channel runtime yet) keep the label below.
-func imProviderLabel(provider storepb.ImProvider) string {
-	if provider != storepb.ImProvider_IM_PROVIDER_UNSPECIFIED {
-		name := strings.TrimPrefix(provider.String(), "IM_PROVIDER_")
-		if name != "" && name != provider.String() {
-			if registration, ok := ch.Lookup(ch.Provider(strings.ToLower(name))); ok && registration.Label != "" {
-				return registration.Label
-			}
-		}
-	}
+// adapter supplies its own label; the generic identity provider has no channel
+// runtime and keeps the label below.
+func imProviderLabel(provider storepb.ExternalProvider) string {
 	switch provider {
-	case storepb.ImProvider_IM_PROVIDER_FEISHU:
+	case storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU:
+		if registration, ok := ch.Lookup(ch.ProviderFeishu); ok && registration.Label != "" {
+			return registration.Label
+		}
 		return "Feishu"
-	case storepb.ImProvider_IM_PROVIDER_DINGTALK:
-		return "DingTalk"
-	case storepb.ImProvider_IM_PROVIDER_WECOM:
-		return "WeCom"
-	case storepb.ImProvider_IM_PROVIDER_SLACK:
-		return "Slack"
-	case storepb.ImProvider_IM_PROVIDER_MSTEAMS:
-		return "Microsoft Teams"
-	case storepb.ImProvider_IM_PROVIDER_UNSPECIFIED:
-		return "IM"
+	case storepb.ExternalProvider_EXTERNAL_PROVIDER_IDP:
+		return "identity provider"
+	case storepb.ExternalProvider_EXTERNAL_PROVIDER_UNSPECIFIED:
+		return "external"
 	default:
-		return "IM"
+		return "external"
 	}
 }

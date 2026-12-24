@@ -48,6 +48,12 @@ var anonymousAuditedMethods = map[string]func(*ThrottleInterceptor) *state.Windo
 	v1connect.UserServiceCreateUserProcedure: func(in *ThrottleInterceptor) *state.WindowLimiter {
 		return in.stateCfg.CreateUserRequestLimiter
 	},
+	v1connect.AuthServiceCompleteOAuthProcedure: func(in *ThrottleInterceptor) *state.WindowLimiter {
+		return in.stateCfg.OAuthStartRequestLimiter
+	},
+	v1connect.AuthServiceCreateAccountFromOAuthProcedure: func(in *ThrottleInterceptor) *state.WindowLimiter {
+		return in.stateCfg.CreateUserRequestLimiter
+	},
 }
 
 // No anonymous audited method may be budgeted inside its handler: the audit

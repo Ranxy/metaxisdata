@@ -80,26 +80,18 @@ export const useAuthStore = defineStore("auth", {
     },
 
     /**
-     * Completes a login through an identity provider. The account is resolved by
-     * the provider subject server-side, so there is no email or password to send:
-     * only the authorization code, the nonce the flow was bound to, and the PKCE
-     * verifier.
+     * The session a login establishes, applied identically however the user
+     * proved who they are: password login, an OAuth login outcome, or an account
+     * created from a pending OAuth identity. Only the password path can force a
+     * reset, so the other callers omit that flag.
      */
-    async loginWithSSO(context: authApi.SSOLoginContext) {
-      this.isLoading = true;
-      try {
-        return this.adoptLoginResponse(await authApi.login("", "", context));
-      } finally {
-        this.isLoading = false;
-      }
-    },
-
-    // The session a login establishes, applied identically however the user
-    // proved who they are.
-    adoptLoginResponse(response: Awaited<ReturnType<typeof authApi.login>>) {
+    adoptLoginResponse(response: {
+      user?: User;
+      requireResetPassword?: boolean;
+    }) {
       this.user = response.user ?? null;
       this.isAuthenticated = true;
-      this.requireResetPassword = response.requireResetPassword;
+      this.requireResetPassword = response.requireResetPassword ?? false;
       // The login response has no permissions; ensurePermissionsLoaded()
       // resolves them once the caller enters an authenticated page.
       this.permissionsLoaded = false;

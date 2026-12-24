@@ -20,14 +20,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	IdentityProviderService_GetIdentityProvider_FullMethodName           = "/metaxisdata.v1.IdentityProviderService/GetIdentityProvider"
-	IdentityProviderService_ListIdentityProviders_FullMethodName         = "/metaxisdata.v1.IdentityProviderService/ListIdentityProviders"
-	IdentityProviderService_CreateIdentityProvider_FullMethodName        = "/metaxisdata.v1.IdentityProviderService/CreateIdentityProvider"
-	IdentityProviderService_UpdateIdentityProvider_FullMethodName        = "/metaxisdata.v1.IdentityProviderService/UpdateIdentityProvider"
-	IdentityProviderService_DeleteIdentityProvider_FullMethodName        = "/metaxisdata.v1.IdentityProviderService/DeleteIdentityProvider"
-	IdentityProviderService_TestIdentityProvider_FullMethodName          = "/metaxisdata.v1.IdentityProviderService/TestIdentityProvider"
-	IdentityProviderService_ListIdentityProviderBindings_FullMethodName  = "/metaxisdata.v1.IdentityProviderService/ListIdentityProviderBindings"
-	IdentityProviderService_DeleteIdentityProviderBinding_FullMethodName = "/metaxisdata.v1.IdentityProviderService/DeleteIdentityProviderBinding"
+	IdentityProviderService_GetIdentityProvider_FullMethodName       = "/metaxisdata.v1.IdentityProviderService/GetIdentityProvider"
+	IdentityProviderService_ListIdentityProviders_FullMethodName     = "/metaxisdata.v1.IdentityProviderService/ListIdentityProviders"
+	IdentityProviderService_CreateIdentityProvider_FullMethodName    = "/metaxisdata.v1.IdentityProviderService/CreateIdentityProvider"
+	IdentityProviderService_UpdateIdentityProvider_FullMethodName    = "/metaxisdata.v1.IdentityProviderService/UpdateIdentityProvider"
+	IdentityProviderService_DeleteIdentityProvider_FullMethodName    = "/metaxisdata.v1.IdentityProviderService/DeleteIdentityProvider"
+	IdentityProviderService_StartIdentityProviderTest_FullMethodName = "/metaxisdata.v1.IdentityProviderService/StartIdentityProviderTest"
 )
 
 // IdentityProviderServiceClient is the client API for IdentityProviderService service.
@@ -70,37 +68,13 @@ type IdentityProviderServiceClient interface {
 	// longer resolves to a configured provider. Re-creating the provider with the
 	// same id makes those accounts reachable again, which is why the id matters.
 	DeleteIdentityProvider(ctx context.Context, in *DeleteIdentityProviderRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	// TestIdentityProvider completes a real authorization-code exchange against a
-	// stored provider and reports the identity it resolves.
-	//
-	// The provider has to be saved first: the exchange needs the stored client
-	// secret, and the browser is never given it. The caller obtains an
-	// authorization code by sending an administrator's browser to the provider's
-	// authorization endpoint with `{external_url}/oauth/callback` as the redirect
-	// URI — the same URI a login uses — so no extra callback has to be registered
-	// with the provider. The client marks that state record as a test so the
-	// callback page tests instead of signing the administrator in.
-	//
-	// This verifies the client id and secret end to end, which endpoint
-	// reachability alone cannot.
-	TestIdentityProvider(ctx context.Context, in *TestIdentityProviderRequest, opts ...grpc.CallOption) (*TestIdentityProviderResponse, error)
-	// List the accounts bound to an identity provider subject.
-	//
-	// A binding is what a login resolves against, so this is the read an
-	// administrator needs before moving or deleting an account: without it the
-	// only way to see why a login lands on an account is SQL.
-	ListIdentityProviderBindings(ctx context.Context, in *ListIdentityProviderBindingsRequest, opts ...grpc.CallOption) (*ListIdentityProviderBindingsResponse, error)
-	// DeleteIdentityProviderBinding unbinds one account from one provider subject.
-	//
-	// The account loses that way in but keeps every other one; nothing else about
-	// it changes. Deleting the last binding of an account whose password was
-	// replaced on adoption leaves it reachable only by an administrator resetting
-	// the password, so the caller is expected to confirm before doing it.
-	//
-	// It is gated by `update`, not `delete`, and the settings page hides the button
-	// behind the same permission: this edits a provider's configuration, and
-	// `delete` is reserved for removing a provider outright.
-	DeleteIdentityProviderBinding(ctx context.Context, in *DeleteIdentityProviderBindingRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// StartIdentityProviderTest starts a real authorization-code exchange against
+	// a stored provider. The callback is the normal CompleteOAuth flow, whose test
+	// outcome reports the resolved identity without changing the administrator's
+	// session. The stored client secret is used server-side; the browser never
+	// sees it. The same `{external_url}/oauth/callback` redirect URI is reused, so
+	// no extra callback has to be registered with the provider.
+	StartIdentityProviderTest(ctx context.Context, in *StartIdentityProviderTestRequest, opts ...grpc.CallOption) (*StartOAuthResponse, error)
 }
 
 type identityProviderServiceClient struct {
@@ -161,30 +135,10 @@ func (c *identityProviderServiceClient) DeleteIdentityProvider(ctx context.Conte
 	return out, nil
 }
 
-func (c *identityProviderServiceClient) TestIdentityProvider(ctx context.Context, in *TestIdentityProviderRequest, opts ...grpc.CallOption) (*TestIdentityProviderResponse, error) {
+func (c *identityProviderServiceClient) StartIdentityProviderTest(ctx context.Context, in *StartIdentityProviderTestRequest, opts ...grpc.CallOption) (*StartOAuthResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(TestIdentityProviderResponse)
-	err := c.cc.Invoke(ctx, IdentityProviderService_TestIdentityProvider_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *identityProviderServiceClient) ListIdentityProviderBindings(ctx context.Context, in *ListIdentityProviderBindingsRequest, opts ...grpc.CallOption) (*ListIdentityProviderBindingsResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ListIdentityProviderBindingsResponse)
-	err := c.cc.Invoke(ctx, IdentityProviderService_ListIdentityProviderBindings_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *identityProviderServiceClient) DeleteIdentityProviderBinding(ctx context.Context, in *DeleteIdentityProviderBindingRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(emptypb.Empty)
-	err := c.cc.Invoke(ctx, IdentityProviderService_DeleteIdentityProviderBinding_FullMethodName, in, out, cOpts...)
+	out := new(StartOAuthResponse)
+	err := c.cc.Invoke(ctx, IdentityProviderService_StartIdentityProviderTest_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -231,37 +185,13 @@ type IdentityProviderServiceServer interface {
 	// longer resolves to a configured provider. Re-creating the provider with the
 	// same id makes those accounts reachable again, which is why the id matters.
 	DeleteIdentityProvider(context.Context, *DeleteIdentityProviderRequest) (*emptypb.Empty, error)
-	// TestIdentityProvider completes a real authorization-code exchange against a
-	// stored provider and reports the identity it resolves.
-	//
-	// The provider has to be saved first: the exchange needs the stored client
-	// secret, and the browser is never given it. The caller obtains an
-	// authorization code by sending an administrator's browser to the provider's
-	// authorization endpoint with `{external_url}/oauth/callback` as the redirect
-	// URI — the same URI a login uses — so no extra callback has to be registered
-	// with the provider. The client marks that state record as a test so the
-	// callback page tests instead of signing the administrator in.
-	//
-	// This verifies the client id and secret end to end, which endpoint
-	// reachability alone cannot.
-	TestIdentityProvider(context.Context, *TestIdentityProviderRequest) (*TestIdentityProviderResponse, error)
-	// List the accounts bound to an identity provider subject.
-	//
-	// A binding is what a login resolves against, so this is the read an
-	// administrator needs before moving or deleting an account: without it the
-	// only way to see why a login lands on an account is SQL.
-	ListIdentityProviderBindings(context.Context, *ListIdentityProviderBindingsRequest) (*ListIdentityProviderBindingsResponse, error)
-	// DeleteIdentityProviderBinding unbinds one account from one provider subject.
-	//
-	// The account loses that way in but keeps every other one; nothing else about
-	// it changes. Deleting the last binding of an account whose password was
-	// replaced on adoption leaves it reachable only by an administrator resetting
-	// the password, so the caller is expected to confirm before doing it.
-	//
-	// It is gated by `update`, not `delete`, and the settings page hides the button
-	// behind the same permission: this edits a provider's configuration, and
-	// `delete` is reserved for removing a provider outright.
-	DeleteIdentityProviderBinding(context.Context, *DeleteIdentityProviderBindingRequest) (*emptypb.Empty, error)
+	// StartIdentityProviderTest starts a real authorization-code exchange against
+	// a stored provider. The callback is the normal CompleteOAuth flow, whose test
+	// outcome reports the resolved identity without changing the administrator's
+	// session. The stored client secret is used server-side; the browser never
+	// sees it. The same `{external_url}/oauth/callback` redirect URI is reused, so
+	// no extra callback has to be registered with the provider.
+	StartIdentityProviderTest(context.Context, *StartIdentityProviderTestRequest) (*StartOAuthResponse, error)
 	mustEmbedUnimplementedIdentityProviderServiceServer()
 }
 
@@ -287,14 +217,8 @@ func (UnimplementedIdentityProviderServiceServer) UpdateIdentityProvider(context
 func (UnimplementedIdentityProviderServiceServer) DeleteIdentityProvider(context.Context, *DeleteIdentityProviderRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteIdentityProvider not implemented")
 }
-func (UnimplementedIdentityProviderServiceServer) TestIdentityProvider(context.Context, *TestIdentityProviderRequest) (*TestIdentityProviderResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method TestIdentityProvider not implemented")
-}
-func (UnimplementedIdentityProviderServiceServer) ListIdentityProviderBindings(context.Context, *ListIdentityProviderBindingsRequest) (*ListIdentityProviderBindingsResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ListIdentityProviderBindings not implemented")
-}
-func (UnimplementedIdentityProviderServiceServer) DeleteIdentityProviderBinding(context.Context, *DeleteIdentityProviderBindingRequest) (*emptypb.Empty, error) {
-	return nil, status.Error(codes.Unimplemented, "method DeleteIdentityProviderBinding not implemented")
+func (UnimplementedIdentityProviderServiceServer) StartIdentityProviderTest(context.Context, *StartIdentityProviderTestRequest) (*StartOAuthResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartIdentityProviderTest not implemented")
 }
 func (UnimplementedIdentityProviderServiceServer) mustEmbedUnimplementedIdentityProviderServiceServer() {
 }
@@ -408,56 +332,20 @@ func _IdentityProviderService_DeleteIdentityProvider_Handler(srv interface{}, ct
 	return interceptor(ctx, in, info, handler)
 }
 
-func _IdentityProviderService_TestIdentityProvider_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(TestIdentityProviderRequest)
+func _IdentityProviderService_StartIdentityProviderTest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartIdentityProviderTestRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(IdentityProviderServiceServer).TestIdentityProvider(ctx, in)
+		return srv.(IdentityProviderServiceServer).StartIdentityProviderTest(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: IdentityProviderService_TestIdentityProvider_FullMethodName,
+		FullMethod: IdentityProviderService_StartIdentityProviderTest_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(IdentityProviderServiceServer).TestIdentityProvider(ctx, req.(*TestIdentityProviderRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _IdentityProviderService_ListIdentityProviderBindings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListIdentityProviderBindingsRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(IdentityProviderServiceServer).ListIdentityProviderBindings(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: IdentityProviderService_ListIdentityProviderBindings_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(IdentityProviderServiceServer).ListIdentityProviderBindings(ctx, req.(*ListIdentityProviderBindingsRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _IdentityProviderService_DeleteIdentityProviderBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(DeleteIdentityProviderBindingRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(IdentityProviderServiceServer).DeleteIdentityProviderBinding(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: IdentityProviderService_DeleteIdentityProviderBinding_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(IdentityProviderServiceServer).DeleteIdentityProviderBinding(ctx, req.(*DeleteIdentityProviderBindingRequest))
+		return srv.(IdentityProviderServiceServer).StartIdentityProviderTest(ctx, req.(*StartIdentityProviderTestRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -490,16 +378,8 @@ var IdentityProviderService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _IdentityProviderService_DeleteIdentityProvider_Handler,
 		},
 		{
-			MethodName: "TestIdentityProvider",
-			Handler:    _IdentityProviderService_TestIdentityProvider_Handler,
-		},
-		{
-			MethodName: "ListIdentityProviderBindings",
-			Handler:    _IdentityProviderService_ListIdentityProviderBindings_Handler,
-		},
-		{
-			MethodName: "DeleteIdentityProviderBinding",
-			Handler:    _IdentityProviderService_DeleteIdentityProviderBinding_Handler,
+			MethodName: "StartIdentityProviderTest",
+			Handler:    _IdentityProviderService_StartIdentityProviderTest_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

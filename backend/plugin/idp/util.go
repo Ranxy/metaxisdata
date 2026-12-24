@@ -1,7 +1,30 @@
 // Package idp is the plugin for Identity Provider.
 package idp
 
-import "strings"
+import (
+	"strings"
+
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
+)
+
+// OAuthIdentity is the provider-neutral identity an OAuth sign-in resolves.
+// Provider adapters fill the provider-specific parts; the login service turns
+// it into the external account key (Provider, Issuer, Subject), the app-scoped
+// identifier (AppID, AliasKind, Alias) and the display/claim fields.
+type OAuthIdentity struct {
+	Provider storepb.ExternalProvider
+	Issuer   string
+	Subject  string
+	AppID    string
+	// AliasKind and Alias are the app-scoped identifier (Feishu open_id).
+	AliasKind   string
+	Alias       string
+	DisplayName string
+	Email       string
+	Phone       string
+	Groups      []string
+	HasGroups   bool
+}
 
 // GetValueWithKey returns the value of the key in the data. The key is a
 // dot-separated path, so a nested claim such as "realm_access.roles" resolves.

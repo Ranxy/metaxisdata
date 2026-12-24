@@ -88,6 +88,69 @@ func cookieSecurityForExternalURL(externalURL string) (bool, http.SameSite) {
 	return false, http.SameSiteLaxMode
 }
 
+// GetOAuthFlowCookie builds the HttpOnly cookie that binds an OAuth flow to the
+// browser that started it. Passing secret="" clears it.
+//
+// Secure and SameSite follow the same server-side external-URL rule as the
+// session cookies, so page JavaScript can never read the binding secret and a
+// cross-site request cannot make the browser send it.
+func GetOAuthFlowCookie(ctx context.Context, stores *store.Store, secret string, expiresAt time.Time) *http.Cookie {
+	secure, sameSite := cookieSecurity(ctx, stores)
+	return oauthPendingCookie(OAuthFlowCookieName, secret, expiresAt, secure, sameSite)
+}
+
+// GetOAuthChoiceCookie builds the HttpOnly cookie that binds a pending account
+// choice to the browser that completed the provider callback. Passing secret=""
+// clears it.
+func GetOAuthChoiceCookie(ctx context.Context, stores *store.Store, secret string, expiresAt time.Time) *http.Cookie {
+	secure, sameSite := cookieSecurity(ctx, stores)
+	return oauthPendingCookie(OAuthChoiceCookieName, secret, expiresAt, secure, sameSite)
+}
+
+func oauthPendingCookie(name, secret string, expiresAt time.Time, secure bool, sameSite http.SameSite) *http.Cookie {
+	if secret == "" {
+		return &http.Cookie{
+			Name:    name,
+			Value:   "",
+			Expires: time.Unix(0, 0),
+			Path:    "/",
+		}
+	}
+	return &http.Cookie{
+		Name:     name,
+		Value:    secret,
+		Expires:  expiresAt,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: sameSite,
+	}
+}
+
+// GetOAuthFlowFromCookie reads the oauth_flow browser secret. A request with no
+// such cookie returns an empty string; the caller decides whether that is a
+// refusal.
+func GetOAuthFlowFromCookie(headers http.Header) string {
+	return cookieValue(headers, OAuthFlowCookieName)
+}
+
+// GetOAuthChoiceFromCookie reads the oauth_choice browser secret.
+func GetOAuthChoiceFromCookie(headers http.Header) string {
+	return cookieValue(headers, OAuthChoiceCookieName)
+}
+
+func cookieValue(headers http.Header, name string) string {
+	for _, cookieHeader := range headers.Values("Cookie") {
+		header := http.Header{}
+		header.Add("Cookie", cookieHeader)
+		request := http.Request{Header: header}
+		if cookie, _ := request.Cookie(name); cookie != nil {
+			return cookie.Value
+		}
+	}
+	return ""
+}
+
 // GetTokenDuration returns the access-token lifetime. It is a compile-time
 // constant: a per-workspace override is a product decision, and threading
 // unused context and store arguments through every issuance path made the

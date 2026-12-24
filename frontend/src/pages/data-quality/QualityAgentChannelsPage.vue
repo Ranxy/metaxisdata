@@ -120,12 +120,12 @@
               <div class="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{{ channelProviderLabel }}</Badge>
                 <span class="text-sm">
-                  {{ t("linkedImAccounts.linkedAs", { name: linkedAccountName }) }}
+                  {{ t("linkedAccounts.linkedAs", { name: linkedAccountName }) }}
                   <span
                     v-if="additionalAccountCount > 0"
                     class="text-muted-foreground"
                   >
-                    · {{ t("linkedImAccounts.moreAccounts", { count: additionalAccountCount }) }}
+                    · {{ t("linkedAccounts.moreAccounts", { count: additionalAccountCount }) }}
                   </span>
                 </span>
               </div>
@@ -134,7 +134,7 @@
                 size="sm"
                 as-child
               >
-                <RouterLink :to="{ name: 'LinkedImAccounts' }">
+                <RouterLink :to="{ name: 'LinkedAccounts' }">
                   {{ t("qualityAgentChannels.identityManage") }}
                 </RouterLink>
               </Button>
@@ -144,7 +144,7 @@
               class="flex flex-wrap items-center justify-between gap-3"
             >
               <div class="flex items-center gap-2">
-                <Badge variant="secondary">{{ t("linkedImAccounts.notLinked") }}</Badge>
+                <Badge variant="secondary">{{ t("linkedAccounts.notLinked") }}</Badge>
                 <span class="text-sm text-muted-foreground">
                   {{ t("qualityAgentChannels.identityNotLinkedHint") }}
                 </span>
@@ -153,7 +153,7 @@
                 size="sm"
                 as-child
               >
-                <RouterLink :to="{ name: 'LinkedImAccounts' }">
+                <RouterLink :to="{ name: 'LinkedAccounts' }">
                   {{ t("qualityAgentChannels.identityManage") }}
                 </RouterLink>
               </Button>
@@ -507,7 +507,7 @@ import {
   getQualityAgent,
   transferQualityAgentOwnership,
 } from "@/api/data-quality";
-import { listImAccounts } from "@/api/im-account";
+import { listExternalAccounts } from "@/api/external-account";
 import { listAllUsers } from "@/api/user";
 import PageState from "@/components/common/PageState.vue";
 import QualityAgentHeader from "@/components/data-quality/QualityAgentHeader.vue";
@@ -543,15 +543,15 @@ import { useAuthStore } from "@/store/modules/auth";
 import type { QualityAgentGroupBinding } from "@/types/proto-es/v1/agent_channel_service_pb";
 import type { QualityAgent } from "@/types/proto-es/v1/data_quality_service_pb";
 import {
-  type ImAccount,
-  ImAccountStatus,
-  ImProvider,
-} from "@/types/proto-es/v1/im_account_service_pb";
+  type ExternalAccount,
+  ExternalAccountStatus,
+  ExternalProvider,
+} from "@/types/proto-es/v1/external_account_service_pb";
 import type { User } from "@/types/proto-es/v1/user_service_pb";
 import {
-  imProviderFromChannelProvider,
-  imProviderLabelKey,
-} from "@/utils/imAccount";
+  externalProviderFromChannelProvider,
+  externalProviderLabelKey,
+} from "@/utils/externalAccount";
 import {
   qualityAgentGroupBindingStatusKey,
   qualityAgentGroupBindingStatusVariant,
@@ -575,7 +575,7 @@ const loading = ref(true);
 const error = ref("");
 const agent = ref<QualityAgent>();
 const channels = ref<Awaited<ReturnType<typeof listQualityAgentChannels>>>([]);
-const myAccounts = ref<ImAccount[]>([]);
+const myAccounts = ref<ExternalAccount[]>([]);
 const users = ref<User[]>([]);
 const usersLoading = ref(false);
 const groupBindings = ref<QualityAgentGroupBinding[]>([]);
@@ -587,27 +587,28 @@ const boundChannel = computed(() =>
 const channelProviderLabel = computed(() =>
   boundChannel.value
     ? t(
-        imProviderLabelKey(
-          imProviderFromChannelProvider(boundChannel.value.provider)
+        externalProviderLabelKey(
+          externalProviderFromChannelProvider(boundChannel.value.provider)
         )
       )
-    : t("imAccount.provider.unknown")
+    : t("externalAccount.provider.unknown")
 );
-const linkedProvider = computed<ImProvider>(() =>
+const linkedProvider = computed<ExternalProvider>(() =>
   boundChannel.value
-    ? imProviderFromChannelProvider(boundChannel.value.provider)
-    : ImProvider.UNSPECIFIED
+    ? externalProviderFromChannelProvider(boundChannel.value.provider)
+    : ExternalProvider.UNSPECIFIED
 );
 const linkedAccounts = computed(() =>
   myAccounts.value.filter(
     (account) =>
       account.provider === linkedProvider.value &&
-      account.status === ImAccountStatus.ACTIVE
+      account.status === ExternalAccountStatus.ACTIVE &&
+      account.recognitionEnabled
   )
 );
 const linkedAccountName = computed(() => {
   const first = linkedAccounts.value[0];
-  return first ? first.displayName || t("linkedImAccounts.unnamedAccount") : "";
+  return first ? first.displayName || t("linkedAccounts.unnamedAccount") : "";
 });
 const additionalAccountCount = computed(() =>
   Math.max(linkedAccounts.value.length - 1, 0)
@@ -690,13 +691,13 @@ async function load() {
           })
         : Promise.resolve([]),
       currentUser
-        ? listImAccounts(currentUser)
-        : Promise.resolve({ imAccounts: [], availableProviders: [] }),
+        ? listExternalAccounts(currentUser)
+        : Promise.resolve({ externalAccounts: [], linkableProviders: [] }),
     ]);
     agent.value = nextAgent;
     channels.value = nextChannels;
     groupBindings.value = nextGroupBindings;
-    myAccounts.value = nextAccounts.imAccounts;
+    myAccounts.value = nextAccounts.externalAccounts;
     if (nextAgent.viewerPermissions?.canTransferOwnership) {
       usersLoading.value = true;
       try {

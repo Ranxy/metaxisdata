@@ -103,16 +103,16 @@
       <DropdownMenuSeparator />
 
       <!-- Account controls, not product destinations: the clients and CLI
-           sessions this person authorized, and the IM accounts they linked, are
-           theirs alone, so the entries sit with language and theme rather than
-           in the sidebar. -->
+           sessions this person authorized, and the external accounts they
+           linked, are theirs alone, so the entries sit with language and theme
+           rather than in the sidebar. -->
       <DropdownMenuItem @click="router.push({ name: 'ConnectedApps' })">
         <Link2 class="mr-2 h-4 w-4" />
         {{ t("menu.connectedApps") }}
       </DropdownMenuItem>
-      <DropdownMenuItem @click="router.push({ name: 'LinkedImAccounts' })">
+      <DropdownMenuItem @click="router.push({ name: 'LinkedAccounts' })">
         <AtSign class="mr-2 h-4 w-4" />
-        {{ t("menu.linkedImAccounts") }}
+        {{ t("menu.linkedAccounts") }}
       </DropdownMenuItem>
 
       <DropdownMenuSeparator />

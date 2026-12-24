@@ -101,32 +101,6 @@ service AgentChannelService {
     option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
   }
 
-  // Deprecated: use ImAccountService.CreateImLinkCode. This compatibility
-  // wrapper creates a provider-level code narrowed to this channel and issuer.
-  // The caller sends "link <code>" to the channel bot in a direct message.
-  rpc CreateQualityAgentLinkCode(CreateQualityAgentLinkCodeRequest) returns (QualityAgentLinkCode) {
-    option deprecated = true;
-    option (google.api.http) = {
-      post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:createLinkCode"
-      body: "*"
-    };
-    option (metaxisdata.v1.audit) = true;
-    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
-  }
-
-  // Deprecated: use ImAccountService.UnlinkImAccount. The revoke is
-  // account-level: it removes every channel alias of the caller's account
-  // recognized on this channel, so other channels lose recognition too.
-  rpc UnlinkQualityAgentIdentity(UnlinkQualityAgentIdentityRequest) returns (google.protobuf.Empty) {
-    option deprecated = true;
-    option (google.api.http) = {
-      post: "/v1/{name=workspaces/*/qualityAgentChannels/*}:unlinkIdentity"
-      body: "*"
-    };
-    option (metaxisdata.v1.audit) = true;
-    option (metaxisdata.v1.permission) = "metaxisdata.dataQuality.agents.get";
-  }
-
   // List the group chats bound to one agent. The owner or an administrator may
   // list; pending bindings never process messages.
   rpc ListQualityAgentGroupBindings(ListQualityAgentGroupBindingsRequest) returns (ListQualityAgentGroupBindingsResponse) {
@@ -227,13 +201,11 @@ message QualityAgentChannel {
   google.protobuf.Timestamp update_time = 15;
   // The last credential or connection failure recorded for this channel.
   string last_error = 16;
-  // Deprecated compatibility field: whether the calling user has an active
-  // alias on this channel. New clients read ImAccountService.ListImAccounts;
-  // a user linked on another agent's channel is still recognized there under
-  // D1 even when this per-channel field is false.
+  // Whether an active external account of the calling user with recognition
+  // enabled is recognized on this channel. A user recognized through a stable
+  // account key is recognized on every channel of the same issuer.
   bool caller_linked = 17;
-  // Deprecated compatibility field: the calling user's current display name
-  // when caller_linked is true.
+  // The calling user's display name when caller_linked is true.
   string caller_display_name = 18;
 }
 
@@ -295,31 +267,6 @@ message BindQualityAgentChannelRequest {
 
 // UnbindQualityAgentChannelRequest unbinds one channel.
 message UnbindQualityAgentChannelRequest {
-  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
-  string name = 1 [(google.api.field_behavior) = REQUIRED];
-}
-
-// CreateQualityAgentLinkCodeRequest creates a link code for the caller.
-message CreateQualityAgentLinkCodeRequest {
-  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
-  string name = 1 [(google.api.field_behavior) = REQUIRED];
-}
-
-// QualityAgentLinkCode is a one-time code the caller sends to the bot.
-message QualityAgentLinkCode {
-  // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
-  string channel = 1;
-  // The one-time code, valid for a short window and single use.
-  string code = 2;
-  google.protobuf.Timestamp expires_at = 3;
-  // The exact direct-message command to send, for example "link ABCD2345".
-  // It is named link_command so audit redaction can treat the whole field as a
-  // credential; the code itself is redacted by name too.
-  string link_command = 4;
-}
-
-// UnlinkQualityAgentIdentityRequest unlinks the caller's own identity.
-message UnlinkQualityAgentIdentityRequest {
   // Format: workspaces/{workspace}/qualityAgentChannels/{channel}
   string name = 1 [(google.api.field_behavior) = REQUIRED];
 }

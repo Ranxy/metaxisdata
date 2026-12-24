@@ -27,8 +27,8 @@ func (s *DataQualityService) RecordImLinkAudit(ctx context.Context, event agenti
 	request, err := structpb.NewStruct(map[string]any{
 		"provider": imAuditProviderName(event.Provider),
 		"channel":  channelName,
-		"account":  common.FormatImAccount(int(event.PrincipalID), event.AccountResourceID),
-		"source":   "dm_code",
+		"account":  common.FormatExternalAccount(int(event.PrincipalID), event.AccountResourceID),
+		"source":   "link_code",
 	})
 	if err != nil {
 		return err
@@ -50,11 +50,11 @@ func (s *DataQualityService) RecordImLinkAudit(ctx context.Context, event agenti
 	return err
 }
 
-func imAuditProviderName(provider storepb.ImProvider) string {
-	if provider == storepb.ImProvider_IM_PROVIDER_UNSPECIFIED {
+func imAuditProviderName(provider storepb.ExternalProvider) string {
+	if provider == storepb.ExternalProvider_EXTERNAL_PROVIDER_UNSPECIFIED {
 		return "unknown"
 	}
-	name := strings.TrimPrefix(provider.String(), "IM_PROVIDER_")
+	name := strings.TrimPrefix(provider.String(), "EXTERNAL_PROVIDER_")
 	if name == "" || name == provider.String() {
 		return "unknown"
 	}

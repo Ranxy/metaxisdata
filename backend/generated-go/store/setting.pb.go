@@ -306,24 +306,6 @@ type WorkspaceProfileSetting struct {
 	// Off by default: the surface is new, and enabling it requires a configured
 	// external_url, which is where its issuer and resource identifiers come from.
 	McpEnabled bool `protobuf:"varint,16,opt,name=mcp_enabled,json=mcpEnabled,proto3" json:"mcp_enabled,omitempty"`
-	// The identity providers whose email claim may stand in for a subject, by the
-	// resource id that idps/{idp} names. The settings page picks them from
-	// IdentityProviderService.ListIdentityProviders.
-	//
-	// For those providers — and only those, because one workspace can configure
-	// several, trusted to different degrees — an SSO login may be identified by the
-	// address claim instead of a stable subject, and may make an existing account
-	// with that address reachable through the provider. An account that had no
-	// provider binding is adopted by doing so: its password is replaced with a
-	// random one.
-	//
-	// Empty (the default) turns the feature off everywhere. The address claim is
-	// mutable, so listing a provider asserts that it verifies addresses — an
-	// unverified claim lets whoever can set it sign in as the account it names —
-	// and that its configuration, which only an administrator can write, is
-	// trusted. For a listed provider, field_mapping.subject becomes optional and
-	// falls back to the identifier claim.
-	SsoEmailIdentityIdps []string `protobuf:"bytes,18,rep,name=sso_email_identity_idps,json=ssoEmailIdentityIdps,proto3" json:"sso_email_identity_idps,omitempty"`
 	// Data quality settings. Every zero value means the server's default, so the
 	// reader resolves defaults rather than trusting the stored value.
 	DataQuality   *DataQualitySetting `protobuf:"bytes,19,opt,name=data_quality,json=dataQuality,proto3" json:"data_quality,omitempty"`
@@ -415,13 +397,6 @@ func (x *WorkspaceProfileSetting) GetMcpEnabled() bool {
 		return x.McpEnabled
 	}
 	return false
-}
-
-func (x *WorkspaceProfileSetting) GetSsoEmailIdentityIdps() []string {
-	if x != nil {
-		return x.SsoEmailIdentityIdps
-	}
-	return nil
 }
 
 func (x *WorkspaceProfileSetting) GetDataQuality() *DataQualitySetting {
@@ -1352,7 +1327,7 @@ var File_store_setting_proto protoreflect.FileDescriptor
 
 const file_store_setting_proto_rawDesc = "" +
 	"\n" +
-	"\x13store/setting.proto\x12\x11metaxisdata.store\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18store/data_quality.proto\x1a\x0fstore/llm.proto\"\x95\x06\n" +
+	"\x13store/setting.proto\x12\x11metaxisdata.store\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18store/data_quality.proto\x1a\x0fstore/llm.proto\"\xfd\x05\n" +
 	"\x17WorkspaceProfileSetting\x12!\n" +
 	"\fexternal_url\x18\x01 \x01(\tR\vexternalUrl\x12'\n" +
 	"\x0fdisallow_signup\x18\x02 \x01(\bR\x0edisallowSignup\x12\x18\n" +
@@ -1363,9 +1338,8 @@ const file_store_setting_proto_rawDesc = "" +
 	"\x1aopenlineage_retention_days\x18\x0e \x01(\x05R\x18openlineageRetentionDays\x12e\n" +
 	"\x1ballowed_llm_provider_models\x18\x14 \x03(\v2&.metaxisdata.store.LlmProviderModelRefR\x18allowedLlmProviderModels\x12\x1f\n" +
 	"\vmcp_enabled\x18\x10 \x01(\bR\n" +
-	"mcpEnabled\x125\n" +
-	"\x17sso_email_identity_idps\x18\x12 \x03(\tR\x14ssoEmailIdentityIdps\x12H\n" +
-	"\fdata_quality\x18\x13 \x01(\v2%.metaxisdata.store.DataQualitySettingR\vdataQualityJ\x04\b\x0f\x10\x10J\x04\b\x03\x10\x04J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\v\x10\fJ\x04\b\r\x10\x0eJ\x04\b\x11\x10\x12R\x1dallowed_llm_provider_profilesR\vrequire_2faR\x0etoken_durationR\fannouncementR\x17maximum_role_expirationR\x14database_change_modeR\x18enable_metric_collectionR\x18allow_sso_email_identity\"\x9a\x03\n" +
+	"mcpEnabled\x12H\n" +
+	"\fdata_quality\x18\x13 \x01(\v2%.metaxisdata.store.DataQualitySettingR\vdataQualityJ\x04\b\x0f\x10\x10J\x04\b\x03\x10\x04J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\v\x10\fJ\x04\b\r\x10\x0eJ\x04\b\x11\x10\x12J\x04\b\x12\x10\x13R\x1dallowed_llm_provider_profilesR\vrequire_2faR\x0etoken_durationR\fannouncementR\x17maximum_role_expirationR\x14database_change_modeR\x18enable_metric_collectionR\x18allow_sso_email_identityR\x17sso_email_identity_idps\"\x9a\x03\n" +
 	"\x1aPasswordRestrictionSetting\x12\x1d\n" +
 	"\n" +
 	"min_length\x18\x01 \x01(\x05R\tminLength\x12%\n" +

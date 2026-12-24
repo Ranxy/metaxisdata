@@ -82,24 +82,24 @@ func TestRandomResourceIDIsValidForNotificationNames(t *testing.T) {
 	}
 }
 
-func TestImAccountResourceNameRoundTrip(t *testing.T) {
+func TestExternalAccountResourceNameRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	name := FormatImAccount(101, "imacct7")
-	require.Equal(t, "users/101/imAccounts/imacct7", name)
-	userID, accountID, err := ParseImAccountName(name)
+	name := FormatExternalAccount(101, "extacct7")
+	require.Equal(t, "users/101/externalAccounts/extacct7", name)
+	userID, accountID, err := ParseExternalAccountName(name)
 	require.NoError(t, err)
 	require.Equal(t, 101, userID)
-	require.Equal(t, "imacct7", accountID)
+	require.Equal(t, "extacct7", accountID)
 
 	for _, invalid := range []string{
-		"imAccounts/imacct7",
-		"users/101/imAccounts/",
-		"users/101/imAccounts/Bad_ID",
-		"users/abc/imAccounts/imacct7",
-		"users/101/other/imacct7",
+		"externalAccounts/extacct7",
+		"users/101/externalAccounts/",
+		"users/101/externalAccounts/Bad_ID",
+		"users/abc/externalAccounts/extacct7",
+		"users/101/other/extacct7",
 	} {
-		_, _, parseErr := ParseImAccountName(invalid)
+		_, _, parseErr := ParseExternalAccountName(invalid)
 		require.Errorf(t, parseErr, "%q should be rejected", invalid)
 	}
 }

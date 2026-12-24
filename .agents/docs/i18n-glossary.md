@@ -53,8 +53,8 @@ The one accepted rendering of every professional term per locale. The data is [f
 | revoke | 撤销 | Access | Ending a credential's or an authorization's validity. The Chinese rendering is 撤销, matching the API key pages; never 吊销. | applicationManagement., connectedApps., openlineageSettings. | when en-US ~ `/\brevok/i`; zh-CN: `吊销`, `回收`, `作废`, `取消授权` |
 | SSO | SSO | Identity | Single sign-on through a configured identity provider. | all keys | — |
 | identity provider | 身份提供商 | Identity | An OAuth2/OIDC provider configured for browser login. | all keys | — |
-| provider | 提供商 | Identity | A vendor that supplies something (an identity, an LLM); 提供商, never 提供方. | identityProviderSettings., generalSettings., llmProvider., explainSQL., home., login., ssoCallback. | zh-CN: `提供方`, `/(?<!\{)[Pp]rovider(?!\})/` |
-| sign in | 登录 | Identity | Authenticating. Verb "sign in"; noun and adjective "sign-in". | generalSettings., login., ssoCallback., oauthConsent., deviceLogin., identityProviderSettings. | en-US: `/\bsignin\b/i` |
+| provider | 提供商 | Identity | A vendor that supplies something (an identity, an LLM); 提供商, never 提供方. | identityProviderSettings., generalSettings., llmProvider., explainSQL., home., login., oauthCallback., oauthChoice., oauthBind., externalAccount., linkedAccounts. | zh-CN: `提供方`, `/(?<!\{)[Pp]rovider(?!\})/` |
+| sign in | 登录 | Identity | Authenticating. Verb "sign in"; noun and adjective "sign-in". | generalSettings., login., oauthCallback., oauthChoice., oauthBind., externalAccount., linkedAccounts., oauthConsent., deviceLogin., identityProviderSettings. | en-US: `/\bsignin\b/i` |
 | sign up | 注册 | Identity | Creating an account. Verb "sign up"; noun and adjective "sign-up". | generalSettings., register., login. | en-US: `/\bsignup\b/i` |
 | password | 密码 | Identity | The local credential of a user account. | all keys | — |
 | session | 会话 | Identity | A signed-in browser session, and the token it carries. | all keys | — |

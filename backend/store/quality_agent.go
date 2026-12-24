@@ -131,7 +131,7 @@ func (s *Store) CreateQualityAgent(ctx context.Context, resourceID, displayName,
 		Type:         storepb.PrincipalType_SERVICE_ACCOUNT,
 		PasswordHash: "",
 		Profile:      &storepb.UserProfile{},
-	}, nil)
+	})
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to create the agent principal")
 	}

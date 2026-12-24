@@ -34,9 +34,9 @@ const (
 	APIKeyPrefix               = "openlineage/apiKeys/"
 	ApplicationNamePrefix      = "applications/"
 	ConnectedAppNamePrefix     = "connectedApps/"
-	// ImAccountPrefix is the collection segment of a linked IM account's
-	// resource name: users/{user}/imAccounts/{account}.
-	ImAccountPrefix            = "imAccounts/"
+	// ExternalAccountPrefix is the collection segment of a linked external
+	// account's resource name: users/{user}/externalAccounts/{account}.
+	ExternalAccountPrefix      = "externalAccounts/"
 	NotificationPrefix         = "notifications/"
 	NotificationChannelPrefix  = "notificationChannels/"
 	NotificationDeliveryPrefix = "notificationDeliveries/"
@@ -318,16 +318,17 @@ func FormatUserUID(uid int) string {
 	return fmt.Sprintf("%s%d", UserNamePrefix, uid)
 }
 
-// FormatImAccount returns the resource name of one user-linked IM account:
-// users/{user}/imAccounts/{account}.
-func FormatImAccount(userID int, accountID string) string {
-	return fmt.Sprintf("%s%d/%s%s", UserNamePrefix, userID, ImAccountPrefix, accountID)
+// FormatExternalAccount returns the resource name of one user-linked external
+// account: users/{user}/externalAccounts/{account}.
+func FormatExternalAccount(userID int, accountID string) string {
+	return fmt.Sprintf("%s%d/%s%s", UserNamePrefix, userID, ExternalAccountPrefix, accountID)
 }
 
-// ParseImAccountName splits a linked IM account resource name into its user id
-// and account resource id. The account id must be a URL-path-safe resource id.
-func ParseImAccountName(name string) (int, string, error) {
-	tokens, err := GetNameParentTokens(name, UserNamePrefix, ImAccountPrefix)
+// ParseExternalAccountName splits a linked external account resource name into
+// its user id and account resource id. The account id must be a URL-path-safe
+// resource id.
+func ParseExternalAccountName(name string) (int, string, error) {
+	tokens, err := GetNameParentTokens(name, UserNamePrefix, ExternalAccountPrefix)
 	if err != nil {
 		return 0, "", err
 	}
@@ -336,7 +337,7 @@ func ParseImAccountName(name string) (int, string, error) {
 		return 0, "", errors.Errorf("invalid user id %q", tokens[0])
 	}
 	if !IsValidResourceID(tokens[1]) {
-		return 0, "", errors.Errorf("invalid IM account id %q", tokens[1])
+		return 0, "", errors.Errorf("invalid external account id %q", tokens[1])
 	}
 	return userID, tokens[1], nil
 }

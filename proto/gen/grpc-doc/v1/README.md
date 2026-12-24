@@ -12,7 +12,6 @@
     - [ApproveQualityAgentGroupBindingRequest](#metaxisdata-v1-ApproveQualityAgentGroupBindingRequest)
     - [BindQualityAgentChannelRequest](#metaxisdata-v1-BindQualityAgentChannelRequest)
     - [CreateQualityAgentChannelRequest](#metaxisdata-v1-CreateQualityAgentChannelRequest)
-    - [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest)
     - [DeleteQualityAgentChannelRequest](#metaxisdata-v1-DeleteQualityAgentChannelRequest)
     - [GetQualityAgentChannelRequest](#metaxisdata-v1-GetQualityAgentChannelRequest)
     - [GetQualityAgentGroupBindingRequest](#metaxisdata-v1-GetQualityAgentGroupBindingRequest)
@@ -22,12 +21,10 @@
     - [ListQualityAgentGroupBindingsResponse](#metaxisdata-v1-ListQualityAgentGroupBindingsResponse)
     - [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel)
     - [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding)
-    - [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode)
     - [RevokeQualityAgentGroupBindingRequest](#metaxisdata-v1-RevokeQualityAgentGroupBindingRequest)
     - [SuspendQualityAgentGroupBindingRequest](#metaxisdata-v1-SuspendQualityAgentGroupBindingRequest)
     - [TestQualityAgentChannelRequest](#metaxisdata-v1-TestQualityAgentChannelRequest)
     - [UnbindQualityAgentChannelRequest](#metaxisdata-v1-UnbindQualityAgentChannelRequest)
-    - [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest)
     - [UpdateQualityAgentChannelRequest](#metaxisdata-v1-UpdateQualityAgentChannelRequest)
     - [UpdateQualityAgentGroupBindingRequest](#metaxisdata-v1-UpdateQualityAgentGroupBindingRequest)
   
@@ -81,6 +78,33 @@
   
     - [AuditLogService](#metaxisdata-v1-AuditLogService)
   
+- [v1/external_account_service.proto](#v1_external_account_service-proto)
+    - [CreateLinkCodeRequest](#metaxisdata-v1-CreateLinkCodeRequest)
+    - [DeleteExternalAccountRequest](#metaxisdata-v1-DeleteExternalAccountRequest)
+    - [ExternalAccount](#metaxisdata-v1-ExternalAccount)
+    - [ExternalAccountChannel](#metaxisdata-v1-ExternalAccountChannel)
+    - [ExternalIdentityConflict](#metaxisdata-v1-ExternalIdentityConflict)
+    - [ExternalLinkCode](#metaxisdata-v1-ExternalLinkCode)
+    - [ListExternalAccountsRequest](#metaxisdata-v1-ListExternalAccountsRequest)
+    - [ListExternalAccountsResponse](#metaxisdata-v1-ListExternalAccountsResponse)
+    - [ListExternalIdentityConflictsRequest](#metaxisdata-v1-ListExternalIdentityConflictsRequest)
+    - [ListExternalIdentityConflictsResponse](#metaxisdata-v1-ListExternalIdentityConflictsResponse)
+    - [UpdateExternalAccountRequest](#metaxisdata-v1-UpdateExternalAccountRequest)
+  
+    - [ExternalAccountStatus](#metaxisdata-v1-ExternalAccountStatus)
+    - [ExternalIdentityConflictKind](#metaxisdata-v1-ExternalIdentityConflictKind)
+    - [ExternalLoginSource](#metaxisdata-v1-ExternalLoginSource)
+    - [ExternalProvider](#metaxisdata-v1-ExternalProvider)
+    - [ExternalRecognitionSource](#metaxisdata-v1-ExternalRecognitionSource)
+  
+    - [ExternalAccountService](#metaxisdata-v1-ExternalAccountService)
+  
+- [v1/identity_types.proto](#v1_identity_types-proto)
+    - [FieldMapping](#metaxisdata-v1-FieldMapping)
+    - [IdentityProviderUserInfo](#metaxisdata-v1-IdentityProviderUserInfo)
+  
+    - [OAuth2AuthStyle](#metaxisdata-v1-OAuth2AuthStyle)
+  
 - [v1/user_service.proto](#v1_user_service-proto)
     - [BatchGetUsersRequest](#metaxisdata-v1-BatchGetUsersRequest)
     - [BatchGetUsersResponse](#metaxisdata-v1-BatchGetUsersResponse)
@@ -100,24 +124,36 @@
   
 - [v1/auth_service.proto](#v1_auth_service-proto)
     - [ApproveDeviceLoginRequest](#metaxisdata-v1-ApproveDeviceLoginRequest)
+    - [BindOAuthAccountToExistingRequest](#metaxisdata-v1-BindOAuthAccountToExistingRequest)
+    - [BindOAuthAccountToExistingResponse](#metaxisdata-v1-BindOAuthAccountToExistingResponse)
+    - [CancelOAuthAccountChoiceRequest](#metaxisdata-v1-CancelOAuthAccountChoiceRequest)
+    - [CompleteOAuthRequest](#metaxisdata-v1-CompleteOAuthRequest)
+    - [CompleteOAuthResponse](#metaxisdata-v1-CompleteOAuthResponse)
+    - [CreateAccountFromOAuthRequest](#metaxisdata-v1-CreateAccountFromOAuthRequest)
+    - [CreateAccountFromOAuthResponse](#metaxisdata-v1-CreateAccountFromOAuthResponse)
     - [CreateDeviceLoginRequest](#metaxisdata-v1-CreateDeviceLoginRequest)
     - [CreateDeviceLoginResponse](#metaxisdata-v1-CreateDeviceLoginResponse)
-    - [CreateSSOStateResponse](#metaxisdata-v1-CreateSSOStateResponse)
     - [DeviceLogin](#metaxisdata-v1-DeviceLogin)
     - [ExchangeDeviceLoginRequest](#metaxisdata-v1-ExchangeDeviceLoginRequest)
     - [ExchangeDeviceLoginResponse](#metaxisdata-v1-ExchangeDeviceLoginResponse)
     - [ExchangeRefreshTokenRequest](#metaxisdata-v1-ExchangeRefreshTokenRequest)
     - [ExchangeRefreshTokenResponse](#metaxisdata-v1-ExchangeRefreshTokenResponse)
     - [GetDeviceLoginRequest](#metaxisdata-v1-GetDeviceLoginRequest)
-    - [IdentityProviderContext](#metaxisdata-v1-IdentityProviderContext)
+    - [GetOAuthAccountChoiceRequest](#metaxisdata-v1-GetOAuthAccountChoiceRequest)
     - [LoginRequest](#metaxisdata-v1-LoginRequest)
     - [LoginResponse](#metaxisdata-v1-LoginResponse)
     - [LogoutRequest](#metaxisdata-v1-LogoutRequest)
-    - [OAuth2IdentityProviderContext](#metaxisdata-v1-OAuth2IdentityProviderContext)
+    - [OAuthAccountChoice](#metaxisdata-v1-OAuthAccountChoice)
+    - [OAuthConnectOutcome](#metaxisdata-v1-OAuthConnectOutcome)
+    - [OAuthLoginOutcome](#metaxisdata-v1-OAuthLoginOutcome)
+    - [OAuthTestOutcome](#metaxisdata-v1-OAuthTestOutcome)
     - [RefreshRequest](#metaxisdata-v1-RefreshRequest)
     - [RefreshResponse](#metaxisdata-v1-RefreshResponse)
+    - [StartOAuthRequest](#metaxisdata-v1-StartOAuthRequest)
+    - [StartOAuthResponse](#metaxisdata-v1-StartOAuthResponse)
   
     - [DeviceLoginState](#metaxisdata-v1-DeviceLoginState)
+    - [OAuthIntent](#metaxisdata-v1-OAuthIntent)
   
     - [AuthService](#metaxisdata-v1-AuthService)
   
@@ -707,47 +743,20 @@
   
 - [v1/identity_provider_service.proto](#v1_identity_provider_service-proto)
     - [CreateIdentityProviderRequest](#metaxisdata-v1-CreateIdentityProviderRequest)
-    - [DeleteIdentityProviderBindingRequest](#metaxisdata-v1-DeleteIdentityProviderBindingRequest)
     - [DeleteIdentityProviderRequest](#metaxisdata-v1-DeleteIdentityProviderRequest)
-    - [FieldMapping](#metaxisdata-v1-FieldMapping)
+    - [FeishuIdentityProviderConfig](#metaxisdata-v1-FeishuIdentityProviderConfig)
     - [GetIdentityProviderRequest](#metaxisdata-v1-GetIdentityProviderRequest)
     - [IdentityProvider](#metaxisdata-v1-IdentityProvider)
-    - [IdentityProviderBinding](#metaxisdata-v1-IdentityProviderBinding)
     - [IdentityProviderConfig](#metaxisdata-v1-IdentityProviderConfig)
-    - [IdentityProviderUserInfo](#metaxisdata-v1-IdentityProviderUserInfo)
-    - [ListIdentityProviderBindingsRequest](#metaxisdata-v1-ListIdentityProviderBindingsRequest)
-    - [ListIdentityProviderBindingsResponse](#metaxisdata-v1-ListIdentityProviderBindingsResponse)
     - [ListIdentityProvidersRequest](#metaxisdata-v1-ListIdentityProvidersRequest)
     - [ListIdentityProvidersResponse](#metaxisdata-v1-ListIdentityProvidersResponse)
     - [OAuth2IdentityProviderConfig](#metaxisdata-v1-OAuth2IdentityProviderConfig)
-    - [OAuth2IdentityProviderTestRequestContext](#metaxisdata-v1-OAuth2IdentityProviderTestRequestContext)
-    - [TestIdentityProviderRequest](#metaxisdata-v1-TestIdentityProviderRequest)
-    - [TestIdentityProviderResponse](#metaxisdata-v1-TestIdentityProviderResponse)
+    - [StartIdentityProviderTestRequest](#metaxisdata-v1-StartIdentityProviderTestRequest)
     - [UpdateIdentityProviderRequest](#metaxisdata-v1-UpdateIdentityProviderRequest)
   
     - [IdentityProviderType](#metaxisdata-v1-IdentityProviderType)
-    - [OAuth2AuthStyle](#metaxisdata-v1-OAuth2AuthStyle)
   
     - [IdentityProviderService](#metaxisdata-v1-IdentityProviderService)
-  
-- [v1/im_account_service.proto](#v1_im_account_service-proto)
-    - [CreateImLinkCodeRequest](#metaxisdata-v1-CreateImLinkCodeRequest)
-    - [ImAccount](#metaxisdata-v1-ImAccount)
-    - [ImAccountChannel](#metaxisdata-v1-ImAccountChannel)
-    - [ImIdentityConflict](#metaxisdata-v1-ImIdentityConflict)
-    - [ImLinkCode](#metaxisdata-v1-ImLinkCode)
-    - [ListImAccountsRequest](#metaxisdata-v1-ListImAccountsRequest)
-    - [ListImAccountsResponse](#metaxisdata-v1-ListImAccountsResponse)
-    - [ListImIdentityConflictsRequest](#metaxisdata-v1-ListImIdentityConflictsRequest)
-    - [ListImIdentityConflictsResponse](#metaxisdata-v1-ListImIdentityConflictsResponse)
-    - [UnlinkImAccountRequest](#metaxisdata-v1-UnlinkImAccountRequest)
-  
-    - [ImAccountLinkMethod](#metaxisdata-v1-ImAccountLinkMethod)
-    - [ImAccountStatus](#metaxisdata-v1-ImAccountStatus)
-    - [ImIdentityConflictKind](#metaxisdata-v1-ImIdentityConflictKind)
-    - [ImProvider](#metaxisdata-v1-ImProvider)
-  
-    - [ImAccountService](#metaxisdata-v1-ImAccountService)
   
 - [v1/lineage_service.proto](#v1_lineage_service-proto)
     - [AnalysisScope](#metaxisdata-v1-AnalysisScope)
@@ -1010,21 +1019,6 @@ CreateQualityAgentChannelRequest creates one channel.
 
 
 
-<a name="metaxisdata-v1-CreateQualityAgentLinkCodeRequest"></a>
-
-### CreateQualityAgentLinkCodeRequest
-CreateQualityAgentLinkCodeRequest creates a link code for the caller.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
-
-
-
-
-
-
 <a name="metaxisdata-v1-DeleteQualityAgentChannelRequest"></a>
 
 ### DeleteQualityAgentChannelRequest
@@ -1156,8 +1150,8 @@ QualityAgentChannel is one external application configured for the workspace.
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | last_error | [string](#string) |  | The last credential or connection failure recorded for this channel. |
-| caller_linked | [bool](#bool) |  | Deprecated compatibility field: whether the calling user has an active alias on this channel. New clients read ImAccountService.ListImAccounts; a user linked on another agent&#39;s channel is still recognized there under D1 even when this per-channel field is false. |
-| caller_display_name | [string](#string) |  | Deprecated compatibility field: the calling user&#39;s current display name when caller_linked is true. |
+| caller_linked | [bool](#bool) |  | Whether an active external account of the calling user with recognition enabled is recognized on this channel. A user recognized through a stable account key is recognized on every channel of the same issuer. |
+| caller_display_name | [string](#string) |  | The calling user&#39;s display name when caller_linked is true. |
 
 
 
@@ -1193,24 +1187,6 @@ conversation. It carries the room&#39;s access policy and lifecycle.
 | last_event_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
 | update_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
-
-
-
-
-
-
-<a name="metaxisdata-v1-QualityAgentLinkCode"></a>
-
-### QualityAgentLinkCode
-QualityAgentLinkCode is a one-time code the caller sends to the bot.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
-| code | [string](#string) |  | The one-time code, valid for a short window and single use. |
-| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
-| link_command | [string](#string) |  | The exact direct-message command to send, for example &#34;link ABCD2345&#34;. It is named link_command so audit redaction can treat the whole field as a credential; the code itself is redacted by name too. |
 
 
 
@@ -1266,21 +1242,6 @@ TestQualityAgentChannelRequest tests one channel&#39;s credentials.
 
 ### UnbindQualityAgentChannelRequest
 UnbindQualityAgentChannelRequest unbinds one channel.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
-
-
-
-
-
-
-<a name="metaxisdata-v1-UnlinkQualityAgentIdentityRequest"></a>
-
-### UnlinkQualityAgentIdentityRequest
-UnlinkQualityAgentIdentityRequest unlinks the caller&#39;s own identity.
 
 
 | Field | Type | Label | Description |
@@ -1456,8 +1417,6 @@ owner can then use the bot&#39;s direct-message conversation.
 | TestQualityAgentChannel | [TestQualityAgentChannelRequest](#metaxisdata-v1-TestQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Test the channel&#39;s credentials by reading the bot identity from Feishu and recording it on the channel. A failed test is recorded in last_error and returned as an error. Administrator only. |
 | BindQualityAgentChannel | [BindQualityAgentChannelRequest](#metaxisdata-v1-BindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Bind a channel to an agent. The agent&#39;s owner or an administrator may bind; V1 allows one active channel per agent and one agent per channel. |
 | UnbindQualityAgentChannel | [UnbindQualityAgentChannelRequest](#metaxisdata-v1-UnbindQualityAgentChannelRequest) | [QualityAgentChannel](#metaxisdata-v1-QualityAgentChannel) | Unbind the channel from its agent. Revokes the channel&#39;s conversation bindings and cancels pending outbound messages. The agent&#39;s owner or an administrator may unbind. |
-| CreateQualityAgentLinkCode | [CreateQualityAgentLinkCodeRequest](#metaxisdata-v1-CreateQualityAgentLinkCodeRequest) | [QualityAgentLinkCode](#metaxisdata-v1-QualityAgentLinkCode) | Deprecated: use ImAccountService.CreateImLinkCode. This compatibility wrapper creates a provider-level code narrowed to this channel and issuer. The caller sends &#34;link &lt;code&gt;&#34; to the channel bot in a direct message. |
-| UnlinkQualityAgentIdentity | [UnlinkQualityAgentIdentityRequest](#metaxisdata-v1-UnlinkQualityAgentIdentityRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Deprecated: use ImAccountService.UnlinkImAccount. The revoke is account-level: it removes every channel alias of the caller&#39;s account recognized on this channel, so other channels lose recognition too. |
 | ListQualityAgentGroupBindings | [ListQualityAgentGroupBindingsRequest](#metaxisdata-v1-ListQualityAgentGroupBindingsRequest) | [ListQualityAgentGroupBindingsResponse](#metaxisdata-v1-ListQualityAgentGroupBindingsResponse) | List the group chats bound to one agent. The owner or an administrator may list; pending bindings never process messages. |
 | GetQualityAgentGroupBinding | [GetQualityAgentGroupBindingRequest](#metaxisdata-v1-GetQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Read one group chat binding. The owner or an administrator may read. |
 | ApproveQualityAgentGroupBinding | [ApproveQualityAgentGroupBindingRequest](#metaxisdata-v1-ApproveQualityAgentGroupBindingRequest) | [QualityAgentGroupBinding](#metaxisdata-v1-QualityAgentGroupBinding) | Approve a pending group binding, or resume a suspended one. The owner, or an administrator when the agent has no active owner, may approve. |
@@ -2049,6 +2008,391 @@ to be another one.
 
 
 
+<a name="v1_external_account_service-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## v1/external_account_service.proto
+
+
+
+<a name="metaxisdata-v1-CreateLinkCodeRequest"></a>
+
+### CreateLinkCodeRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: users/{user}. Must be the caller. |
+| provider | [ExternalProvider](#metaxisdata-v1-ExternalProvider) |  | The provider whose agent bots may redeem the code. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-DeleteExternalAccountRequest"></a>
+
+### DeleteExternalAccountRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: users/{user}/externalAccounts/{account} |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ExternalAccount"></a>
+
+### ExternalAccount
+ExternalAccount is one product user&#39;s external account. It exposes no issuer,
+subject, open id or other platform identifier; those stay server-side.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: users/{user}/externalAccounts/{account} |
+| provider | [ExternalProvider](#metaxisdata-v1-ExternalProvider) |  |  |
+| idp | [string](#string) |  | The generic identity provider resource, `idps/{idp}`, when provider is EXTERNAL_PROVIDER_IDP. Empty for Feishu accounts. |
+| display_name | [string](#string) |  | The display name snapshot for the account. Display text only; recognition never matches on a name. |
+| status | [ExternalAccountStatus](#metaxisdata-v1-ExternalAccountStatus) |  |  |
+| login_enabled | [bool](#bool) |  | Whether the account can sign in through OAuth. |
+| recognition_enabled | [bool](#bool) |  | Whether agent channels may recognize the account. |
+| login_source | [ExternalLoginSource](#metaxisdata-v1-ExternalLoginSource) |  |  |
+| recognition_source | [ExternalRecognitionSource](#metaxisdata-v1-ExternalRecognitionSource) |  |  |
+| linked_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| login_linked_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| recognition_linked_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| recognized_channels | [ExternalAccountChannel](#metaxisdata-v1-ExternalAccountChannel) | repeated | The agent channels that currently recognize this account. Labels are for display; they carry no platform identifiers. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ExternalAccountChannel"></a>
+
+### ExternalAccountChannel
+ExternalAccountChannel is one agent channel whose bot recognizes an external
+account.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+| channel_display_name | [string](#string) |  |  |
+| bot_name | [string](#string) |  |  |
+| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}; empty when unbound. |
+| agent_display_name | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ExternalIdentityConflict"></a>
+
+### ExternalIdentityConflict
+ExternalIdentityConflict is one identity conflict for administrator
+inspection. It carries no raw platform identifiers.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| kind | [ExternalIdentityConflictKind](#metaxisdata-v1-ExternalIdentityConflictKind) |  |  |
+| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
+| principal | [string](#string) |  | Format: users/{user}; set when the conflict names one product user. |
+| alias_kind | [string](#string) |  |  |
+| reason | [string](#string) |  | A short machine-readable reason. |
+| occurrences | [int32](#int32) |  |  |
+| first_seen_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| last_seen_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ExternalLinkCode"></a>
+
+### ExternalLinkCode
+ExternalLinkCode is a one-time code shown to the signed-in user. The code and
+its command are credentials until they expire; the permanent audit ledger
+redacts both.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| code | [string](#string) |  |  |
+| link_command | [string](#string) |  |  |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| provider | [ExternalProvider](#metaxisdata-v1-ExternalProvider) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListExternalAccountsRequest"></a>
+
+### ListExternalAccountsRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: users/{user}. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListExternalAccountsResponse"></a>
+
+### ListExternalAccountsResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| external_accounts | [ExternalAccount](#metaxisdata-v1-ExternalAccount) | repeated |  |
+| linkable_providers | [ExternalProvider](#metaxisdata-v1-ExternalProvider) | repeated | Providers with at least one enabled channel bound to an agent, i.e. the providers a link code can currently be redeemed on. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListExternalIdentityConflictsRequest"></a>
+
+### ListExternalIdentityConflictsRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| parent | [string](#string) |  | Format: workspaces/{workspace}. |
+| page_size | [int32](#int32) |  |  |
+| page_token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-ListExternalIdentityConflictsResponse"></a>
+
+### ListExternalIdentityConflictsResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| conflicts | [ExternalIdentityConflict](#metaxisdata-v1-ExternalIdentityConflict) | repeated |  |
+| next_page_token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-UpdateExternalAccountRequest"></a>
+
+### UpdateExternalAccountRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| external_account | [ExternalAccount](#metaxisdata-v1-ExternalAccount) |  | The account to update. Its `name` identifies the row. |
+| update_mask | [google.protobuf.FieldMask](#google-protobuf-FieldMask) |  | Updatable paths: &#34;login_enabled&#34;, &#34;recognition_enabled&#34;. |
+
+
+
+
+
+ 
+
+
+<a name="metaxisdata-v1-ExternalAccountStatus"></a>
+
+### ExternalAccountStatus
+ExternalAccountStatus is whether the external account is active.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_ACCOUNT_STATUS_UNSPECIFIED | 0 |  |
+| EXTERNAL_ACCOUNT_STATUS_ACTIVE | 1 |  |
+| EXTERNAL_ACCOUNT_STATUS_REVOKED | 2 |  |
+
+
+
+<a name="metaxisdata-v1-ExternalIdentityConflictKind"></a>
+
+### ExternalIdentityConflictKind
+ExternalIdentityConflictKind names what produced a stored conflict.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_IDENTITY_CONFLICT_KIND_UNSPECIFIED | 0 |  |
+| EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_ISSUER_MISMATCH | 1 | The alias belongs to an issuer that does not match the event or channel. |
+| EXTERNAL_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH | 2 | A channel alias and the stable account key resolved to different accounts. |
+| EXTERNAL_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT | 3 | A stable account would have received a second alias in a channel where the same principal already has another active alias. |
+
+
+
+<a name="metaxisdata-v1-ExternalLoginSource"></a>
+
+### ExternalLoginSource
+ExternalLoginSource is how the sign-in capability was established.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_LOGIN_SOURCE_UNSPECIFIED | 0 |  |
+| EXTERNAL_LOGIN_SOURCE_OAUTH_LOGIN | 1 |  |
+| EXTERNAL_LOGIN_SOURCE_OAUTH_CLAIM | 2 |  |
+| EXTERNAL_LOGIN_SOURCE_OAUTH_BIND | 3 |  |
+| EXTERNAL_LOGIN_SOURCE_OAUTH_CONNECT | 4 |  |
+
+
+
+<a name="metaxisdata-v1-ExternalProvider"></a>
+
+### ExternalProvider
+ExternalProvider is the external platform that issued an external account.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_PROVIDER_UNSPECIFIED | 0 |  |
+| EXTERNAL_PROVIDER_FEISHU | 1 | A Feishu self-built application (tenant/developer scope). |
+| EXTERNAL_PROVIDER_IDP | 2 | A configured generic OAuth2 identity provider. The account&#39;s idp names the provider resource. |
+
+
+
+<a name="metaxisdata-v1-ExternalRecognitionSource"></a>
+
+### ExternalRecognitionSource
+ExternalRecognitionSource is how the Agent recognition capability was
+established.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| EXTERNAL_RECOGNITION_SOURCE_UNSPECIFIED | 0 |  |
+| EXTERNAL_RECOGNITION_SOURCE_OAUTH_LOGIN | 1 |  |
+| EXTERNAL_RECOGNITION_SOURCE_OAUTH_CLAIM | 2 |  |
+| EXTERNAL_RECOGNITION_SOURCE_OAUTH_BIND | 3 |  |
+| EXTERNAL_RECOGNITION_SOURCE_OAUTH_CONNECT | 4 |  |
+| EXTERNAL_RECOGNITION_SOURCE_LINK_CODE | 5 |  |
+
+
+ 
+
+ 
+
+
+<a name="metaxisdata-v1-ExternalAccountService"></a>
+
+### ExternalAccountService
+ExternalAccountService manages the external identities a product user has
+linked to their account.
+
+An external account is one provider account within an issuer. It carries two
+independent capabilities: sign-in (the account can authenticate the product
+user through OAuth) and Agent recognition (an agent channel resolves events
+from the account). Channel/app-scoped identifiers are stored separately and
+never leave the server.
+
+No method carries a permission annotation except the conflict read: the same
+call serves a user managing their own account and an administrator acting for
+another user, so each handler scopes its query and authorizes the widen itself
+(metaxisdata.users.get or metaxisdata.users.update).
+
+| Method Name | Request Type | Response Type | Description |
+| ----------- | ------------ | ------------- | ------------|
+| ListExternalAccounts | [ListExternalAccountsRequest](#metaxisdata-v1-ListExternalAccountsRequest) | [ListExternalAccountsResponse](#metaxisdata-v1-ListExternalAccountsResponse) | List a user&#39;s external accounts. The caller may read their own accounts; reading another user&#39;s requires metaxisdata.users.get or metaxisdata.users.update. The response also names the providers a link code can currently be redeemed on. |
+| UpdateExternalAccount | [UpdateExternalAccountRequest](#metaxisdata-v1-UpdateExternalAccountRequest) | [ExternalAccount](#metaxisdata-v1-ExternalAccount) | Update one external account&#39;s login or recognition capability. Self-service or an administrator with metaxisdata.users.update. Disabling the last login method is refused. |
+| DeleteExternalAccount | [DeleteExternalAccountRequest](#metaxisdata-v1-DeleteExternalAccountRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Delete one external account, removing its login and recognition capabilities and every identifier it owns. Self-service or an administrator with metaxisdata.users.update. Deleting the last login method is refused. |
+| CreateLinkCode | [CreateLinkCodeRequest](#metaxisdata-v1-CreateLinkCodeRequest) | [ExternalLinkCode](#metaxisdata-v1-ExternalLinkCode) | Create a provider-level one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to any agent bot of that provider in a direct message. Only the user may create a code for their own account. A link code establishes Agent recognition only; it never enables sign-in. |
+| ListExternalIdentityConflicts | [ListExternalIdentityConflictsRequest](#metaxisdata-v1-ListExternalIdentityConflictsRequest) | [ListExternalIdentityConflictsResponse](#metaxisdata-v1-ListExternalIdentityConflictsResponse) | List identity conflicts found while resolving channel events. Administrator only. Conflicts carry no raw platform identifiers. |
+
+ 
+
+
+
+<a name="v1_identity_types-proto"></a>
+<p align="right"><a href="#top">Top</a></p>
+
+## v1/identity_types.proto
+
+
+
+<a name="metaxisdata-v1-FieldMapping"></a>
+
+### FieldMapping
+FieldMapping names the claims that carry each field of an identity provider
+user info response.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| identifier | [string](#string) |  | The claim holding the identifier, normally the address. Required. |
+| display_name | [string](#string) |  | The claim holding the display name. Optional; defaults to the identifier. |
+| phone | [string](#string) |  | The claim holding the phone number. Optional. |
+| subject | [string](#string) |  | The claim holding the provider-assigned, immutable subject. Required: a login is bound to it, never to the mutable address claim. |
+| groups | [string](#string) |  | The claim holding group memberships. Optional. When set, each login syncs the account&#39;s group membership to the matching workspace groups. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-IdentityProviderUserInfo"></a>
+
+### IdentityProviderUserInfo
+IdentityProviderUserInfo is the identity a login resolved from the claims.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| identifier | [string](#string) |  | The identifier claim, normally the address. |
+| subject | [string](#string) |  | The subject claim: the value the external account is bound to. |
+| display_name | [string](#string) |  | The display name. |
+| phone | [string](#string) |  | The phone number. |
+| groups | [string](#string) | repeated | The group claims. |
+| has_groups | [bool](#bool) |  | Whether the provider returned a group claim at all. Distinguishes &#34;no groups&#34; from &#34;groups not configured&#34;, so an empty list does not clear a membership. |
+
+
+
+
+
+ 
+
+
+<a name="metaxisdata-v1-OAuth2AuthStyle"></a>
+
+### OAuth2AuthStyle
+
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| OAUTH2_AUTH_STYLE_UNSPECIFIED | 0 |  |
+| IN_PARAMS | 1 | IN_PARAMS sends the &#34;client_id&#34; and &#34;client_secret&#34; in the POST body as application/x-www-form-urlencoded parameters. |
+| IN_HEADER | 2 | IN_HEADER sends the client_id and client_secret using HTTP Basic Authorization, as described in the OAuth2 RFC 6749 section 2.3.1. |
+
+
+ 
+
+ 
+
+ 
+
+
+
 <a name="v1_user_service-proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -2227,6 +2571,8 @@ The user&#39;s `name` field is used to identify the user to update. Format: user
 | permissions | [string](#string) | repeated | The effective workspace permissions of the caller, as a list of `metaxisdata.&lt;resource&gt;.&lt;verb&gt;` strings. Populated by GetCurrentUser only, so the frontend can gate navigation and actions without probing each RPC. It holds only what the workspace policy grants: a permission that comes from a scoped grant or an agent ownership derivation is not here. |
 | scoped_permissions | [string](#string) | repeated | The permissions the caller holds on some scope through a scoped grant or an agent ownership derivation, which the workspace policy does not grant. Only permissions a scope can satisfy are listed; a workspace-checked permission never appears here even if a stored role names it. Populated by GetCurrentUser only. Navigation may combine it with `permissions`, but it is not evidence that an action is allowed somewhere: a resource action asks CheckPermissions or reads the resource&#39;s viewer_permissions instead. |
 | language | [string](#string) |  | The BCP-47 tag of the language the user reads the UI in, so server-side prose — the Explain SQL answer — is written in the language the user selected. The SPA records it when the user switches language; empty means never chosen, and server-side prose then falls back to en-US. |
+| email_generated | [bool](#bool) |  | Whether the address is a non-deliverable placeholder generated for an OAuth account that did not return a usable email claim. The user may replace it with a real address; placeholder addresses are skipped by outbound email. |
+| password_set | [bool](#bool) |  | Whether the account has a usable password. FALSE for an OAuth-created account that has not set its first password yet: its password may then be set without presenting the current one, and the last-login guard does not count a password as a remaining sign-in method. |
 
 
 
@@ -2312,6 +2658,117 @@ The user&#39;s `name` field is used to identify the user to update. Format: user
 
 
 
+<a name="metaxisdata-v1-BindOAuthAccountToExistingRequest"></a>
+
+### BindOAuthAccountToExistingRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-BindOAuthAccountToExistingResponse"></a>
+
+### BindOAuthAccountToExistingResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| external_account | [ExternalAccount](#metaxisdata-v1-ExternalAccount) |  |  |
+| redirect | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CancelOAuthAccountChoiceRequest"></a>
+
+### CancelOAuthAccountChoiceRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CompleteOAuthRequest"></a>
+
+### CompleteOAuthRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| code | [string](#string) |  | The authorization code returned by the provider. |
+| state | [string](#string) |  | The state echoed back by the provider; it must match a live server-side flow and the browser-bound cookie. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CompleteOAuthResponse"></a>
+
+### CompleteOAuthResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| login | [OAuthLoginOutcome](#metaxisdata-v1-OAuthLoginOutcome) |  |  |
+| connect | [OAuthConnectOutcome](#metaxisdata-v1-OAuthConnectOutcome) |  |  |
+| test | [OAuthTestOutcome](#metaxisdata-v1-OAuthTestOutcome) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CreateAccountFromOAuthRequest"></a>
+
+### CreateAccountFromOAuthRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-CreateAccountFromOAuthResponse"></a>
+
+### CreateAccountFromOAuthResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| user | [User](#metaxisdata-v1-User) |  |  |
+| redirect | [string](#string) |  |  |
+| email_generated | [bool](#bool) |  |  |
+
+
+
+
+
+
 <a name="metaxisdata-v1-CreateDeviceLoginRequest"></a>
 
 ### CreateDeviceLoginRequest
@@ -2342,21 +2799,6 @@ The user&#39;s `name` field is used to identify the user to update. Format: user
 | verification_uri_complete | [string](#string) |  | The confirmation address with the code prefilled. Clients should only use it when the user explicitly asked to skip typing the code. |
 | expires_in | [int32](#int32) |  | Lifetime of this request in seconds. |
 | interval | [int32](#int32) |  | The minimum polling interval in seconds. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-CreateSSOStateResponse"></a>
-
-### CreateSSOStateResponse
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| state | [string](#string) |  |  |
 
 
 
@@ -2472,15 +2914,15 @@ page needs nothing else.
 
 
 
-<a name="metaxisdata-v1-IdentityProviderContext"></a>
+<a name="metaxisdata-v1-GetOAuthAccountChoiceRequest"></a>
 
-### IdentityProviderContext
+### GetOAuthAccountChoiceRequest
 
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| oauth2_context | [OAuth2IdentityProviderContext](#metaxisdata-v1-OAuth2IdentityProviderContext) |  |  |
+| token | [string](#string) |  |  |
 
 
 
@@ -2498,8 +2940,6 @@ page needs nothing else.
 | email | [string](#string) |  |  |
 | password | [string](#string) |  |  |
 | web | [bool](#bool) |  | If web is set, the access token and the refresh token are set as HttpOnly cookies instead of being returned in the response body. |
-| idp_name | [string](#string) |  | The name of the identity provider. Format: idps/{idp} |
-| idp_context | [IdentityProviderContext](#metaxisdata-v1-IdentityProviderContext) |  | The idp_context is using to get the user information from identity provider. |
 
 
 
@@ -2517,7 +2957,6 @@ page needs nothing else.
 | token | [string](#string) |  | The access token. Empty for a web login, which carries the token in an HttpOnly cookie instead. |
 | require_reset_password | [bool](#bool) |  | Whether the workspace password policy requires the user to rotate their password before doing anything else. When true, the issued token is restricted to changing the user&#39;s own password (and logging out). |
 | user | [User](#metaxisdata-v1-User) |  | The user of successful login. |
-| account_adopted | [bool](#bool) |  | Set when this SSO login adopted an existing account that already carried the identity provider&#39;s address: the account&#39;s password was replaced with a random one and every session minted before that was retired, so the client has to tell the user to sign in through the identity provider from now on. Always false for a password login. The name avoids the audit redaction&#39;s &#34;password&#34; marker so the adoption is visible in the ledger. |
 
 
 
@@ -2534,17 +2973,71 @@ page needs nothing else.
 
 
 
-<a name="metaxisdata-v1-OAuth2IdentityProviderContext"></a>
+<a name="metaxisdata-v1-OAuthAccountChoice"></a>
 
-### OAuth2IdentityProviderContext
+### OAuthAccountChoice
+OAuthAccountChoice is the pending identity waiting for the visitor to bind it
+to an existing account or create a new one.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| token | [string](#string) |  | Opaque single-use choice token. The browser-bound oauth_choice cookie is required alongside it. |
+| provider | [ExternalProvider](#metaxisdata-v1-ExternalProvider) |  |  |
+| provider_title | [string](#string) |  | The provider&#39;s display title for the choice page. |
+| display_name | [string](#string) |  |  |
+| email | [string](#string) |  | The provider email claim, when the provider returned one. Display only. |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| redirect | [string](#string) |  | Where to land after binding or creating. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-OAuthConnectOutcome"></a>
+
+### OAuthConnectOutcome
 
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| code | [string](#string) |  |  |
-| state | [string](#string) |  | The state issued by CreateSSOState. Required: the server rejects a login whose state is missing, unknown or already used. |
-| code_verifier | [string](#string) |  | code_verifier is the PKCE verifier matching the code_challenge sent to the identity provider. Optional; providers that do not use PKCE ignore it. |
+| external_account | [ExternalAccount](#metaxisdata-v1-ExternalAccount) |  |  |
+| redirect | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="metaxisdata-v1-OAuthLoginOutcome"></a>
+
+### OAuthLoginOutcome
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| user | [User](#metaxisdata-v1-User) |  | The signed-in user. Empty when account_choice is set. |
+| account_claimed | [bool](#bool) |  | True when the login attached the external identity to an existing account found by the provider email claim. The account&#39;s password and sessions were left untouched. |
+| redirect | [string](#string) |  | Where to land after the session is established. |
+| account_choice | [OAuthAccountChoice](#metaxisdata-v1-OAuthAccountChoice) |  | Set when no external account and no active account matched by email: the client must send the visitor to the account choice page. No session is established in this case. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-OAuthTestOutcome"></a>
+
+### OAuthTestOutcome
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| user_info | [IdentityProviderUserInfo](#metaxisdata-v1-IdentityProviderUserInfo) |  |  |
 
 
 
@@ -2571,6 +3064,39 @@ HttpOnly cookies, so no token ever reaches page JavaScript.
 
 
 
+
+<a name="metaxisdata-v1-StartOAuthRequest"></a>
+
+### StartOAuthRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| idp_name | [string](#string) |  | The identity provider to use. Format: idps/{idp}. |
+| intent | [OAuthIntent](#metaxisdata-v1-OAuthIntent) |  |  |
+| redirect | [string](#string) |  | A same-origin path to land on after a successful login or connect. For CONNECT, empty lets the client fall back to the Linked accounts page. Rejected when it is not a safe local target. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-StartOAuthResponse"></a>
+
+### StartOAuthResponse
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| authorization_url | [string](#string) |  | The provider authorization endpoint with every query parameter set. |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the server-side flow state expires. |
+
+
+
+
+
  
 
 
@@ -2586,6 +3112,19 @@ HttpOnly cookies, so no token ever reaches page JavaScript.
 | APPROVED | 2 |  |
 | DENIED | 3 |  |
 | EXPIRED | 4 |  |
+
+
+
+<a name="metaxisdata-v1-OAuthIntent"></a>
+
+### OAuthIntent
+OAuthIntent says what a started OAuth flow should do on completion.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| OAUTH_INTENT_UNSPECIFIED | 0 |  |
+| OAUTH_INTENT_LOGIN | 1 | Sign in, auto-claim an existing account by email, or ask for an account choice. |
+| OAUTH_INTENT_CONNECT | 2 | Attach the external account to the already signed-in caller. |
 
 
  
@@ -2604,7 +3143,16 @@ HttpOnly cookies, so no token ever reaches page JavaScript.
 | Logout | [LogoutRequest](#metaxisdata-v1-LogoutRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Permissions required: None |
 | Refresh | [RefreshRequest](#metaxisdata-v1-RefreshRequest) | [RefreshResponse](#metaxisdata-v1-RefreshResponse) | Refresh rotates the web session: it consumes the refresh-token cookie and sets a new access token and a new refresh token cookie. It needs no credential because it is called exactly when the access token has expired, and it rotates the pair so a stolen refresh token is worthless once the real holder refreshes. Permissions required: None |
 | ExchangeRefreshToken | [ExchangeRefreshTokenRequest](#metaxisdata-v1-ExchangeRefreshTokenRequest) | [ExchangeRefreshTokenResponse](#metaxisdata-v1-ExchangeRefreshTokenResponse) | ExchangeRefreshToken rotates a CLI session from the refresh token in the body. The CLI has no cookie jar, so it presents the opaque refresh token the device login issued instead of the browser&#39;s cookie; the session itself is the same rotating grant row an MCP client gets, which is what makes a CLI login a visible, revocable connected app. Each call consumes the presented token and returns a replacement, so a stolen copy is worthless once the real holder refreshes. Permissions required: None |
-| CreateSSOState | [.google.protobuf.Empty](#google-protobuf-Empty) | [CreateSSOStateResponse](#metaxisdata-v1-CreateSSOStateResponse) | CreateSSOState issues a one-time OAuth2 state value. A client must fetch it before redirecting to the identity provider, pass it back to the provider and then send it with the login request; the server consumes it there. Without it an attacker can complete an authorization-code flow in a victim&#39;s browser and bind the victim&#39;s session to the attacker&#39;s identity. Permissions required: None |
+| StartOAuth | [StartOAuthRequest](#metaxisdata-v1-StartOAuthRequest) | [StartOAuthResponse](#metaxisdata-v1-StartOAuthResponse) | StartOAuth starts an OAuth authorization-code flow for the named identity provider. The server builds the authorization URL, generates PKCE and the state, and binds the flow to this browser through an HttpOnly cookie. The browser only has to navigate to authorization_url.
+
+LOGIN needs no session. CONNECT requires an authenticated caller and binds the external account to that caller. The callback is always CompleteOAuth. Permissions required: None for LOGIN; authentication for CONNECT. |
+| CompleteOAuth | [CompleteOAuthRequest](#metaxisdata-v1-CompleteOAuthRequest) | [CompleteOAuthResponse](#metaxisdata-v1-CompleteOAuthResponse) | CompleteOAuth completes the flow started by StartOAuth or StartIdentityProviderTest. It consumes the server-side state, validates the browser-bound cookie, exchanges the code and resolves the external identity.
+
+A LOGIN outcome either establishes a session or asks for an account choice; a CONNECT outcome attaches the external account to the current caller; a test outcome returns the resolved identity without changing the session. Permissions required: None |
+| GetOAuthAccountChoice | [GetOAuthAccountChoiceRequest](#metaxisdata-v1-GetOAuthAccountChoiceRequest) | [OAuthAccountChoice](#metaxisdata-v1-OAuthAccountChoice) | GetOAuthAccountChoice reads the pending account choice identified by token. The browser-bound oauth_choice cookie must match. Permissions required: None |
+| BindOAuthAccountToExisting | [BindOAuthAccountToExistingRequest](#metaxisdata-v1-BindOAuthAccountToExistingRequest) | [BindOAuthAccountToExistingResponse](#metaxisdata-v1-BindOAuthAccountToExistingResponse) | BindOAuthAccountToExisting binds the pending OAuth identity to the caller&#39;s existing account. The caller must be signed in and have proved ownership by signing in; the pending identity is never matched by email here. Permissions required: authenticated user |
+| CreateAccountFromOAuth | [CreateAccountFromOAuthRequest](#metaxisdata-v1-CreateAccountFromOAuthRequest) | [CreateAccountFromOAuthResponse](#metaxisdata-v1-CreateAccountFromOAuthResponse) | CreateAccountFromOAuth creates a new account for the pending OAuth identity and signs it in. The caller must not already have a session. Permissions required: None |
+| CancelOAuthAccountChoice | [CancelOAuthAccountChoiceRequest](#metaxisdata-v1-CancelOAuthAccountChoiceRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | CancelOAuthAccountChoice discards a pending account choice. Permissions required: None |
 | CreateDeviceLogin | [CreateDeviceLoginRequest](#metaxisdata-v1-CreateDeviceLoginRequest) | [CreateDeviceLoginResponse](#metaxisdata-v1-CreateDeviceLoginResponse) | CreateDeviceLogin starts a device login (RFC 8628 style). The caller gets a polling secret plus a short human-readable code; a signed-in user approves the request from the web confirmation page and the CLI then exchanges the secret for an access token bound to that user. Permissions required: None |
 | GetDeviceLogin | [GetDeviceLoginRequest](#metaxisdata-v1-GetDeviceLoginRequest) | [DeviceLogin](#metaxisdata-v1-DeviceLogin) | GetDeviceLogin returns one pending device login so the confirmation page can show what is being approved. Permissions required: None |
 | ApproveDeviceLogin | [ApproveDeviceLoginRequest](#metaxisdata-v1-ApproveDeviceLoginRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | ApproveDeviceLogin approves or denies a pending device login. The approver becomes the identity the access token is issued for. Permissions required: None |
@@ -6215,9 +6763,6 @@ QuietWindow is one recurring weekly quiet window.
 | enforce_identity_domain | [bool](#bool) |  | Whether to restrict signup and signin to the domains above. |
 | allowed_llm_provider_models | [LlmProviderModelRef](#metaxisdata-v1-LlmProviderModelRef) | repeated | The LLM provider models Explain SQL may use, as exact profile &#43; model pairs. Empty means every enabled model is allowed. The data quality analyses and the quality agents choose their model in their own settings, so this list does not restrict them. |
 | mcp_enabled | [bool](#bool) |  | Whether the MCP endpoint and its OAuth 2.1 authorization server are served. Off by default, and only usable once external_url is configured. |
-| sso_email_identity_idps | [string](#string) | repeated | The identity providers, as idps/{idp} resource names, whose email claim may stand in for a stable subject. For a listed provider, field_mapping.subject becomes optional and a login whose address claim matches an existing account makes that account reachable through the provider — adopting it (its password is replaced with a random one) when it had no provider binding at all.
-
-Empty (the default) turns the feature off for every provider. The address claim is mutable, so listing a provider asserts that it verifies addresses and that its configuration, which only an administrator can write, is trusted: whoever can set an address there can sign in as the account it names. |
 | data_quality | [DataQualitySetting](#metaxisdata-v1-DataQualitySetting) |  | Data quality settings. They are read by the quality subsystem and written on the data quality settings page; every zero value means the server&#39;s default, which is why the reader resolves defaults instead of trusting the wire value. |
 
 
@@ -13181,23 +13726,6 @@ by metaxisdata.iam.getPolicy / metaxisdata.iam.setPolicy.
 
 
 
-<a name="metaxisdata-v1-DeleteIdentityProviderBindingRequest"></a>
-
-### DeleteIdentityProviderBindingRequest
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| user | [string](#string) |  | The account to unbind. Format: users/{user} |
-| idp | [string](#string) |  | The identity provider to unbind from. Format: idps/{idp} |
-| subject | [string](#string) |  | The subject to unbind. The binding row is keyed by (idp, subject), so this pins exactly one row: an account may in principle carry several subjects from the same provider. It is a plain field rather than a segment of the resource name because a subject is an opaque provider string that can contain `/`, `@` and `:`. |
-
-
-
-
-
-
 <a name="metaxisdata-v1-DeleteIdentityProviderRequest"></a>
 
 ### DeleteIdentityProviderRequest
@@ -13213,19 +13741,22 @@ by metaxisdata.iam.getPolicy / metaxisdata.iam.setPolicy.
 
 
 
-<a name="metaxisdata-v1-FieldMapping"></a>
+<a name="metaxisdata-v1-FeishuIdentityProviderConfig"></a>
 
-### FieldMapping
-FieldMapping names the claims that carry each field of the identity.
+### FeishuIdentityProviderConfig
+FeishuIdentityProviderConfig configures a Feishu self-built application for
+web OAuth sign-in. The app is independent of every Agent channel app; a user&#39;s
+union_id is shared across the tenant&#39;s self-built apps, while open_id is
+app-scoped.
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| identifier | [string](#string) |  | The claim holding the identifier, normally the address. Required. |
-| display_name | [string](#string) |  | The claim holding the display name. Optional; defaults to the identifier. |
-| phone | [string](#string) |  | The claim holding the phone number. Optional. |
-| subject | [string](#string) |  | The claim holding the provider-assigned, immutable subject. Optional here but required in effect: a login is bound to it, and the server refuses a provider that maps no subject unless the workspace lists the provider as one whose address claim may stand in for it (`sso_email_identity_idps`). |
-| groups | [string](#string) |  | The claim holding group memberships. Optional. When set, each login syncs the account&#39;s group membership to the matching workspace groups, which is what lets an IAM policy grant roles by group. |
+| app_id | [string](#string) |  | The Feishu self-built application&#39;s App ID. Required. |
+| app_secret | [string](#string) |  | The app secret. Required on create. Never returned by a read, and an empty value on update keeps the stored one. Stored encrypted with the deployment&#39;s data key. |
+| oauth_domain | [string](#string) |  | Override the accounts host. Empty uses https://accounts.feishu.cn. |
+| base_domain | [string](#string) |  | Override the open API host. Empty uses https://open.feishu.cn. |
+| scopes | [string](#string) | repeated | Optional additional OAuth scopes to request, for example &#34;contact:user.email:readonly&#34; so the provider returns the email claim used by automatic account claiming. |
 
 
 
@@ -13266,26 +13797,6 @@ IdentityProvider is a configured SSO provider.
 
 
 
-<a name="metaxisdata-v1-IdentityProviderBinding"></a>
-
-### IdentityProviderBinding
-IdentityProviderBinding is one account&#39;s way in through one identity provider.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| user | [string](#string) |  | The account. Format: users/{user} |
-| user_email | [string](#string) |  | The account&#39;s address, for display. Read-only. |
-| user_title | [string](#string) |  | The account&#39;s display name, for display. Read-only. |
-| idp | [string](#string) |  | The identity provider. Format: idps/{idp} |
-| subject | [string](#string) |  | The provider-assigned subject the account is bound to. This is the value a login resolves against; it is not necessarily the address. |
-| created_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the binding was written. |
-
-
-
-
-
-
 <a name="metaxisdata-v1-IdentityProviderConfig"></a>
 
 ### IdentityProviderConfig
@@ -13295,60 +13806,7 @@ IdentityProviderBinding is one account&#39;s way in through one identity provide
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | oauth2_config | [OAuth2IdentityProviderConfig](#metaxisdata-v1-OAuth2IdentityProviderConfig) |  |  |
-
-
-
-
-
-
-<a name="metaxisdata-v1-IdentityProviderUserInfo"></a>
-
-### IdentityProviderUserInfo
-IdentityProviderUserInfo is the identity a login resolved from the claims.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| identifier | [string](#string) |  | The identifier claim, normally the address. |
-| subject | [string](#string) |  | The subject claim: the value the account is bound to. |
-| display_name | [string](#string) |  | The display name. |
-| phone | [string](#string) |  | The phone number. |
-| groups | [string](#string) | repeated | The group claims. |
-| has_groups | [bool](#bool) |  | Whether the provider returned a group claim at all. Distinguishes &#34;no groups&#34; from &#34;groups not configured&#34;, so an empty list does not clear a membership. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ListIdentityProviderBindingsRequest"></a>
-
-### ListIdentityProviderBindingsRequest
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| idp | [string](#string) |  | Optional. Restrict the answer to one identity provider. Format: idps/{idp} |
-| user | [string](#string) |  | Optional. Restrict the answer to one account. Format: users/{user} |
-| page_size | [int32](#int32) |  | The maximum number of bindings to return. If unspecified, at most 50 are returned. The maximum value is 1000; values above 1000 are coerced to 1000. |
-| page_token | [string](#string) |  | A page token, received from a previous ListIdentityProviderBindings call. Provide this to retrieve the subsequent page. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ListIdentityProviderBindingsResponse"></a>
-
-### ListIdentityProviderBindingsResponse
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| identity_provider_bindings | [IdentityProviderBinding](#metaxisdata-v1-IdentityProviderBinding) | repeated |  |
-| next_page_token | [string](#string) |  | A token, which can be sent as page_token to retrieve the next page. If this field is omitted, there are no subsequent pages. |
+| feishu_config | [FeishuIdentityProviderConfig](#metaxisdata-v1-FeishuIdentityProviderConfig) |  |  |
 
 
 
@@ -13414,47 +13872,15 @@ Off by default and off is the only safe setting: with it on, anyone able to inte
 
 
 
-<a name="metaxisdata-v1-OAuth2IdentityProviderTestRequestContext"></a>
+<a name="metaxisdata-v1-StartIdentityProviderTestRequest"></a>
 
-### OAuth2IdentityProviderTestRequestContext
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| code | [string](#string) |  | The authorization code the provider returned to the callback. |
-| code_verifier | [string](#string) |  | The code_verifier matching the code_challenge sent to the provider. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-TestIdentityProviderRequest"></a>
-
-### TestIdentityProviderRequest
+### StartIdentityProviderTestRequest
 
 
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The name of the stored identity provider to test. Format: idps/{idp} |
-| oauth2_context | [OAuth2IdentityProviderTestRequestContext](#metaxisdata-v1-OAuth2IdentityProviderTestRequestContext) |  |  |
-
-
-
-
-
-
-<a name="metaxisdata-v1-TestIdentityProviderResponse"></a>
-
-### TestIdentityProviderResponse
-
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| user_info | [IdentityProviderUserInfo](#metaxisdata-v1-IdentityProviderUserInfo) |  | The identity the provider resolved. Field mapping is applied, so a claim that did not resolve is visible as an empty field here. |
 
 
 
@@ -13488,19 +13914,7 @@ Off by default and off is the only safe setting: with it on, anyone able to inte
 | ---- | ------ | ----------- |
 | IDENTITY_PROVIDER_TYPE_UNSPECIFIED | 0 |  |
 | OAUTH2 | 1 | OAuth 2.0 authorization-code flow. |
-
-
-
-<a name="metaxisdata-v1-OAuth2AuthStyle"></a>
-
-### OAuth2AuthStyle
-
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| OAUTH2_AUTH_STYLE_UNSPECIFIED | 0 |  |
-| IN_PARAMS | 1 | IN_PARAMS sends the &#34;client_id&#34; and &#34;client_secret&#34; in the POST body as application/x-www-form-urlencoded parameters. |
-| IN_HEADER | 2 | IN_HEADER sends the client_id and client_secret using HTTP Basic Authorization, as described in the OAuth2 RFC 6749 section 2.3.1. |
+| FEISHU | 2 | A Feishu self-built application used for web OAuth sign-in. |
 
 
  
@@ -13533,301 +13947,7 @@ The `permission` annotation is kept beside `allow_without_credential`, as on `Se
 | DeleteIdentityProvider | [DeleteIdentityProviderRequest](#metaxisdata-v1-DeleteIdentityProviderRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Delete an identity provider.
 
 Accounts bound to it keep their binding rows but can no longer sign in through it: the binding records the subject the provider assigned, which no longer resolves to a configured provider. Re-creating the provider with the same id makes those accounts reachable again, which is why the id matters. |
-| TestIdentityProvider | [TestIdentityProviderRequest](#metaxisdata-v1-TestIdentityProviderRequest) | [TestIdentityProviderResponse](#metaxisdata-v1-TestIdentityProviderResponse) | TestIdentityProvider completes a real authorization-code exchange against a stored provider and reports the identity it resolves.
-
-The provider has to be saved first: the exchange needs the stored client secret, and the browser is never given it. The caller obtains an authorization code by sending an administrator&#39;s browser to the provider&#39;s authorization endpoint with `{external_url}/oauth/callback` as the redirect URI — the same URI a login uses — so no extra callback has to be registered with the provider. The client marks that state record as a test so the callback page tests instead of signing the administrator in.
-
-This verifies the client id and secret end to end, which endpoint reachability alone cannot. |
-| ListIdentityProviderBindings | [ListIdentityProviderBindingsRequest](#metaxisdata-v1-ListIdentityProviderBindingsRequest) | [ListIdentityProviderBindingsResponse](#metaxisdata-v1-ListIdentityProviderBindingsResponse) | List the accounts bound to an identity provider subject.
-
-A binding is what a login resolves against, so this is the read an administrator needs before moving or deleting an account: without it the only way to see why a login lands on an account is SQL. |
-| DeleteIdentityProviderBinding | [DeleteIdentityProviderBindingRequest](#metaxisdata-v1-DeleteIdentityProviderBindingRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | DeleteIdentityProviderBinding unbinds one account from one provider subject.
-
-The account loses that way in but keeps every other one; nothing else about it changes. Deleting the last binding of an account whose password was replaced on adoption leaves it reachable only by an administrator resetting the password, so the caller is expected to confirm before doing it.
-
-It is gated by `update`, not `delete`, and the settings page hides the button behind the same permission: this edits a provider&#39;s configuration, and `delete` is reserved for removing a provider outright. |
-
- 
-
-
-
-<a name="v1_im_account_service-proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## v1/im_account_service.proto
-
-
-
-<a name="metaxisdata-v1-CreateImLinkCodeRequest"></a>
-
-### CreateImLinkCodeRequest
-CreateImLinkCodeRequest asks for a one-time provider-level link code.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| parent | [string](#string) |  | Format: users/{user}. Must be the caller. |
-| provider | [ImProvider](#metaxisdata-v1-ImProvider) |  | The provider whose agent bots may redeem the code. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ImAccount"></a>
-
-### ImAccount
-ImAccount is one product-user IM account. It exposes no issuer, subject, open
-id or other platform identifier; those stay server-side.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  | Format: users/{user}/imAccounts/{account} |
-| provider | [ImProvider](#metaxisdata-v1-ImProvider) |  | The provider that issued the account. |
-| display_name | [string](#string) |  | The product display name snapshot for the account. It is display text only; recognition never matches on a name. |
-| link_method | [ImAccountLinkMethod](#metaxisdata-v1-ImAccountLinkMethod) |  | How the user proved control of the account. |
-| status | [ImAccountStatus](#metaxisdata-v1-ImAccountStatus) |  | Whether the account is active. Only active accounts are listed. |
-| linked_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the account was linked. |
-| recognized_channels | [ImAccountChannel](#metaxisdata-v1-ImAccountChannel) | repeated | The agent channels that currently recognize this account. Labels are for display; they carry no platform identifiers. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ImAccountChannel"></a>
-
-### ImAccountChannel
-ImAccountChannel is one agent channel whose bot recognizes an IM account. The
-label fields are display text and may be empty when a channel has no bound
-agent or bot name.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
-| channel_display_name | [string](#string) |  |  |
-| bot_name | [string](#string) |  |  |
-| agent | [string](#string) |  | Format: workspaces/{workspace}/qualityAgents/{agent}; empty when unbound. |
-| agent_display_name | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ImIdentityConflict"></a>
-
-### ImIdentityConflict
-ImIdentityConflict is one identity conflict for an administrator to inspect.
-Migration rows carry the legacy row&#39;s resource id and the conflicting account
-identifiers; runtime rows carry the channel and no raw user identifiers.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| kind | [ImIdentityConflictKind](#metaxisdata-v1-ImIdentityConflictKind) |  |  |
-| channel | [string](#string) |  | Format: workspaces/{workspace}/qualityAgentChannels/{channel} |
-| principal | [string](#string) |  | Format: users/{user}; set when the conflict names one product user. |
-| legacy_identity | [string](#string) |  | The resource id of the legacy quality_agent_external_identity row for a migration conflict; empty for a runtime conflict. |
-| tenant_key | [string](#string) |  | The legacy tenant key for a migration conflict; empty for a runtime conflict. |
-| union_id | [string](#string) |  | The legacy union id for a migration conflict; empty for a runtime conflict. |
-| reason | [string](#string) |  | A short machine-readable reason. |
-| create_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the conflict was first recorded. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ImLinkCode"></a>
-
-### ImLinkCode
-ImLinkCode is a one-time code shown to the signed-in user. The code and its
-command are credentials until they expire; the permanent audit ledger redacts
-both.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| code | [string](#string) |  | The short code the user sends after the &#34;link&#34; verb. |
-| link_command | [string](#string) |  | The complete direct-message command, e.g. &#34;link ABCD234567&#34;. |
-| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the code stops working. |
-| provider | [ImProvider](#metaxisdata-v1-ImProvider) |  | The provider the code belongs to. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ListImAccountsRequest"></a>
-
-### ListImAccountsRequest
-ListImAccountsRequest lists a user&#39;s active IM accounts.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| parent | [string](#string) |  | Format: users/{user}. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ListImAccountsResponse"></a>
-
-### ListImAccountsResponse
-ListImAccountsResponse is the account list and the redeemable providers.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| im_accounts | [ImAccount](#metaxisdata-v1-ImAccount) | repeated |  |
-| available_providers | [ImProvider](#metaxisdata-v1-ImProvider) | repeated | Providers with at least one enabled channel bound to an agent, i.e. the providers a link code can currently be redeemed on. Empty when the workspace has no usable agent channel. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ListImIdentityConflictsRequest"></a>
-
-### ListImIdentityConflictsRequest
-ListImIdentityConflictsRequest lists identity conflicts.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| parent | [string](#string) |  | Format: workspaces/{workspace}. |
-| page_size | [int32](#int32) |  | The maximum number of conflicts to return. If unspecified, at most 50 are returned. The maximum value is 500; values above 500 are coerced to 500. |
-| page_token | [string](#string) |  | A page token, received from a previous ListImIdentityConflicts call. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-ListImIdentityConflictsResponse"></a>
-
-### ListImIdentityConflictsResponse
-ListImIdentityConflictsResponse is one page of conflicts.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| conflicts | [ImIdentityConflict](#metaxisdata-v1-ImIdentityConflict) | repeated |  |
-| next_page_token | [string](#string) |  | A token, which can be sent as page_token to retrieve the next page. |
-
-
-
-
-
-
-<a name="metaxisdata-v1-UnlinkImAccountRequest"></a>
-
-### UnlinkImAccountRequest
-UnlinkImAccountRequest unlinks one IM account.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| name | [string](#string) |  | Format: users/{user}/imAccounts/{account} |
-| reason | [string](#string) |  | Why an administrator unlinked another user&#39;s account. Required when the caller is not the account&#39;s user; optional for self-service. |
-
-
-
-
-
- 
-
-
-<a name="metaxisdata-v1-ImAccountLinkMethod"></a>
-
-### ImAccountLinkMethod
-ImAccountLinkMethod is how the user proved control of the IM account.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_ACCOUNT_LINK_METHOD_UNSPECIFIED | 0 |  |
-| IM_ACCOUNT_LINK_METHOD_DM_CODE | 1 |  |
-| IM_ACCOUNT_LINK_METHOD_MIGRATED | 2 |  |
-| IM_ACCOUNT_LINK_METHOD_OAUTH | 3 |  |
-
-
-
-<a name="metaxisdata-v1-ImAccountStatus"></a>
-
-### ImAccountStatus
-ImAccountStatus is whether the linked account is active.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_ACCOUNT_STATUS_UNSPECIFIED | 0 |  |
-| IM_ACCOUNT_STATUS_ACTIVE | 1 |  |
-| IM_ACCOUNT_STATUS_REVOKED | 2 |  |
-
-
-
-<a name="metaxisdata-v1-ImIdentityConflictKind"></a>
-
-### ImIdentityConflictKind
-ImIdentityConflictKind names what produced a conflict.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_IDENTITY_CONFLICT_KIND_UNSPECIFIED | 0 |  |
-| IM_IDENTITY_CONFLICT_KIND_MIGRATION_CROSS_PRINCIPAL | 1 | Two legacy per-channel links on the same IM account belonged to different product users. The migration kept both as fallback accounts and left this row for an administrator to resolve. |
-| IM_IDENTITY_CONFLICT_KIND_ALIAS_STABLE_MISMATCH | 2 | A channel alias and the stable account key resolved to different accounts. The resolver failed closed and kept this row for inspection. |
-| IM_IDENTITY_CONFLICT_KIND_PRINCIPAL_ALIAS_CONFLICT | 3 | A stable account would have received a second alias in a channel where the same principal already has another active alias. The resolver did not create it automatically. |
-
-
-
-<a name="metaxisdata-v1-ImProvider"></a>
-
-### ImProvider
-ImProvider is the instant-messaging platform a linked account belongs to.
-
-| Name | Number | Description |
-| ---- | ------ | ----------- |
-| IM_PROVIDER_UNSPECIFIED | 0 |  |
-| IM_PROVIDER_FEISHU | 1 |  |
-| IM_PROVIDER_DINGTALK | 2 |  |
-| IM_PROVIDER_WECOM | 3 |  |
-| IM_PROVIDER_SLACK | 4 |  |
-| IM_PROVIDER_MSTEAMS | 5 |  |
-
-
- 
-
- 
-
-
-<a name="metaxisdata-v1-ImAccountService"></a>
-
-### ImAccountService
-ImAccountService manages the IM accounts a product user has linked to their
-account. Linking is optional: it never grants product permissions, owner
-authority or a login, and product features keep working without any link.
-
-One linked account is an IM platform account within an issuer (for Feishu, a
-tenant/developer scope); channel-local identifiers are aliases. A user may
-link several accounts and unlink one without touching the others.
-
-No method carries a (metaxisdata.v1.permission) annotation except the admin
-conflict read: the same call serves a user managing their own account and an
-administrator acting for another user, so each handler scopes its query and
-authorizes the widen itself. The widen checks use metaxisdata.users.get or
-metaxisdata.users.update for reading another user&#39;s accounts and
-metaxisdata.users.update for unlinking them.
-
-| Method Name | Request Type | Response Type | Description |
-| ----------- | ------------ | ------------- | ------------|
-| ListImAccounts | [ListImAccountsRequest](#metaxisdata-v1-ListImAccountsRequest) | [ListImAccountsResponse](#metaxisdata-v1-ListImAccountsResponse) | List a user&#39;s active linked IM accounts. The caller may read their own accounts; reading another user&#39;s accounts requires metaxisdata.users.get or metaxisdata.users.update. The response also names the providers the workspace can currently redeem, i.e. providers with an enabled channel bound to an agent. |
-| CreateImLinkCode | [CreateImLinkCodeRequest](#metaxisdata-v1-CreateImLinkCodeRequest) | [ImLinkCode](#metaxisdata-v1-ImLinkCode) | Create a provider-level one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to any agent bot of that provider in a direct message. Only the user may create a code for their own account; an administrator cannot bind an account on someone else&#39;s behalf. |
-| UnlinkImAccount | [UnlinkImAccountRequest](#metaxisdata-v1-UnlinkImAccountRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Unlink one of a user&#39;s IM accounts, revoking every channel alias it owns. The caller may unlink their own account; unlinking another user&#39;s account requires metaxisdata.users.update and a reason. The account&#39;s owner DM bindings are revoked; group rooms and history stay. |
-| ListImIdentityConflicts | [ListImIdentityConflictsRequest](#metaxisdata-v1-ListImIdentityConflictsRequest) | [ListImIdentityConflictsResponse](#metaxisdata-v1-ListImIdentityConflictsResponse) | List the identity conflicts found while migrating legacy per-channel links and while resolving messages. Administrator only. A migration conflict is one legacy link for an IM account that was linked to more than one product user; the resolver keeps each row on its original channel as a fallback account and records the conflict for manual correction. |
+| StartIdentityProviderTest | [StartIdentityProviderTestRequest](#metaxisdata-v1-StartIdentityProviderTestRequest) | [StartOAuthResponse](#metaxisdata-v1-StartOAuthResponse) | StartIdentityProviderTest starts a real authorization-code exchange against a stored provider. The callback is the normal CompleteOAuth flow, whose test outcome reports the resolved identity without changing the administrator&#39;s session. The stored client secret is used server-side; the browser never sees it. The same `{external_url}/oauth/callback` redirect URI is reused, so no extra callback has to be registered with the provider. |
 
  
 
