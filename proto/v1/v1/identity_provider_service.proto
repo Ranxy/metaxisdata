@@ -177,13 +177,12 @@ message IdentityProvider {
   // The display title, e.g. "Acme SSO". The login page shows it on the button.
   string title = 2 [(google.api.field_behavior) = REQUIRED];
 
-  // The email domain whose users this provider serves, e.g. "example.com". Used
-  // as a fallback when a provider reports an identifier that is not an address:
-  // the login then tries "{identifier}@{domain}". Empty disables the fallback.
+  // Optional descriptive email domain for this provider, e.g. "example.com".
+  // It does not synthesize an address: only a valid email claim returned by the
+  // provider can auto-claim an account or become the new account's address.
   string domain = 3 [(google.api.field_behavior) = OPTIONAL];
 
-  // The protocol. Only OAUTH2 is implemented; the login path rejects anything
-  // else and no other value can be created.
+  // The protocol: OAUTH2 or FEISHU. No other value can be created.
   IdentityProviderType type = 4 [(google.api.field_behavior) = REQUIRED];
 
   // The protocol configuration.
@@ -215,8 +214,8 @@ message IdentityProviderConfig {
 
 // OAuth2IdentityProviderConfig is an OAuth2 provider's configuration.
 message OAuth2IdentityProviderConfig {
-  // The authorization endpoint the browser is sent to. Not used by the server:
-  // the client builds the authorize URL from it.
+  // The authorization endpoint the browser is sent to. The server builds the
+  // authorize URL from it, including state and the PKCE challenge.
   string auth_url = 1;
 
   // The token endpoint. Required.

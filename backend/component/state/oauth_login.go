@@ -323,10 +323,11 @@ func (s *OAuthChoiceStore) Get(token, browserSecret string, now time.Time) (OAut
 	return cloneOAuthChoice(*choice), nil
 }
 
-// Consume validates a choice and removes it: binding or creating an account
-// consumes the choice exactly once. A wrong browser is refused without
-// consuming the choice.
-func (s *OAuthChoiceStore) Consume(token, browserSecret string, now time.Time) (OAuthChoice, error) {
+// Take validates a choice and removes it atomically: binding or creating an
+// account claims the choice exactly once. A wrong browser is refused without
+// consuming the choice. A caller whose subsequent store write fails may put the
+// claimed choice back with Restore so it stays retryable.
+func (s *OAuthChoiceStore) Take(token, browserSecret string, now time.Time) (OAuthChoice, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -346,6 +347,22 @@ func (s *OAuthChoiceStore) Consume(token, browserSecret string, now time.Time) (
 	return answer, nil
 }
 
+// Restore puts a claimed choice back after a failed bind or create so the
+// browser can retry. It never revives an expired choice or overwrites a live
+// one.
+func (s *OAuthChoiceStore) Restore(choice OAuthChoice, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if choice.Token == "" || !now.Before(choice.ExpiresAt) {
+		return
+	}
+	if _, ok := s.choices[choice.Token]; ok {
+		return
+	}
+	restored := cloneOAuthChoice(choice)
+	s.choices[restored.Token] = &restored
+}
+
 // Cancel discards a pending choice if the browser matches. A mismatch is
 // reported like an unknown token, so the cancel call cannot probe whether a
 // token exists.
@@ -362,7 +379,7 @@ func (s *OAuthChoiceStore) Cancel(token, browserSecret string, now time.Time) er
 		return ErrOAuthChoiceExpired
 	}
 	if !browserSecretMatches(choice.BrowserSecretHash, browserSecret) {
-		return ErrOAuthChoiceBrowserMismatch
+		return ErrOAuthChoiceNotFound
 	}
 	delete(s.choices, token)
 	return nil

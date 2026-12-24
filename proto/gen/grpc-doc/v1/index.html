@@ -6764,7 +6764,8 @@ never matches on a name. </p></td>
                   <td>recognition_enabled</td>
                   <td><a href="#bool">bool</a></td>
                   <td></td>
-                  <td><p>Whether agent channels may recognize the account. </p></td>
+                  <td><p>Whether agent channels may recognize the account. Only a Feishu account
+can enable recognition; setting it on a generic OAuth2 account is refused. </p></td>
                 </tr>
               
                 <tr>
@@ -7356,7 +7357,9 @@ can currently be redeemed on.</p></td>
                 <td><a href="#metaxisdata.v1.ExternalAccount">ExternalAccount</a></td>
                 <td><p>Update one external account&#39;s login or recognition capability. Self-service
 or an administrator with metaxisdata.users.update. Disabling the last login
-method is refused.</p></td>
+method is refused. When both paths are named, they are applied in one
+transaction against the final state; a generic OAuth2 account cannot enable
+recognition.</p></td>
               </tr>
             
               <tr>
@@ -40581,17 +40584,16 @@ and cannot change, because accounts are bound to (id, subject) pairs. </p></td>
                   <td>domain</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The email domain whose users this provider serves, e.g. &#34;example.com&#34;. Used
-as a fallback when a provider reports an identifier that is not an address:
-the login then tries &#34;{identifier}@{domain}&#34;. Empty disables the fallback. </p></td>
+                  <td><p>Optional descriptive email domain for this provider, e.g. &#34;example.com&#34;.
+It does not synthesize an address: only a valid email claim returned by the
+provider can auto-claim an account or become the new account&#39;s address. </p></td>
                 </tr>
               
                 <tr>
                   <td>type</td>
                   <td><a href="#metaxisdata.v1.IdentityProviderType">IdentityProviderType</a></td>
                   <td></td>
-                  <td><p>The protocol. Only OAUTH2 is implemented; the login path rejects anything
-else and no other value can be created. </p></td>
+                  <td><p>The protocol: OAUTH2 or FEISHU. No other value can be created. </p></td>
                 </tr>
               
                 <tr>
@@ -40718,8 +40720,8 @@ field is omitted, there are no subsequent pages. </p></td>
                   <td>auth_url</td>
                   <td><a href="#string">string</a></td>
                   <td></td>
-                  <td><p>The authorization endpoint the browser is sent to. Not used by the server:
-the client builds the authorize URL from it. </p></td>
+                  <td><p>The authorization endpoint the browser is sent to. The server builds the
+authorize URL from it, including state and the PKCE challenge. </p></td>
                 </tr>
               
                 <tr>

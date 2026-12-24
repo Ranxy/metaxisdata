@@ -71,24 +71,6 @@ type ExternalAccountChannel struct {
 	AgentDisplayName   string
 }
 
-// ExternalIdentifierMessage is one app- or channel-scoped external identifier.
-type ExternalIdentifierMessage struct {
-	ID          int64
-	AccountID   int64
-	AppID       string
-	ChannelID   *int64
-	AliasKind   string
-	Alias       string
-	DisplayName string
-	Origin      storepb.ExternalIdentifierOrigin
-	Status      storepb.ExternalAccountStatus
-	FirstSeenAt time.Time
-	LastSeenAt  time.Time
-	RevokedAt   *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-}
-
 // ExternalLinkCodeMessage is one created provider-level link code.
 type ExternalLinkCodeMessage struct {
 	ID            int64

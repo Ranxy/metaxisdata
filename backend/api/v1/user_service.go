@@ -721,23 +721,6 @@ func clampUserTitle(title string) string {
 	return common.TruncateUTF8Bytes(title, maxUserTitleBytes)
 }
 
-func extractDomain(input string) string {
-	pattern := `[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+`
-	regExp, err := regexp.Compile(pattern)
-	if err != nil {
-		// WHen the pattern is invalid, we just return the input.
-		return input
-	}
-
-	match := regExp.FindString(input)
-	domainParts := strings.Split(match, ".")
-	// If the domain has at least 3 parts, we will remove the first part.
-	if len(domainParts) >= 3 {
-		match = strings.Join(domainParts[1:], ".")
-	}
-	return match
-}
-
 func isUserWorkspaceAdmin(ctx context.Context, stores *store.Store, user *store.UserMessage) (bool, error) {
 	workspacePolicy, err := stores.GetWorkspaceIamPolicy(ctx)
 	if err != nil {

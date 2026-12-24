@@ -52,6 +52,16 @@ type SetExternalAccountRecognitionInput struct {
 	Enabled     bool
 }
 
+// UpdateExternalAccountCapabilitiesInput updates one account's sign-in and/or
+// Agent recognition capability against one locked snapshot. A nil field leaves
+// that capability unchanged.
+type UpdateExternalAccountCapabilitiesInput struct {
+	PrincipalID        int32
+	ResourceID         string
+	LoginEnabled       *bool
+	RecognitionEnabled *bool
+}
+
 // DeleteExternalAccountInput deletes one external account and every identifier
 // it owns.
 type DeleteExternalAccountInput struct {
@@ -92,28 +102,6 @@ func externalChannelProvider(provider storepb.ExternalProvider) (storepb.Quality
 	default:
 		return storepb.QualityAgentChannelProvider_QUALITY_AGENT_CHANNEL_PROVIDER_UNSPECIFIED, false
 	}
-}
-
-// GetActiveExternalAccountByKey reads the active account for one stable key.
-// nil means no active account exists.
-func (s *Store) GetActiveExternalAccountByKey(ctx context.Context, provider storepb.ExternalProvider, issuer, subject string) (*ExternalAccountMessage, error) {
-	issuer = strings.TrimSpace(issuer)
-	subject = strings.TrimSpace(subject)
-	if !externalidentity.SupportedProvider(provider) || issuer == "" || subject == "" {
-		return nil, nil
-	}
-	account, err := scanExternalAccount(s.GetDB().QueryRowContext(ctx, `
-		SELECT `+externalAccountColumns+`
-		FROM `+externalAccountFrom+`
-		WHERE a.provider = $1 AND a.issuer = $2 AND a.subject = $3 AND a.status = 1`,
-		int16(provider), issuer, subject))
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, errors.Wrap(err, "failed to read the active external account")
-	}
-	return account, nil
 }
 
 // GetExternalAccountByResourceID reads one external account regardless of
@@ -530,12 +518,41 @@ func supersedeExternalLinkCodesTx(ctx context.Context, tx *sql.Tx, principalID i
 	return nil
 }
 
-// SetExternalAccountLogin toggles one account's sign-in capability. Disabling
-// the last login method is refused; disabling the last capability revokes the
-// account and everything it recognized.
+// SetExternalAccountLogin toggles one account's sign-in capability.
 func (s *Store) SetExternalAccountLogin(ctx context.Context, input *SetExternalAccountLoginInput) (*ExternalAccountMessage, error) {
-	if input == nil || input.PrincipalID <= 0 || strings.TrimSpace(input.ResourceID) == "" {
-		return nil, common.Errorf(common.Invalid, "a principal and an external account are required")
+	if input == nil {
+		return nil, common.Errorf(common.Invalid, "an external account update is required")
+	}
+	enabled := input.Enabled
+	return s.UpdateExternalAccountCapabilities(ctx, &UpdateExternalAccountCapabilitiesInput{
+		PrincipalID:  input.PrincipalID,
+		ResourceID:   input.ResourceID,
+		LoginEnabled: &enabled,
+	})
+}
+
+// SetExternalAccountRecognition toggles one account's Agent recognition capability.
+func (s *Store) SetExternalAccountRecognition(ctx context.Context, input *SetExternalAccountRecognitionInput) (*ExternalAccountMessage, error) {
+	if input == nil {
+		return nil, common.Errorf(common.Invalid, "an external account update is required")
+	}
+	enabled := input.Enabled
+	return s.UpdateExternalAccountCapabilities(ctx, &UpdateExternalAccountCapabilitiesInput{
+		PrincipalID:        input.PrincipalID,
+		ResourceID:         input.ResourceID,
+		RecognitionEnabled: &enabled,
+	})
+}
+
+// UpdateExternalAccountCapabilities updates one account's sign-in and/or Agent
+// recognition capability in one transaction against the final intended state.
+// Disabling the last sign-in method is refused; turning both capabilities off
+// revokes the account and everything it recognized. Generic OAuth2 accounts
+// never gain Agent recognition.
+func (s *Store) UpdateExternalAccountCapabilities(ctx context.Context, input *UpdateExternalAccountCapabilitiesInput) (*ExternalAccountMessage, error) {
+	if input == nil || input.PrincipalID <= 0 || strings.TrimSpace(input.ResourceID) == "" ||
+		(input.LoginEnabled == nil && input.RecognitionEnabled == nil) {
+		return nil, common.Errorf(common.Invalid, "a principal, external account and capability update are required")
 	}
 	resourceID := strings.TrimSpace(input.ResourceID)
 	tx, err := s.GetDB().BeginTx(ctx, nil)
@@ -558,105 +575,72 @@ func (s *Store) SetExternalAccountLogin(ctx context.Context, input *SetExternalA
 		account.Status != storepb.ExternalAccountStatus_EXTERNAL_ACCOUNT_STATUS_ACTIVE {
 		return nil, nil
 	}
-	now := time.Now().UTC()
-	switch {
-	case input.Enabled && !account.LoginEnabled:
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE external_account
-			SET login_enabled = TRUE,
-			    login_linked_at = COALESCE(login_linked_at, $2),
-			    updated_at = $2
-			WHERE id = $1`, account.ID, now); err != nil {
-			return nil, errors.Wrap(err, "failed to enable the external account login")
-		}
-	case !input.Enabled && account.LoginEnabled:
+	finalLogin := account.LoginEnabled
+	if input.LoginEnabled != nil {
+		finalLogin = *input.LoginEnabled
+	}
+	finalRecognition := account.RecognitionEnabled
+	if input.RecognitionEnabled != nil {
+		finalRecognition = *input.RecognitionEnabled
+	}
+	if finalRecognition && account.Provider != storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU {
+		return nil, common.Errorf(common.Invalid, "only Feishu external accounts support Agent recognition")
+	}
+	if account.LoginEnabled && !finalLogin {
 		if err := ensureExternalLastLoginRemovableTx(ctx, tx, principal, input.PrincipalID, account.ID); err != nil {
 			return nil, err
 		}
-		revoke := !account.RecognitionEnabled
-		var impacted []int64
-		if revoke {
-			impacted, err = externalAccountImpactedChannelsTx(ctx, tx, account)
-			if err != nil {
-				return nil, err
-			}
+	}
+	now := time.Now().UTC()
+	loginChanged := finalLogin != account.LoginEnabled
+	recognitionChanged := finalRecognition != account.RecognitionEnabled
+	revokeAccount := !finalLogin && !finalRecognition
+	disableRecognition := account.RecognitionEnabled && !finalRecognition
+	var impacted []int64
+	if revokeAccount || disableRecognition {
+		impacted, err = externalAccountImpactedChannelsTx(ctx, tx, account)
+		if err != nil {
+			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `
+	}
+	if loginChanged {
+		if finalLogin {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE external_account
+				SET login_enabled = TRUE,
+				    login_linked_at = COALESCE(login_linked_at, $2),
+				    updated_at = $2
+				WHERE id = $1`, account.ID, now); err != nil {
+				return nil, errors.Wrap(err, "failed to enable the external account login")
+			}
+		} else if _, err := tx.ExecContext(ctx, `
 			UPDATE external_account SET login_enabled = FALSE, updated_at = $2 WHERE id = $1`,
 			account.ID, now); err != nil {
 			return nil, errors.Wrap(err, "failed to disable the external account login")
 		}
-		if revoke {
-			if err := revokeExternalAccountIdentifiersTx(ctx, tx, account.ID, now, false); err != nil {
-				return nil, err
+	}
+	if recognitionChanged {
+		if finalRecognition {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE external_account
+				SET recognition_enabled = TRUE,
+				    recognition_linked_at = COALESCE(recognition_linked_at, $2),
+				    updated_at = $2
+				WHERE id = $1`, account.ID, now); err != nil {
+				return nil, errors.Wrap(err, "failed to enable the external account recognition")
 			}
-			if err := revokeExternalAccountTx(ctx, tx, account.ID, now); err != nil {
-				return nil, err
-			}
-			if err := supersedeExternalLinkCodesTx(ctx, tx, account.PrincipalID, &account.Provider, now); err != nil {
-				return nil, err
-			}
-			if err := revokeQualityAgentOwnerP2PForChannelsTx(ctx, tx, impacted, now); err != nil {
-				return nil, err
-			}
-		}
-	default:
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, errors.Wrap(err, "failed to commit the external account update")
-	}
-	return s.GetExternalAccountByResourceID(ctx, resourceID)
-}
-
-// SetExternalAccountRecognition toggles one account's Agent recognition
-// capability. Disabling it revokes the channel-scoped identifiers it learned,
-// the owner direct-message bindings it supported and the provider's unused
-// link codes; enabling it restores recognition.
-func (s *Store) SetExternalAccountRecognition(ctx context.Context, input *SetExternalAccountRecognitionInput) (*ExternalAccountMessage, error) {
-	if input == nil || input.PrincipalID <= 0 || strings.TrimSpace(input.ResourceID) == "" {
-		return nil, common.Errorf(common.Invalid, "a principal and an external account are required")
-	}
-	resourceID := strings.TrimSpace(input.ResourceID)
-	tx, err := s.GetDB().BeginTx(ctx, nil)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to begin the external account update transaction")
-	}
-	defer func() { _ = tx.Rollback() }()
-	principal, err := lockExternalPrincipalTx(ctx, tx, input.PrincipalID)
-	if err != nil {
-		return nil, err
-	}
-	if principal == nil || !principal.Active {
-		return nil, nil
-	}
-	account, err := getExternalAccountLockTx(ctx, tx, resourceID)
-	if err != nil {
-		return nil, err
-	}
-	if account == nil || account.PrincipalID != input.PrincipalID ||
-		account.Status != storepb.ExternalAccountStatus_EXTERNAL_ACCOUNT_STATUS_ACTIVE {
-		return nil, nil
-	}
-	now := time.Now().UTC()
-	switch {
-	case input.Enabled && !account.RecognitionEnabled:
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE external_account
-			SET recognition_enabled = TRUE,
-			    recognition_linked_at = COALESCE(recognition_linked_at, $2),
-			    updated_at = $2
-			WHERE id = $1`, account.ID, now); err != nil {
-			return nil, errors.Wrap(err, "failed to enable the external account recognition")
-		}
-	case !input.Enabled && account.RecognitionEnabled:
-		impacted, err := externalAccountImpactedChannelsTx(ctx, tx, account)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `
+		} else if _, err := tx.ExecContext(ctx, `
 			UPDATE external_account SET recognition_enabled = FALSE, updated_at = $2 WHERE id = $1`,
 			account.ID, now); err != nil {
 			return nil, errors.Wrap(err, "failed to disable the external account recognition")
+		}
+	}
+	if revokeAccount {
+		if err := revokeExternalAccountIdentifiersTx(ctx, tx, account.ID, now, false); err != nil {
+			return nil, err
+		}
+		if err := revokeExternalAccountTx(ctx, tx, account.ID, now); err != nil {
+			return nil, err
 		}
 		if err := supersedeExternalLinkCodesTx(ctx, tx, account.PrincipalID, &account.Provider, now); err != nil {
 			return nil, err
@@ -664,19 +648,16 @@ func (s *Store) SetExternalAccountRecognition(ctx context.Context, input *SetExt
 		if err := revokeQualityAgentOwnerP2PForChannelsTx(ctx, tx, impacted, now); err != nil {
 			return nil, err
 		}
-		if account.LoginEnabled {
-			if err := revokeExternalAccountIdentifiersTx(ctx, tx, account.ID, now, true); err != nil {
-				return nil, err
-			}
-		} else {
-			if err := revokeExternalAccountIdentifiersTx(ctx, tx, account.ID, now, false); err != nil {
-				return nil, err
-			}
-			if err := revokeExternalAccountTx(ctx, tx, account.ID, now); err != nil {
-				return nil, err
-			}
+	} else if disableRecognition {
+		if err := supersedeExternalLinkCodesTx(ctx, tx, account.PrincipalID, &account.Provider, now); err != nil {
+			return nil, err
 		}
-	default:
+		if err := revokeQualityAgentOwnerP2PForChannelsTx(ctx, tx, impacted, now); err != nil {
+			return nil, err
+		}
+		if err := revokeExternalAccountIdentifiersTx(ctx, tx, account.ID, now, true); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit the external account update")

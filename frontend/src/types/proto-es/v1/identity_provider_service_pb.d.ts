@@ -195,17 +195,16 @@ export declare type IdentityProvider = Message<"metaxisdata.v1.IdentityProvider"
   title: string;
 
   /**
-   * The email domain whose users this provider serves, e.g. "example.com". Used
-   * as a fallback when a provider reports an identifier that is not an address:
-   * the login then tries "{identifier}@{domain}". Empty disables the fallback.
+   * Optional descriptive email domain for this provider, e.g. "example.com".
+   * It does not synthesize an address: only a valid email claim returned by the
+   * provider can auto-claim an account or become the new account's address.
    *
    * @generated from field: string domain = 3;
    */
   domain: string;
 
   /**
-   * The protocol. Only OAUTH2 is implemented; the login path rejects anything
-   * else and no other value can be created.
+   * The protocol: OAUTH2 or FEISHU. No other value can be created.
    *
    * @generated from field: metaxisdata.v1.IdentityProviderType type = 4;
    */
@@ -260,8 +259,8 @@ export declare const IdentityProviderConfigSchema: GenMessage<IdentityProviderCo
  */
 export declare type OAuth2IdentityProviderConfig = Message<"metaxisdata.v1.OAuth2IdentityProviderConfig"> & {
   /**
-   * The authorization endpoint the browser is sent to. Not used by the server:
-   * the client builds the authorize URL from it.
+   * The authorization endpoint the browser is sent to. The server builds the
+   * authorize URL from it, including state and the PKCE challenge.
    *
    * @generated from field: string auth_url = 1;
    */

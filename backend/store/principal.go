@@ -156,14 +156,6 @@ func (s *Store) GetActiveUserByEmail(ctx context.Context, email string) (*UserMe
 	return s.getUser(ctx, &FindUserMessage{Email: &email})
 }
 
-// GetActiveEndUserByEmail gets an active end user by email. A soft-deleted row
-// or a service account at that address is not returned, so an OAuth login can
-// tell a claimable address from one that belongs to something else.
-func (s *Store) GetActiveEndUserByEmail(ctx context.Context, email string) (*UserMessage, error) {
-	endUser := storepb.PrincipalType_END_USER
-	return s.getUser(ctx, &FindUserMessage{Email: &email, Type: &endUser})
-}
-
 // userEmailCacheKey normalizes an email the same way listUserImpl does, so a
 // lookup with different casing hits the cached row instead of a second query.
 func userEmailCacheKey(email string) string {
@@ -370,36 +362,13 @@ func listUserImpl(ctx context.Context, q Queryer, find *FindUserMessage) ([]*Use
 // concurrent registrations cannot both be elected as the first workspace admin.
 const createEndUserAdvisoryLockKey int64 = 0x6d65746178697301
 
-// CreateUserOption customizes one account creation.
-type CreateUserOption func(*createUserOptions)
-
-type createUserOptions struct {
-	skipFirstAdmin bool
-}
-
-// WithSkipFirstAdmin stops CreateUser from electing the first end user as the
-// workspace admin. OAuth account creation uses it: the first administrator is
-// always a local registration, and an OAuth login must never become one.
-func WithSkipFirstAdmin() CreateUserOption {
-	return func(options *createUserOptions) {
-		options.skipFirstAdmin = true
-	}
-}
-
 // CreateUser creates an user.
 //
 // When the new user is an end user and there is no other active end user, the
 // user is granted the workspace admin role in the same transaction. This is
 // what bootstraps a fresh workspace, and doing it atomically prevents a
 // concurrent registration from also being elected admin.
-func (s *Store) CreateUser(ctx context.Context, create *UserMessage, options ...CreateUserOption) (*UserMessage, error) {
-	opts := createUserOptions{}
-	for _, option := range options {
-		if option != nil {
-			option(&opts)
-		}
-	}
-
+func (s *Store) CreateUser(ctx context.Context, create *UserMessage) (*UserMessage, error) {
 	tx, err := s.GetDB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -410,7 +379,7 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage, options ...
 		return nil, err
 	}
 
-	user, err := s.insertUserTx(ctx, tx, create, opts.skipFirstAdmin)
+	user, err := s.insertUserTx(ctx, tx, create)
 	if err != nil {
 		return nil, err
 	}
@@ -426,9 +395,9 @@ func (s *Store) CreateUser(ctx context.Context, create *UserMessage, options ...
 }
 
 // insertUserTx inserts one principal row inside the caller's transaction and
-// elects the first end user as workspace admin unless skipFirstAdmin is set.
-// The caller owns the transaction.
-func (s *Store) insertUserTx(ctx context.Context, tx *sql.Tx, create *UserMessage, skipFirstAdmin bool) (*UserMessage, error) {
+// elects the first end user as workspace admin. The caller owns the transaction.
+// OAuth account creation has its own insert path and never reaches this election.
+func (s *Store) insertUserTx(ctx context.Context, tx *sql.Tx, create *UserMessage) (*UserMessage, error) {
 	// Double check the passing-in emails.
 	// We use lower-case for emails.
 	if create.Email != strings.ToLower(create.Email) {
@@ -436,7 +405,7 @@ func (s *Store) insertUserTx(ctx context.Context, tx *sql.Tx, create *UserMessag
 	}
 
 	activeEndUserCount := 0
-	if create.Type == storepb.PrincipalType_END_USER && !skipFirstAdmin {
+	if create.Type == storepb.PrincipalType_END_USER {
 		if err := tx.QueryRowContext(ctx, `
 			SELECT COUNT(*)
 			FROM principal
@@ -486,7 +455,7 @@ func (s *Store) insertUserTx(ctx context.Context, tx *sql.Tx, create *UserMessag
 		return nil, err
 	}
 
-	if create.Type == storepb.PrincipalType_END_USER && !skipFirstAdmin && activeEndUserCount == 0 {
+	if create.Type == storepb.PrincipalType_END_USER && activeEndUserCount == 0 {
 		if err := s.patchWorkspaceIamPolicyImpl(ctx, tx, &PatchIamPolicyMessage{
 			Member: common.FormatUserUID(userID),
 			Roles:  []string{common.FormatRole(common.WorkspaceAdmin)},

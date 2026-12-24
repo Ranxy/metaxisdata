@@ -37,7 +37,9 @@ service ExternalAccountService {
 
   // Update one external account's login or recognition capability. Self-service
   // or an administrator with metaxisdata.users.update. Disabling the last login
-  // method is refused.
+  // method is refused. When both paths are named, they are applied in one
+  // transaction against the final state; a generic OAuth2 account cannot enable
+  // recognition.
   rpc UpdateExternalAccount(UpdateExternalAccountRequest) returns (ExternalAccount) {
     option (google.api.http) = {
       patch: "/v1/{external_account.name=users/*/externalAccounts/*}"
@@ -153,7 +155,8 @@ message ExternalAccount {
   // Whether the account can sign in through OAuth.
   bool login_enabled = 6;
 
-  // Whether agent channels may recognize the account.
+  // Whether agent channels may recognize the account. Only a Feishu account
+  // can enable recognition; setting it on a generic OAuth2 account is refused.
   bool recognition_enabled = 7;
 
   ExternalLoginSource login_source = 8;

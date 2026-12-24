@@ -207,6 +207,19 @@ func TestDecideTruthTable(t *testing.T) {
 			wantDisplayName: "Ada",
 		},
 		{
+			name: "a stable-only sender without a channel alias resolves by its stable key",
+			facts: Facts{
+				Channel: channel,
+				Sender:  Sender{Provider: channel.Provider, Issuer: "tenant", Subject: "on_1", AliasKind: AliasKindOpenID},
+				Stable:  account(1, 10, "tenant"),
+			},
+			wantStatus:      StatusLinked,
+			wantAction:      ActionCreateAlias,
+			wantAccountID:   1,
+			wantStableID:    1,
+			wantDisplayName: "Ada",
+		},
+		{
 			name: "a stable-only account whose principal is deleted is inactive",
 			facts: Facts{
 				Channel: channel,

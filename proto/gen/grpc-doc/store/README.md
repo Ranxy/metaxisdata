@@ -4501,9 +4501,9 @@ OAuth2IdentityProviderConfig is the structure for OAuth2 identity provider confi
 <a name="metaxisdata-store-IdentityProviderType"></a>
 
 ### IdentityProviderType
-IdentityProviderType is the type of a configured identity provider. Only
-OAuth2 is implemented: the login path rejects anything else, and
-IdentityProviderService creates nothing else.
+IdentityProviderType is the type of a configured identity provider: generic
+OAuth2 or a Feishu self-built application. The login path rejects anything
+else, and IdentityProviderService creates nothing else.
 
 | Name | Number | Description |
 | ---- | ------ | ----------- |

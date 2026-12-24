@@ -2061,7 +2061,7 @@ subject, open id or other platform identifier; those stay server-side.
 | display_name | [string](#string) |  | The display name snapshot for the account. Display text only; recognition never matches on a name. |
 | status | [ExternalAccountStatus](#metaxisdata-v1-ExternalAccountStatus) |  |  |
 | login_enabled | [bool](#bool) |  | Whether the account can sign in through OAuth. |
-| recognition_enabled | [bool](#bool) |  | Whether agent channels may recognize the account. |
+| recognition_enabled | [bool](#bool) |  | Whether agent channels may recognize the account. Only a Feishu account can enable recognition; setting it on a generic OAuth2 account is refused. |
 | login_source | [ExternalLoginSource](#metaxisdata-v1-ExternalLoginSource) |  |  |
 | recognition_source | [ExternalRecognitionSource](#metaxisdata-v1-ExternalRecognitionSource) |  |  |
 | linked_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
@@ -2315,7 +2315,7 @@ another user, so each handler scopes its query and authorizes the widen itself
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
 | ListExternalAccounts | [ListExternalAccountsRequest](#metaxisdata-v1-ListExternalAccountsRequest) | [ListExternalAccountsResponse](#metaxisdata-v1-ListExternalAccountsResponse) | List a user&#39;s external accounts. The caller may read their own accounts; reading another user&#39;s requires metaxisdata.users.get or metaxisdata.users.update. The response also names the providers a link code can currently be redeemed on. |
-| UpdateExternalAccount | [UpdateExternalAccountRequest](#metaxisdata-v1-UpdateExternalAccountRequest) | [ExternalAccount](#metaxisdata-v1-ExternalAccount) | Update one external account&#39;s login or recognition capability. Self-service or an administrator with metaxisdata.users.update. Disabling the last login method is refused. |
+| UpdateExternalAccount | [UpdateExternalAccountRequest](#metaxisdata-v1-UpdateExternalAccountRequest) | [ExternalAccount](#metaxisdata-v1-ExternalAccount) | Update one external account&#39;s login or recognition capability. Self-service or an administrator with metaxisdata.users.update. Disabling the last login method is refused. When both paths are named, they are applied in one transaction against the final state; a generic OAuth2 account cannot enable recognition. |
 | DeleteExternalAccount | [DeleteExternalAccountRequest](#metaxisdata-v1-DeleteExternalAccountRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Delete one external account, removing its login and recognition capabilities and every identifier it owns. Self-service or an administrator with metaxisdata.users.update. Deleting the last login method is refused. |
 | CreateLinkCode | [CreateLinkCodeRequest](#metaxisdata-v1-CreateLinkCodeRequest) | [ExternalLinkCode](#metaxisdata-v1-ExternalLinkCode) | Create a provider-level one-time link code for the caller. The caller sends &#34;link &lt;code&gt;&#34; to any agent bot of that provider in a direct message. Only the user may create a code for their own account. A link code establishes Agent recognition only; it never enables sign-in. |
 | ListExternalIdentityConflicts | [ListExternalIdentityConflictsRequest](#metaxisdata-v1-ListExternalIdentityConflictsRequest) | [ListExternalIdentityConflictsResponse](#metaxisdata-v1-ListExternalIdentityConflictsResponse) | List identity conflicts found while resolving channel events. Administrator only. Conflicts carry no raw platform identifiers. |
@@ -13788,8 +13788,8 @@ IdentityProvider is a configured SSO provider.
 | ----- | ---- | ----- | ----------- |
 | name | [string](#string) |  | The resource name. Format: idps/{idp}. Output only: the id is set on create and cannot change, because accounts are bound to (id, subject) pairs. |
 | title | [string](#string) |  | The display title, e.g. &#34;Acme SSO&#34;. The login page shows it on the button. |
-| domain | [string](#string) |  | The email domain whose users this provider serves, e.g. &#34;example.com&#34;. Used as a fallback when a provider reports an identifier that is not an address: the login then tries &#34;{identifier}@{domain}&#34;. Empty disables the fallback. |
-| type | [IdentityProviderType](#metaxisdata-v1-IdentityProviderType) |  | The protocol. Only OAUTH2 is implemented; the login path rejects anything else and no other value can be created. |
+| domain | [string](#string) |  | Optional descriptive email domain for this provider, e.g. &#34;example.com&#34;. It does not synthesize an address: only a valid email claim returned by the provider can auto-claim an account or become the new account&#39;s address. |
+| type | [IdentityProviderType](#metaxisdata-v1-IdentityProviderType) |  | The protocol: OAUTH2 or FEISHU. No other value can be created. |
 | config | [IdentityProviderConfig](#metaxisdata-v1-IdentityProviderConfig) |  | The protocol configuration. |
 
 
@@ -13853,7 +13853,7 @@ OAuth2IdentityProviderConfig is an OAuth2 provider&#39;s configuration.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| auth_url | [string](#string) |  | The authorization endpoint the browser is sent to. Not used by the server: the client builds the authorize URL from it. |
+| auth_url | [string](#string) |  | The authorization endpoint the browser is sent to. The server builds the authorize URL from it, including state and the PKCE challenge. |
 | token_url | [string](#string) |  | The token endpoint. Required. |
 | user_info_url | [string](#string) |  | The userinfo endpoint. Required: the login reads the claims from here. |
 | client_id | [string](#string) |  | The client id. Required. Not a secret; it travels in the authorize URL. |

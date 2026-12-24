@@ -153,6 +153,27 @@ func TestExternalIdentityLinkAndCrossChannelResolution(t *testing.T) {
 	require.Equal(t, externalidentity.ActionCreateAlias, observed.Action)
 	require.Equal(t, ownerID, observed.PrincipalID)
 
+	// A sender that carries only the stable key is recognized without inventing
+	// an empty channel alias row.
+	stableOnly, err := testEnv.Store.ResolveExternalIdentity(ctx, &store.ExternalResolveInput{
+		Channel: channelB,
+		Sender: externalidentity.Sender{
+			Provider:  storepb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
+			Issuer:    "tenant_it",
+			Subject:   unionID,
+			AliasKind: externalidentity.AliasKindOpenID,
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, externalidentity.StatusLinked, stableOnly.Status)
+	require.Equal(t, externalidentity.ActionNone, stableOnly.Action)
+	require.Equal(t, ownerID, stableOnly.PrincipalID)
+	var emptyAliases int
+	require.NoError(t, testEnv.Store.GetDB().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM external_identifier WHERE account_id = $1 AND alias = ''`,
+		account.ID).Scan(&emptyAliases))
+	require.Zero(t, emptyAliases, "a stable-only sender must not create an empty channel alias")
+
 	accounts, err := testEnv.Store.ListExternalAccountsByPrincipal(ctx, ownerID)
 	require.NoError(t, err)
 	require.Len(t, accounts, 1)
@@ -205,9 +226,9 @@ func TestExternalIdentityLinkAndCrossChannelResolution(t *testing.T) {
 	require.Equal(t, externalidentity.StatusUnlinked, afterDisable.Status)
 }
 
-// Occupancy comes before consuming a code: an already-linked sender never burns
-// a code, a conflicting active link never consumes it, and expiry/used errors are
-// distinguished.
+// A used, superseded or expired code is refused before occupancy; an already
+// linked sender never burns a valid code and a conflicting active link never
+// consumes it.
 func TestExternalIdentityLinkCodeOccupancyExpiry(t *testing.T) {
 	ctx := context.Background()
 	owner := newIntegrationMember(t, "ext-occupancy-owner", "Occupancy Owner")
@@ -272,6 +293,21 @@ func TestExternalIdentityLinkCodeOccupancyExpiry(t *testing.T) {
 		Channel: channel,
 		Sender:  externalTestSender(fmt.Sprintf("ou_used_%d", fixtureSequence.Add(1)), fmt.Sprintf("on_used_%d", fixtureSequence.Add(1)), "tenant_it"),
 		Code:    first.Code,
+	})
+	require.ErrorIs(t, err, store.ErrExternalLinkCodeInvalid)
+
+	// An invalid code is refused even when its sender is already linked to the
+	// code's principal: expiry and use win over the already-linked receipt.
+	expiredOwner := newExternalTestLinkCode(t, int32(owner.ID))
+	_, err = testEnv.Store.GetDB().ExecContext(ctx,
+		`UPDATE external_link_code SET expires_at = NOW() - interval '1 minute' WHERE code = $1`, expiredOwner.Code)
+	require.NoError(t, err)
+	_, err = testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
+		Channel: channel, Sender: externalTestSender(openID, unionID, "tenant_it"), Code: expiredOwner.Code,
+	})
+	require.ErrorIs(t, err, store.ErrExternalLinkCodeExpired)
+	_, err = testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
+		Channel: channel, Sender: externalTestSender(openID, unionID, "tenant_it"), Code: first.Code,
 	})
 	require.ErrorIs(t, err, store.ErrExternalLinkCodeInvalid)
 }

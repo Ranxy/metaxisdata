@@ -166,3 +166,177 @@ func TestExternalAccountServiceSelfAndAdminAPI(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, conflicts.Msg)
 }
+
+// Multi-path capability updates evaluate the last-login guard and the revoke
+// rule against one final snapshot, and a generic OAuth2 account cannot gain
+// Agent recognition through the API.
+func TestExternalAccountServiceMultiPathAndIDPRecognition(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	accountsClient := v1connect.NewExternalAccountServiceClient(httpClient, testEnv.BaseURL)
+	users := v1connect.NewUserServiceClient(httpClient, testEnv.BaseURL)
+
+	const password = "Integration-Password-1!"
+	email := fmt.Sprintf("itqa-ext-multi-%d@example.com", fixtureSequence.Add(1))
+	created, err := users.CreateUser(ctx, withToken(testEnv.AdminToken(), &v1pb.CreateUserRequest{
+		User: &v1pb.User{
+			Email:    email,
+			Title:    "External Multi",
+			Password: password,
+			UserType: v1pb.UserType_END_USER,
+		},
+	}))
+	require.NoError(t, err)
+	memberID, err := common.GetUserID(created.Msg.GetName())
+	require.NoError(t, err)
+	memberToken, err := testEnv.LoginAs(ctx, email, password)
+	require.NoError(t, err)
+
+	channel := newAgentChannelForOwner(t, int32(memberID), "ext-multi")
+	openID := fmt.Sprintf("ou_ext_multi_%d", fixtureSequence.Add(1))
+	unionID := fmt.Sprintf("on_ext_multi_%d", fixtureSequence.Add(1))
+	code, err := accountsClient.CreateLinkCode(ctx, withToken(memberToken, &v1pb.CreateLinkCodeRequest{
+		Parent: created.Msg.GetName(), Provider: v1pb.ExternalProvider_EXTERNAL_PROVIDER_FEISHU,
+	}))
+	require.NoError(t, err)
+	_, err = testEnv.Store.ConsumeExternalLinkCode(ctx, &store.ExternalLinkConsumeInput{
+		Channel: channel,
+		Sender:  channelImSender(openID, unionID),
+		Code:    code.Msg.GetCode(),
+	})
+	require.NoError(t, err)
+	listed, err := accountsClient.ListExternalAccounts(ctx, withToken(memberToken, &v1pb.ListExternalAccountsRequest{
+		Parent: created.Msg.GetName(),
+	}))
+	require.NoError(t, err)
+	require.Len(t, listed.Msg.GetExternalAccounts(), 1)
+	accountName := listed.Msg.GetExternalAccounts()[0].GetName()
+
+	// Enabling sign-in and recognition together keeps the account active.
+	updated, err := accountsClient.UpdateExternalAccount(ctx, withToken(memberToken, &v1pb.UpdateExternalAccountRequest{
+		ExternalAccount: &v1pb.ExternalAccount{
+			Name:               accountName,
+			LoginEnabled:       true,
+			RecognitionEnabled: true,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"login_enabled", "recognition_enabled"}},
+	}))
+	require.NoError(t, err)
+	require.True(t, updated.Msg.GetLoginEnabled())
+	require.True(t, updated.Msg.GetRecognitionEnabled())
+
+	// Turning recognition off while keeping sign-in leaves the account active.
+	recognitionOff, err := accountsClient.UpdateExternalAccount(ctx, withToken(memberToken, &v1pb.UpdateExternalAccountRequest{
+		ExternalAccount: &v1pb.ExternalAccount{Name: accountName, RecognitionEnabled: false},
+		UpdateMask:      &fieldmaskpb.FieldMask{Paths: []string{"recognition_enabled"}},
+	}))
+	require.NoError(t, err)
+	require.False(t, recognitionOff.Msg.GetRecognitionEnabled())
+	require.True(t, recognitionOff.Msg.GetLoginEnabled())
+
+	// Turning sign-in off while turning recognition on in the same update must
+	// evaluate the final state: recognition keeps the account alive.
+	updated, err = accountsClient.UpdateExternalAccount(ctx, withToken(memberToken, &v1pb.UpdateExternalAccountRequest{
+		ExternalAccount: &v1pb.ExternalAccount{
+			Name:               accountName,
+			LoginEnabled:       false,
+			RecognitionEnabled: true,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"login_enabled", "recognition_enabled"}},
+	}))
+	require.NoError(t, err)
+	require.False(t, updated.Msg.GetLoginEnabled())
+	require.True(t, updated.Msg.GetRecognitionEnabled())
+	require.Equal(t, v1pb.ExternalAccountStatus_EXTERNAL_ACCOUNT_STATUS_ACTIVE, updated.Msg.GetStatus())
+
+	// Turning both off in one update revokes the account once and reports
+	// success, not a NotFound from a second write against the revoked row.
+	revoked, err := accountsClient.UpdateExternalAccount(ctx, withToken(memberToken, &v1pb.UpdateExternalAccountRequest{
+		ExternalAccount: &v1pb.ExternalAccount{
+			Name:               accountName,
+			LoginEnabled:       false,
+			RecognitionEnabled: false,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"login_enabled", "recognition_enabled"}},
+	}))
+	require.NoError(t, err)
+	require.False(t, revoked.Msg.GetLoginEnabled())
+	require.False(t, revoked.Msg.GetRecognitionEnabled())
+	require.Equal(t, v1pb.ExternalAccountStatus_EXTERNAL_ACCOUNT_STATUS_REVOKED, revoked.Msg.GetStatus())
+
+	// A generic OAuth2 external account is never recognized by an agent bot.
+	resourceID := fmt.Sprintf("idpacct%d", fixtureSequence.Add(1))
+	subject := fmt.Sprintf("idp-subject-%d", fixtureSequence.Add(1))
+	var idpAccountID int64
+	err = testEnv.Store.GetDB().QueryRowContext(ctx, `
+		INSERT INTO external_account
+			(resource_id, principal_id, provider, issuer, subject, display_name, status, login_enabled, linked_at)
+		VALUES ($1, $2, 2, 'corp-idp', $3, 'IDP User', 1, TRUE, now())
+		RETURNING id`, resourceID, memberID, subject).Scan(&idpAccountID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = testEnv.Store.GetDB().ExecContext(context.Background(), `DELETE FROM external_account WHERE id = $1`, idpAccountID)
+	})
+	_, err = accountsClient.UpdateExternalAccount(ctx, withToken(memberToken, &v1pb.UpdateExternalAccountRequest{
+		ExternalAccount: &v1pb.ExternalAccount{
+			Name:               common.FormatExternalAccount(memberID, resourceID),
+			RecognitionEnabled: true,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"recognition_enabled"}},
+	}))
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err),
+		"generic OAuth2 accounts have no recognition surface")
+}
+
+// A self-service caller whose account still carries an OAuth-generated
+// placeholder may replace the address and set a first password without a
+// current password or the users.update permission.
+func TestUpdateUserSelfServiceGeneratedEmailAndFirstPassword(t *testing.T) {
+	require.NotNil(t, testEnv)
+	ctx := context.Background()
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	users := v1connect.NewUserServiceClient(httpClient, testEnv.BaseURL)
+
+	const (
+		password    = "Integration-Password-1!"
+		newPassword = "First-Pass-2!"
+	)
+	email := fmt.Sprintf("itqa-self-%d@example.com", fixtureSequence.Add(1))
+	placeholder := fmt.Sprintf("oauth-feishu-%d@users.metaxisdata.invalid", fixtureSequence.Add(1))
+	created, err := users.CreateUser(ctx, withToken(testEnv.AdminToken(), &v1pb.CreateUserRequest{
+		User: &v1pb.User{
+			Email:    email,
+			Title:    "Self Service",
+			Password: password,
+			UserType: v1pb.UserType_END_USER,
+		},
+	}))
+	require.NoError(t, err)
+	id, err := common.GetUserID(created.Msg.GetName())
+	require.NoError(t, err)
+	token, err := testEnv.LoginAs(ctx, email, password)
+	require.NoError(t, err)
+
+	// Simulate the state an OAuth-created account starts in.
+	_, err = testEnv.Store.GetDB().ExecContext(ctx,
+		`UPDATE principal SET email = $2, email_generated = TRUE, password_set = FALSE WHERE id = $1`,
+		id, placeholder)
+	require.NoError(t, err)
+
+	updated, err := users.UpdateUser(ctx, withToken(token, &v1pb.UpdateUserRequest{
+		User: &v1pb.User{
+			Name:     created.Msg.GetName(),
+			Email:    email,
+			Password: newPassword,
+		},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"email", "password"}},
+	}))
+	require.NoError(t, err)
+	require.Equal(t, email, updated.Msg.GetEmail())
+	require.False(t, updated.Msg.GetEmailGenerated())
+	require.True(t, updated.Msg.GetPasswordSet())
+
+	_, err = testEnv.LoginAs(ctx, email, newPassword)
+	require.NoError(t, err, "the first password and replaced address must allow a password sign-in")
+}
