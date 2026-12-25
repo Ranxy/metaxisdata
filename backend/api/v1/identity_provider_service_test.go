@@ -2,9 +2,11 @@ package v1
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Ranxy/metaxisdata/backend/component/linkpreview"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
 	"github.com/Ranxy/metaxisdata/backend/store"
@@ -259,4 +261,32 @@ func TestValidateLinkPreviewPrerequisites(t *testing.T) {
 			require.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+func TestBuildFeishuLinkPreviewStatus(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	board := linkpreview.NewStatusBoard()
+	board.SetConnection("feishu-preview", true, "", at)
+	board.RecordPreview("cli_a", "ok", "issue", at.Add(time.Second))
+	current := &store.IdentityProviderMessage{
+		ResourceID: "feishu-preview",
+		Type:       storepb.IdentityProviderType_FEISHU,
+		Config: &storepb.IdentityProviderConfig{Config: &storepb.IdentityProviderConfig_FeishuConfig{
+			FeishuConfig: &storepb.FeishuIdentityProviderConfig{AppId: "cli_a"},
+		}},
+	}
+	got := buildFeishuLinkPreviewStatus(current, board)
+	require.Equal(t, "idps/feishu-preview", got.GetName())
+	require.True(t, got.GetConnected())
+	require.Equal(t, at, got.GetConnectionTime().AsTime())
+	require.Equal(t, at.Add(time.Second), got.GetLastPreviewTime().AsTime())
+	require.Equal(t, "ok", got.GetLastPreviewResult())
+	require.Equal(t, "issue", got.GetLastPreviewKind())
+
+	empty := buildFeishuLinkPreviewStatus(current, nil)
+	require.Equal(t, "idps/feishu-preview", empty.GetName())
+	require.False(t, empty.GetConnected())
+	require.Nil(t, empty.GetConnectionTime())
+	require.Nil(t, empty.GetLastPreviewTime())
 }

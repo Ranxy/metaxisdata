@@ -97,15 +97,19 @@ describe("SettingsNav", () => {
     expect(wrapper.text()).not.toContain("Roles");
   });
 
-  it("places connected apps after identity providers and before roles", async () => {
+  it("places Feishu link previews after identity providers and before connected apps and roles", async () => {
     useAuthStore().user = create(UserSchema, { permissions: ALL_PERMISSIONS });
     const { wrapper } = await mountNav();
 
     const hrefs = wrapper.findAll("a").map((link) => link.attributes("href"));
+    const identityProviders = hrefs.indexOf("/settings/identity-providers");
+    const linkPreview = hrefs.indexOf("/settings/feishu-link-preview");
     const connectedApps = hrefs.indexOf("/settings/connected-apps");
 
+    expect(identityProviders).toBeGreaterThan(-1);
+    expect(linkPreview).toBe(identityProviders + 1);
+    expect(connectedApps).toBe(linkPreview + 1);
     expect(connectedApps).toBeGreaterThan(-1);
-    expect(hrefs[connectedApps - 1]).toBe("/settings/identity-providers");
     expect(hrefs[connectedApps + 1]).toBe("/settings/roles");
   });
 

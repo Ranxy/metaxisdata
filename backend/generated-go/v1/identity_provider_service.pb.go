@@ -12,6 +12,7 @@ import (
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	fieldmaskpb "google.golang.org/protobuf/types/known/fieldmaskpb"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -829,11 +830,160 @@ func (x *FeishuIdentityProviderConfig) GetLinkPreviewEnabled() bool {
 	return false
 }
 
+type GetFeishuLinkPreviewStatusRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: idps/{idp}
+	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetFeishuLinkPreviewStatusRequest) Reset() {
+	*x = GetFeishuLinkPreviewStatusRequest{}
+	mi := &file_v1_identity_provider_service_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetFeishuLinkPreviewStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetFeishuLinkPreviewStatusRequest) ProtoMessage() {}
+
+func (x *GetFeishuLinkPreviewStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_identity_provider_service_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetFeishuLinkPreviewStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetFeishuLinkPreviewStatusRequest) Descriptor() ([]byte, []int) {
+	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *GetFeishuLinkPreviewStatusRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// FeishuLinkPreviewStatus is the process-local runtime state of one Feishu
+// identity provider's link-preview connection. It is not stored and is not a
+// promise about another replica.
+type FeishuLinkPreviewStatus struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Format: idps/{idp}
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Whether the preview long connection is currently established.
+	Connected bool `protobuf:"varint,2,opt,name=connected,proto3" json:"connected,omitempty"`
+	// The last connection failure. Empty when connected, and also empty when no
+	// failure was recorded in this process.
+	ConnectionError string `protobuf:"bytes,3,opt,name=connection_error,json=connectionError,proto3" json:"connection_error,omitempty"`
+	// When the connection state last changed.
+	ConnectionTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=connection_time,json=connectionTime,proto3" json:"connection_time,omitempty"`
+	// When the last url.preview.get callback was handled in this process.
+	LastPreviewTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_preview_time,json=lastPreviewTime,proto3" json:"last_preview_time,omitempty"`
+	// The last callback's result label: ok, unlinked, denied, unknown, error,
+	// timeout or overloaded.
+	LastPreviewResult string `protobuf:"bytes,6,opt,name=last_preview_result,json=lastPreviewResult,proto3" json:"last_preview_result,omitempty"`
+	// The last callback's link kind: issue, report or other.
+	LastPreviewKind string `protobuf:"bytes,7,opt,name=last_preview_kind,json=lastPreviewKind,proto3" json:"last_preview_kind,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *FeishuLinkPreviewStatus) Reset() {
+	*x = FeishuLinkPreviewStatus{}
+	mi := &file_v1_identity_provider_service_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeishuLinkPreviewStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeishuLinkPreviewStatus) ProtoMessage() {}
+
+func (x *FeishuLinkPreviewStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_identity_provider_service_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeishuLinkPreviewStatus.ProtoReflect.Descriptor instead.
+func (*FeishuLinkPreviewStatus) Descriptor() ([]byte, []int) {
+	return file_v1_identity_provider_service_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *FeishuLinkPreviewStatus) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FeishuLinkPreviewStatus) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
+}
+
+func (x *FeishuLinkPreviewStatus) GetConnectionError() string {
+	if x != nil {
+		return x.ConnectionError
+	}
+	return ""
+}
+
+func (x *FeishuLinkPreviewStatus) GetConnectionTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ConnectionTime
+	}
+	return nil
+}
+
+func (x *FeishuLinkPreviewStatus) GetLastPreviewTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastPreviewTime
+	}
+	return nil
+}
+
+func (x *FeishuLinkPreviewStatus) GetLastPreviewResult() string {
+	if x != nil {
+		return x.LastPreviewResult
+	}
+	return ""
+}
+
+func (x *FeishuLinkPreviewStatus) GetLastPreviewKind() string {
+	if x != nil {
+		return x.LastPreviewKind
+	}
+	return ""
+}
+
 var File_v1_identity_provider_service_proto protoreflect.FileDescriptor
 
 const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\n" +
-	"\"v1/identity_provider_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x13v1/annotation.proto\x1a\x15v1/auth_service.proto\x1a\x17v1/identity_types.proto\"V\n" +
+	"\"v1/identity_provider_service.proto\x12\x0emetaxisdata.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x13v1/annotation.proto\x1a\x15v1/auth_service.proto\x1a\x17v1/identity_types.proto\"V\n" +
 	"\x1aGetIdentityProviderRequest\x128\n" +
 	"\x04name\x18\x01 \x01(\tB$\xe0A\x02\xfaA\x1e\n" +
 	"\x1cmetaxisdata/IdentityProviderR\x04name\"Z\n" +
@@ -888,19 +1038,30 @@ const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\vbase_domain\x18\x04 \x01(\tR\n" +
 	"baseDomain\x12\x16\n" +
 	"\x06scopes\x18\x05 \x03(\tR\x06scopes\x120\n" +
-	"\x14link_preview_enabled\x18\x06 \x01(\bR\x12linkPreviewEnabled*h\n" +
+	"\x14link_preview_enabled\x18\x06 \x01(\bR\x12linkPreviewEnabled\"<\n" +
+	"!GetFeishuLinkPreviewStatusRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\"\xdf\x02\n" +
+	"\x17FeishuLinkPreviewStatus\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
+	"\tconnected\x18\x02 \x01(\bR\tconnected\x12)\n" +
+	"\x10connection_error\x18\x03 \x01(\tR\x0fconnectionError\x12C\n" +
+	"\x0fconnection_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x0econnectionTime\x12F\n" +
+	"\x11last_preview_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x0flastPreviewTime\x12.\n" +
+	"\x13last_preview_result\x18\x06 \x01(\tR\x11lastPreviewResult\x12*\n" +
+	"\x11last_preview_kind\x18\a \x01(\tR\x0flastPreviewKind*h\n" +
 	"\x14IdentityProviderType\x12&\n" +
 	"\"IDENTITY_PROVIDER_TYPE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +
 	"\x06OAUTH2\x10\x01\x12\n" +
 	"\n" +
-	"\x06FEISHU\x10\x02\"\x04\b\x03\x10\x03*\x04OIDC*\x04LDAP2\xcf\t\n" +
+	"\x06FEISHU\x10\x02\"\x04\b\x03\x10\x03*\x04OIDC*\x04LDAP2\xa9\v\n" +
 	"\x17IdentityProviderService\x12\xaa\x01\n" +
 	"\x13GetIdentityProvider\x12*.metaxisdata.v1.GetIdentityProviderRequest\x1a .metaxisdata.v1.IdentityProvider\"E\xdaA\x04name\x8a\xea0!metaxisdata.identityProviders.get\x82\xd3\xe4\x93\x02\x13\x12\x11/v1/{name=idps/*}\x12\xb3\x01\n" +
 	"\x15ListIdentityProviders\x12,.metaxisdata.v1.ListIdentityProvidersRequest\x1a-.metaxisdata.v1.ListIdentityProvidersResponse\"=\xdaA\x00\x80\xea0\x01\x8a\xea0\"metaxisdata.identityProviders.list\x82\xd3\xe4\x93\x02\n" +
 	"\x12\b/v1/idps\x12\xe3\x01\n" +
 	"\x16CreateIdentityProvider\x12-.metaxisdata.v1.CreateIdentityProviderRequest\x1a .metaxisdata.v1.IdentityProvider\"x\xdaA&identity_provider,identity_provider_id\x8a\xea0$metaxisdata.identityProviders.create\x98\xea0\x01\x82\xd3\xe4\x93\x02\x1d:\x11identity_provider\"\b/v1/idps\x12\xf6\x01\n" +
-	"\x16UpdateIdentityProvider\x12-.metaxisdata.v1.UpdateIdentityProviderRequest\x1a .metaxisdata.v1.IdentityProvider\"\x8a\x01\xdaA\x1didentity_provider,update_mask\x8a\xea0$metaxisdata.identityProviders.update\x98\xea0\x01\x82\xd3\xe4\x93\x028:\x11identity_provider2#/v1/{identity_provider.name=idps/*}\x12\xad\x01\n" +
+	"\x16UpdateIdentityProvider\x12-.metaxisdata.v1.UpdateIdentityProviderRequest\x1a .metaxisdata.v1.IdentityProvider\"\x8a\x01\xdaA\x1didentity_provider,update_mask\x8a\xea0$metaxisdata.identityProviders.update\x98\xea0\x01\x82\xd3\xe4\x93\x028:\x11identity_provider2#/v1/{identity_provider.name=idps/*}\x12\xd7\x01\n" +
+	"\x1aGetFeishuLinkPreviewStatus\x121.metaxisdata.v1.GetFeishuLinkPreviewStatusRequest\x1a'.metaxisdata.v1.FeishuLinkPreviewStatus\"]\xdaA\x04name\x8a\xea0!metaxisdata.identityProviders.get\x82\xd3\xe4\x93\x02+\x12)/v1/{name=idps/*}/feishuLinkPreviewStatus\x12\xad\x01\n" +
 	"\x16DeleteIdentityProvider\x12-.metaxisdata.v1.DeleteIdentityProviderRequest\x1a\x16.google.protobuf.Empty\"L\xdaA\x04name\x8a\xea0$metaxisdata.identityProviders.delete\x98\xea0\x01\x82\xd3\xe4\x93\x02\x13*\x11/v1/{name=idps/*}\x12\xc1\x01\n" +
 	"\x19StartIdentityProviderTest\x120.metaxisdata.v1.StartIdentityProviderTestRequest\x1a\".metaxisdata.v1.StartOAuthResponse\"N\x8a\xea0$metaxisdata.identityProviders.update\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/{name=idps/*}:testStartB6Z4github.com/Ranxy/metaxisdata/backend/generated-go/v1b\x06proto3"
 
@@ -917,54 +1078,61 @@ func file_v1_identity_provider_service_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_identity_provider_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_v1_identity_provider_service_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_v1_identity_provider_service_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_v1_identity_provider_service_proto_goTypes = []any{
-	(IdentityProviderType)(0),                // 0: metaxisdata.v1.IdentityProviderType
-	(*GetIdentityProviderRequest)(nil),       // 1: metaxisdata.v1.GetIdentityProviderRequest
-	(*ListIdentityProvidersRequest)(nil),     // 2: metaxisdata.v1.ListIdentityProvidersRequest
-	(*ListIdentityProvidersResponse)(nil),    // 3: metaxisdata.v1.ListIdentityProvidersResponse
-	(*CreateIdentityProviderRequest)(nil),    // 4: metaxisdata.v1.CreateIdentityProviderRequest
-	(*UpdateIdentityProviderRequest)(nil),    // 5: metaxisdata.v1.UpdateIdentityProviderRequest
-	(*DeleteIdentityProviderRequest)(nil),    // 6: metaxisdata.v1.DeleteIdentityProviderRequest
-	(*StartIdentityProviderTestRequest)(nil), // 7: metaxisdata.v1.StartIdentityProviderTestRequest
-	(*IdentityProvider)(nil),                 // 8: metaxisdata.v1.IdentityProvider
-	(*IdentityProviderConfig)(nil),           // 9: metaxisdata.v1.IdentityProviderConfig
-	(*OAuth2IdentityProviderConfig)(nil),     // 10: metaxisdata.v1.OAuth2IdentityProviderConfig
-	(*FeishuIdentityProviderConfig)(nil),     // 11: metaxisdata.v1.FeishuIdentityProviderConfig
-	(*fieldmaskpb.FieldMask)(nil),            // 12: google.protobuf.FieldMask
-	(*FieldMapping)(nil),                     // 13: metaxisdata.v1.FieldMapping
-	(OAuth2AuthStyle)(0),                     // 14: metaxisdata.v1.OAuth2AuthStyle
-	(*emptypb.Empty)(nil),                    // 15: google.protobuf.Empty
-	(*StartOAuthResponse)(nil),               // 16: metaxisdata.v1.StartOAuthResponse
+	(IdentityProviderType)(0),                 // 0: metaxisdata.v1.IdentityProviderType
+	(*GetIdentityProviderRequest)(nil),        // 1: metaxisdata.v1.GetIdentityProviderRequest
+	(*ListIdentityProvidersRequest)(nil),      // 2: metaxisdata.v1.ListIdentityProvidersRequest
+	(*ListIdentityProvidersResponse)(nil),     // 3: metaxisdata.v1.ListIdentityProvidersResponse
+	(*CreateIdentityProviderRequest)(nil),     // 4: metaxisdata.v1.CreateIdentityProviderRequest
+	(*UpdateIdentityProviderRequest)(nil),     // 5: metaxisdata.v1.UpdateIdentityProviderRequest
+	(*DeleteIdentityProviderRequest)(nil),     // 6: metaxisdata.v1.DeleteIdentityProviderRequest
+	(*StartIdentityProviderTestRequest)(nil),  // 7: metaxisdata.v1.StartIdentityProviderTestRequest
+	(*IdentityProvider)(nil),                  // 8: metaxisdata.v1.IdentityProvider
+	(*IdentityProviderConfig)(nil),            // 9: metaxisdata.v1.IdentityProviderConfig
+	(*OAuth2IdentityProviderConfig)(nil),      // 10: metaxisdata.v1.OAuth2IdentityProviderConfig
+	(*FeishuIdentityProviderConfig)(nil),      // 11: metaxisdata.v1.FeishuIdentityProviderConfig
+	(*GetFeishuLinkPreviewStatusRequest)(nil), // 12: metaxisdata.v1.GetFeishuLinkPreviewStatusRequest
+	(*FeishuLinkPreviewStatus)(nil),           // 13: metaxisdata.v1.FeishuLinkPreviewStatus
+	(*fieldmaskpb.FieldMask)(nil),             // 14: google.protobuf.FieldMask
+	(*FieldMapping)(nil),                      // 15: metaxisdata.v1.FieldMapping
+	(OAuth2AuthStyle)(0),                      // 16: metaxisdata.v1.OAuth2AuthStyle
+	(*timestamppb.Timestamp)(nil),             // 17: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                     // 18: google.protobuf.Empty
+	(*StartOAuthResponse)(nil),                // 19: metaxisdata.v1.StartOAuthResponse
 }
 var file_v1_identity_provider_service_proto_depIdxs = []int32{
 	8,  // 0: metaxisdata.v1.ListIdentityProvidersResponse.identity_providers:type_name -> metaxisdata.v1.IdentityProvider
 	8,  // 1: metaxisdata.v1.CreateIdentityProviderRequest.identity_provider:type_name -> metaxisdata.v1.IdentityProvider
 	8,  // 2: metaxisdata.v1.UpdateIdentityProviderRequest.identity_provider:type_name -> metaxisdata.v1.IdentityProvider
-	12, // 3: metaxisdata.v1.UpdateIdentityProviderRequest.update_mask:type_name -> google.protobuf.FieldMask
+	14, // 3: metaxisdata.v1.UpdateIdentityProviderRequest.update_mask:type_name -> google.protobuf.FieldMask
 	0,  // 4: metaxisdata.v1.IdentityProvider.type:type_name -> metaxisdata.v1.IdentityProviderType
 	9,  // 5: metaxisdata.v1.IdentityProvider.config:type_name -> metaxisdata.v1.IdentityProviderConfig
 	10, // 6: metaxisdata.v1.IdentityProviderConfig.oauth2_config:type_name -> metaxisdata.v1.OAuth2IdentityProviderConfig
 	11, // 7: metaxisdata.v1.IdentityProviderConfig.feishu_config:type_name -> metaxisdata.v1.FeishuIdentityProviderConfig
-	13, // 8: metaxisdata.v1.OAuth2IdentityProviderConfig.field_mapping:type_name -> metaxisdata.v1.FieldMapping
-	14, // 9: metaxisdata.v1.OAuth2IdentityProviderConfig.auth_style:type_name -> metaxisdata.v1.OAuth2AuthStyle
-	1,  // 10: metaxisdata.v1.IdentityProviderService.GetIdentityProvider:input_type -> metaxisdata.v1.GetIdentityProviderRequest
-	2,  // 11: metaxisdata.v1.IdentityProviderService.ListIdentityProviders:input_type -> metaxisdata.v1.ListIdentityProvidersRequest
-	4,  // 12: metaxisdata.v1.IdentityProviderService.CreateIdentityProvider:input_type -> metaxisdata.v1.CreateIdentityProviderRequest
-	5,  // 13: metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider:input_type -> metaxisdata.v1.UpdateIdentityProviderRequest
-	6,  // 14: metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider:input_type -> metaxisdata.v1.DeleteIdentityProviderRequest
-	7,  // 15: metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest:input_type -> metaxisdata.v1.StartIdentityProviderTestRequest
-	8,  // 16: metaxisdata.v1.IdentityProviderService.GetIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
-	3,  // 17: metaxisdata.v1.IdentityProviderService.ListIdentityProviders:output_type -> metaxisdata.v1.ListIdentityProvidersResponse
-	8,  // 18: metaxisdata.v1.IdentityProviderService.CreateIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
-	8,  // 19: metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
-	15, // 20: metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider:output_type -> google.protobuf.Empty
-	16, // 21: metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest:output_type -> metaxisdata.v1.StartOAuthResponse
-	16, // [16:22] is the sub-list for method output_type
-	10, // [10:16] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	15, // 8: metaxisdata.v1.OAuth2IdentityProviderConfig.field_mapping:type_name -> metaxisdata.v1.FieldMapping
+	16, // 9: metaxisdata.v1.OAuth2IdentityProviderConfig.auth_style:type_name -> metaxisdata.v1.OAuth2AuthStyle
+	17, // 10: metaxisdata.v1.FeishuLinkPreviewStatus.connection_time:type_name -> google.protobuf.Timestamp
+	17, // 11: metaxisdata.v1.FeishuLinkPreviewStatus.last_preview_time:type_name -> google.protobuf.Timestamp
+	1,  // 12: metaxisdata.v1.IdentityProviderService.GetIdentityProvider:input_type -> metaxisdata.v1.GetIdentityProviderRequest
+	2,  // 13: metaxisdata.v1.IdentityProviderService.ListIdentityProviders:input_type -> metaxisdata.v1.ListIdentityProvidersRequest
+	4,  // 14: metaxisdata.v1.IdentityProviderService.CreateIdentityProvider:input_type -> metaxisdata.v1.CreateIdentityProviderRequest
+	5,  // 15: metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider:input_type -> metaxisdata.v1.UpdateIdentityProviderRequest
+	12, // 16: metaxisdata.v1.IdentityProviderService.GetFeishuLinkPreviewStatus:input_type -> metaxisdata.v1.GetFeishuLinkPreviewStatusRequest
+	6,  // 17: metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider:input_type -> metaxisdata.v1.DeleteIdentityProviderRequest
+	7,  // 18: metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest:input_type -> metaxisdata.v1.StartIdentityProviderTestRequest
+	8,  // 19: metaxisdata.v1.IdentityProviderService.GetIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
+	3,  // 20: metaxisdata.v1.IdentityProviderService.ListIdentityProviders:output_type -> metaxisdata.v1.ListIdentityProvidersResponse
+	8,  // 21: metaxisdata.v1.IdentityProviderService.CreateIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
+	8,  // 22: metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider:output_type -> metaxisdata.v1.IdentityProvider
+	13, // 23: metaxisdata.v1.IdentityProviderService.GetFeishuLinkPreviewStatus:output_type -> metaxisdata.v1.FeishuLinkPreviewStatus
+	18, // 24: metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider:output_type -> google.protobuf.Empty
+	19, // 25: metaxisdata.v1.IdentityProviderService.StartIdentityProviderTest:output_type -> metaxisdata.v1.StartOAuthResponse
+	19, // [19:26] is the sub-list for method output_type
+	12, // [12:19] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_v1_identity_provider_service_proto_init() }
@@ -985,7 +1153,7 @@ func file_v1_identity_provider_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_identity_provider_service_proto_rawDesc), len(file_v1_identity_provider_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

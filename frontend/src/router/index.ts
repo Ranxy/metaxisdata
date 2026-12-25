@@ -211,6 +211,17 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "feishu-link-preview",
+        name: "FeishuLinkPreviewSettings",
+        component: () =>
+          import("@/pages/settings/FeishuLinkPreviewSettingsPage.vue"),
+        meta: {
+          requiresAuth: true,
+          layout: "default",
+          permission: "metaxisdata.identityProviders.list",
+        },
+      },
+      {
         path: "connected-apps",
         name: "ConnectedAppsManagement",
         component: () =>

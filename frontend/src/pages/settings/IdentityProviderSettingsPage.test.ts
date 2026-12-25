@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { Select, SelectTrigger } from "@/components/ui/select";
 import { i18n } from "@/locales";
 import { useAuthStore } from "@/store/modules/auth";
@@ -151,8 +152,14 @@ async function mountPage() {
     name: "users/1",
     permissions: PERMISSIONS,
   });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/:pathMatch(.*)*", component: { template: "<div />" } }],
+  });
+  await router.push("/settings/identity-providers");
+  await router.isReady();
   const wrapper = mount(IdentityProviderSettingsPage, {
-    global: { plugins: [i18n, pinia] },
+    global: { plugins: [i18n, pinia, router] },
   });
   await flushPromises();
   return wrapper;
@@ -353,40 +360,7 @@ describe("IdentityProviderSettingsPage", () => {
     expect(provider.config?.config?.case).toBe("feishuConfig");
   });
 
-  it("saves Link previews when toggled on for a Feishu provider", async () => {
-    const wrapper = await mountPage();
-    await openCreate(wrapper);
-    await selectType(wrapper, "FEISHU");
-
-    setInput("#idp-title", "Feishu Login");
-    setInput("#idp-app-id", "cli_123");
-    setInput("#idp-app-secret", "app-secret");
-    await flushPromises();
-
-    const toggle = document.querySelector("#idp-link-preview") as HTMLElement;
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    toggle.click();
-    await flushPromises();
-    expect(
-      document.querySelector("#idp-link-preview")?.getAttribute("aria-checked")
-    ).toBe("true");
-
-    dialogButton("Save")?.click();
-    await flushPromises();
-
-    expect(mocks.createIdentityProvider).toHaveBeenCalledTimes(1);
-    const [, provider] = mocks.createIdentityProvider.mock.calls[0] as [
-      string,
-      { config?: { config?: { case?: string; value?: unknown } } },
-    ];
-    expect(provider.config?.config?.case).toBe("feishuConfig");
-    expect(provider.config?.config?.value).toMatchObject({
-      appId: "cli_123",
-      linkPreviewEnabled: true,
-    });
-  });
-
-  it("shows Link previews checked when a Feishu provider has it enabled", async () => {
+  it("keeps an enabled Feishu provider's Link previews setting when editing it", async () => {
     mocks.listIdentityProviders.mockResolvedValue([feishuProvider(true)]);
     const wrapper = await mountPage();
 
@@ -395,21 +369,55 @@ describe("IdentityProviderSettingsPage", () => {
       .trigger("click");
     await flushPromises();
 
-    expect(
-      document.querySelector("#idp-link-preview")?.getAttribute("aria-checked")
-    ).toBe("true");
-
+    setInput("#idp-title", "Feishu login renamed");
+    await flushPromises();
     dialogButton("Save")?.click();
     await flushPromises();
 
     expect(mocks.updateIdentityProvider).toHaveBeenCalledTimes(1);
     const [provider] = mocks.updateIdentityProvider.mock.calls[0] as [
-      { config?: { config?: { case?: string; value?: unknown } } },
+      {
+        title: string;
+        config?: { config?: { case?: string; value?: unknown } };
+      },
     ];
+    expect(provider.title).toBe("Feishu login renamed");
     expect(provider.config?.config?.case).toBe("feishuConfig");
     expect(provider.config?.config?.value).toMatchObject({
+      appId: "cli_123",
+      oauthDomain: "https://accounts.feishu.cn",
+      scopes: ["contact:user.email:readonly"],
       linkPreviewEnabled: true,
     });
+  });
+
+  it("points to the Feishu link previews page from the header and the Feishu form", async () => {
+    mocks.listIdentityProviders.mockResolvedValue([feishuProvider()]);
+    const wrapper = await mountPage();
+
+    expect(
+      wrapper
+        .findAll('a[href="/settings/feishu-link-preview"]')
+        .map((link) => link.text().trim())
+    ).toEqual(["Link previews"]);
+
+    await wrapper
+      .find('button[aria-label="Edit Feishu login"]')
+      .trigger("click");
+    await flushPromises();
+
+    const formLinks = [
+      ...(dialog()?.querySelectorAll<HTMLAnchorElement>(
+        'a[href="/settings/feishu-link-preview"]'
+      ) ?? []),
+    ];
+    expect(formLinks.map((link) => link.textContent?.trim())).toEqual([
+      "Open Feishu link previews",
+    ]);
+    expect(document.querySelector("#idp-link-preview")).toBeNull();
+    expect(dialog()?.textContent).toContain(
+      "Link previews are enabled on the Feishu link previews page"
+    );
   });
 
   it("starts a provider test through the server and leaves for the provider", async () => {

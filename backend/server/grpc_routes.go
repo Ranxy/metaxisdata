@@ -28,6 +28,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dbfactory"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/iam"
+	"github.com/Ranxy/metaxisdata/backend/component/linkpreview"
 	llmcomp "github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
 	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
@@ -91,7 +92,7 @@ func configureGrpcRouters(
 	sessionEngine *agentrunner.Engine,
 	m *metrics.Metrics,
 	fileStore *filestore.Registry,
-	onLinkPreviewServices func(*apiv1.ReportService, *iam.Manager),
+	onLinkPreviewServices func(*apiv1.ReportService, *iam.Manager, *linkpreview.StatusBoard),
 	onDataQualityService func(*apiv1.DataQualityService),
 ) error {
 	// Note: the gateway response modifier takes the token duration on server startup. If the value is changed,
@@ -231,8 +232,10 @@ func configureGrpcRouters(
 	// The quality export renderer is the one SaveQualityReport stores, so a saved
 	// report and a downloaded one cannot differ.
 	reportService.SetQualityReportSource(dataQualityService)
+	linkPreviewStatus := linkpreview.NewStatusBoard()
+	identityProviderService.SetLinkPreviewStatus(linkPreviewStatus)
 	if onLinkPreviewServices != nil {
-		onLinkPreviewServices(reportService, iamManager)
+		onLinkPreviewServices(reportService, iamManager, linkPreviewStatus)
 	}
 
 	onPanic := func(_ context.Context, s connect.Spec, _ http.Header, p any) error {

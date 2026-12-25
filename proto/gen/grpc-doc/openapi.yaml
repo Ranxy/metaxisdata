@@ -1506,6 +1506,37 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /v1/idps/{idp}/feishuLinkPreviewStatus:
+        get:
+            tags:
+                - IdentityProviderService
+            description: |-
+                Get the process-local link-preview runtime state of a Feishu identity
+                 provider: whether its preview long connection is established, the last
+                 connection error, and the last url.preview.get callback it handled. This is
+                 operational status, not configuration; it resets when the server restarts
+                 and is served by the replica handling the request.
+            operationId: IdentityProviderService_GetFeishuLinkPreviewStatus
+            parameters:
+                - name: idp
+                  in: path
+                  description: The idp id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/FeishuLinkPreviewStatus'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /v1/idps/{idp}:testStart:
         post:
             tags:
@@ -13909,6 +13940,40 @@ components:
                  web OAuth sign-in. The app is independent of every Agent channel app; a user's
                  union_id is shared across the tenant's self-built apps, while open_id is
                  app-scoped.
+        FeishuLinkPreviewStatus:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: 'Format: idps/{idp}'
+                connected:
+                    type: boolean
+                    description: Whether the preview long connection is currently established.
+                connectionError:
+                    type: string
+                    description: |-
+                        The last connection failure. Empty when connected, and also empty when no
+                         failure was recorded in this process.
+                connectionTime:
+                    type: string
+                    description: When the connection state last changed.
+                    format: date-time
+                lastPreviewTime:
+                    type: string
+                    description: When the last url.preview.get callback was handled in this process.
+                    format: date-time
+                lastPreviewResult:
+                    type: string
+                    description: |-
+                        The last callback's result label: ok, unlinked, denied, unknown, error,
+                         timeout or overloaded.
+                lastPreviewKind:
+                    type: string
+                    description: 'The last callback''s link kind: issue, report or other.'
+            description: |-
+                FeishuLinkPreviewStatus is the process-local runtime state of one Feishu
+                 identity provider's link-preview connection. It is not stored and is not a
+                 promise about another replica.
         FetchLLMModelsRequest:
             type: object
             properties:

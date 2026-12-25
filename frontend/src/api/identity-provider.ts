@@ -3,6 +3,8 @@ import type { StartOAuthResponse } from "@/types/proto-es/v1/auth_service_pb";
 import {
   CreateIdentityProviderRequestSchema,
   DeleteIdentityProviderRequestSchema,
+  type FeishuLinkPreviewStatus,
+  GetFeishuLinkPreviewStatusRequestSchema,
   GetIdentityProviderRequestSchema,
   type IdentityProvider,
   ListIdentityProvidersRequestSchema,
@@ -77,5 +79,18 @@ export async function startIdentityProviderTest(
 ): Promise<StartOAuthResponse> {
   return await identityProviderClient.startIdentityProviderTest(
     create(StartIdentityProviderTestRequestSchema, { name })
+  );
+}
+
+/**
+ * The process-local link-preview runtime state of one Feishu provider. It is
+ * operational status, not configuration: the server resets it on restart and
+ * answers from the replica that handled the request.
+ */
+export async function getFeishuLinkPreviewStatus(
+  name: string
+): Promise<FeishuLinkPreviewStatus> {
+  return await identityProviderClient.getFeishuLinkPreviewStatus(
+    create(GetFeishuLinkPreviewStatusRequestSchema, { name })
   );
 }

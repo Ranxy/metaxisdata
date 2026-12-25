@@ -6,6 +6,16 @@
     >
       <template #actions>
         <Button
+          v-if="canList"
+          variant="outline"
+          as-child
+        >
+          <RouterLink to="/settings/feishu-link-preview">
+            <Eye class="mr-2 h-4 w-4" />
+            {{ t("identityProviderSettings.linkPreviewsAction") }}
+          </RouterLink>
+        </Button>
+        <Button
           v-if="canCreate"
           @click="startCreate"
         >
@@ -395,21 +405,15 @@
               {{ t("identityProviderSettings.feishuMappingHint") }}
             </p>
 
-            <div class="flex items-start gap-3 rounded-md border p-3">
-              <Checkbox
-                id="idp-link-preview"
-                :checked="form.linkPreviewEnabled"
-                @update:checked="form.linkPreviewEnabled = $event === true"
-              />
-              <div class="grid gap-1">
-                <Label for="idp-link-preview">
-                  {{ t("identityProviderSettings.fieldLinkPreviewEnabled") }}
-                </Label>
-                <p class="text-xs text-muted-foreground">
-                  {{ t("identityProviderSettings.fieldLinkPreviewEnabledHint") }}
-                </p>
-              </div>
-            </div>
+            <p class="text-xs text-muted-foreground">
+              {{ t("identityProviderSettings.linkPreviewNote") }}
+              <RouterLink
+                class="font-medium text-primary underline underline-offset-4"
+                to="/settings/feishu-link-preview"
+              >
+                {{ t("identityProviderSettings.linkPreviewSettings") }}
+              </RouterLink>
+            </p>
           </template>
 
           <div class="rounded-md border bg-muted/40 p-3 text-xs">
@@ -458,6 +462,7 @@
 <script setup lang="ts">
 import { create } from "@bufbuild/protobuf";
 import {
+  Eye,
   Loader2,
   Pencil,
   PlugZap,

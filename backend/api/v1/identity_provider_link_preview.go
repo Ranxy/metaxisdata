@@ -6,9 +6,13 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/Ranxy/metaxisdata/backend/common"
 	"github.com/Ranxy/metaxisdata/backend/component/linkpreview"
+	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
+	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
 // validateLinkPreviewEnablement checks the workspace-level prerequisites a
@@ -57,4 +61,39 @@ func validateLinkPreviewPrerequisites(externalURL, appID string, channelApps map
 		return errors.Errorf("the Feishu app %q is already used by an Agent channel; link previews need a dedicated workspace-level app", appID)
 	}
 	return nil
+}
+
+// GetFeishuLinkPreviewStatus returns the process-local runtime state of one
+// Feishu provider's preview connection and last callback. The settings page
+// uses it to show whether the setup worked without exposing it on the public
+// identity provider list.
+func (s *IdentityProviderService) GetFeishuLinkPreviewStatus(ctx context.Context, req *connect.Request[v1pb.GetFeishuLinkPreviewStatusRequest]) (*connect.Response[v1pb.FeishuLinkPreviewStatus], error) {
+	current, err := s.getIdentityProviderMessage(ctx, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	if current.Type != storepb.IdentityProviderType_FEISHU {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("link preview status is only available for a Feishu identity provider"))
+	}
+	return connect.NewResponse(buildFeishuLinkPreviewStatus(current, s.linkPreviewStatus)), nil
+}
+
+func buildFeishuLinkPreviewStatus(current *store.IdentityProviderMessage, board *linkpreview.StatusBoard) *v1pb.FeishuLinkPreviewStatus {
+	status := &v1pb.FeishuLinkPreviewStatus{Name: common.FormatIdentityProviderUID(current.ResourceID)}
+	if board == nil {
+		return status
+	}
+	connection := board.Connection(current.ResourceID)
+	status.Connected = connection.Connected
+	status.ConnectionError = connection.Error
+	if !connection.At.IsZero() {
+		status.ConnectionTime = timestamppb.New(connection.At)
+	}
+	preview := board.LastPreview(current.Config.GetFeishuConfig().GetAppId())
+	if !preview.At.IsZero() {
+		status.LastPreviewTime = timestamppb.New(preview.At)
+		status.LastPreviewResult = preview.Outcome
+		status.LastPreviewKind = preview.Kind
+	}
+	return status
 }

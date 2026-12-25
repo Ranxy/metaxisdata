@@ -55,6 +55,7 @@ type Runner struct {
 	stores  *store.Store
 	service *linkpreview.Service
 	metrics *metrics.Metrics
+	status  *linkpreview.StatusBoard
 
 	now              func() time.Time
 	tick             time.Duration
@@ -96,12 +97,14 @@ type previewApp struct {
 	fingerprint   string
 }
 
-// NewRunner builds the link-preview runner.
-func NewRunner(stores *store.Store, service *linkpreview.Service, m *metrics.Metrics) *Runner {
+// NewRunner builds the link-preview runner. status is optional and receives the
+// connection state shown by the settings page.
+func NewRunner(stores *store.Store, service *linkpreview.Service, m *metrics.Metrics, status *linkpreview.StatusBoard) *Runner {
 	return &Runner{
 		stores:           stores,
 		service:          service,
 		metrics:          m,
+		status:           status,
 		now:              func() time.Time { return time.Now().UTC() },
 		tick:             defaultTick,
 		cleanupInterval:  defaultCleanupInterval,
@@ -168,10 +171,12 @@ func (r *Runner) reconcile(ctx context.Context) {
 		}
 		conn.cancel()
 		delete(r.connections, key)
+		r.setConnection(key, false, "")
 	}
 	for key := range r.retry {
 		if _, ok := allowed[key]; !ok {
 			delete(r.retry, key)
+			r.setConnection(key, false, "")
 		}
 	}
 	for key, app := range allowed {
@@ -182,6 +187,7 @@ func (r *Runner) reconcile(ctx context.Context) {
 			// The app id, secret or base domain changed: replace the connection.
 			conn.cancel()
 			delete(r.connections, key)
+			r.setConnection(key, false, "")
 		}
 		if retry, ok := r.retry[key]; ok && retry.fingerprint == app.fingerprint && r.now().Before(retry.until) {
 			continue
@@ -248,6 +254,7 @@ func (r *Runner) allowedApps(ctx context.Context, apps []previewApp) map[string]
 func (r *Runner) runConnection(ctx context.Context, key string, conn *previewConnection, app previewApp) {
 	defer r.wg.Done()
 	defer r.connectionExited(key, conn)
+	r.setConnection(key, false, "")
 	handler := func(handlerCtx context.Context, req feishu.PreviewRequest) feishu.PreviewResponse {
 		if req.AppID != app.appID {
 			return feishu.PreviewResponse{Title: "Metaxisdata", I18nTitle: map[string]string{"zh_cn": "Metaxisdata", "en_us": "Metaxisdata"}}
@@ -270,14 +277,25 @@ func (r *Runner) runConnection(ctx context.Context, key string, conn *previewCon
 		AppSecret:  app.appSecret,
 		BaseDomain: app.baseDomain,
 		OnReady: func() {
+			if !r.isCurrentConnection(key, conn) {
+				return
+			}
+			r.setConnection(key, true, "")
 			slog.Info("the Feishu link preview connection is ready", slog.String("idp", key), slog.String("app_id", app.appID))
 		},
 		OnError: func(err error) {
+			if !r.isCurrentConnection(key, conn) {
+				return
+			}
+			r.setConnection(key, false, err.Error())
 			slog.Warn("the Feishu link preview connection reported an error", slog.String("idp", key), slog.String("app_id", app.appID), log.WithError(err))
 		},
 	}
 	if err := r.openConnection(ctx, cfg, handler); err != nil && ctx.Err() == nil {
-		slog.Warn("the Feishu link preview connection stopped", slog.String("idp", key), slog.String("app_id", app.appID), log.WithError(err))
+		if r.isCurrentConnection(key, conn) {
+			r.setConnection(key, false, err.Error())
+			slog.Warn("the Feishu link preview connection stopped", slog.String("idp", key), slog.String("app_id", app.appID), log.WithError(err))
+		}
 	}
 }
 
@@ -289,6 +307,25 @@ func (r *Runner) connectionExited(key string, conn *previewConnection) {
 	}
 	delete(r.connections, key)
 	r.retry[key] = retryState{fingerprint: conn.fingerprint, until: r.now().Add(connectionRetryDelay)}
+	if r.status != nil {
+		r.status.Disconnect(key, r.now())
+	}
+}
+
+// setConnection mirrors a connection transition onto the optional status board.
+func (r *Runner) setConnection(key string, connected bool, errText string) {
+	if r.status != nil {
+		r.status.SetConnection(key, connected, errText, r.now())
+	}
+}
+
+// isCurrentConnection reports whether conn is still the installed connection
+// for the provider. A callback from a connection that was already replaced must
+// not overwrite the new connection's status.
+func (r *Runner) isCurrentConnection(key string, conn *previewConnection) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.connections[key] == conn
 }
 
 func (r *Runner) stopAllConnections() {
@@ -296,6 +333,7 @@ func (r *Runner) stopAllConnections() {
 	for key, conn := range r.connections {
 		conn.cancel()
 		delete(r.connections, key)
+		r.setConnection(key, false, "")
 	}
 	r.mu.Unlock()
 	r.wg.Wait()

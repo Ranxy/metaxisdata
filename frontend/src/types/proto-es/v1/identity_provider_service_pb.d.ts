@@ -4,7 +4,7 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
-import type { EmptySchema, FieldMask } from "@bufbuild/protobuf/wkt";
+import type { EmptySchema, FieldMask, Timestamp } from "@bufbuild/protobuf/wkt";
 import type { FieldMapping, OAuth2AuthStyle } from "./identity_types_pb";
 import type { StartOAuthResponseSchema } from "./auth_service_pb";
 
@@ -404,6 +404,90 @@ export declare type FeishuIdentityProviderConfig = Message<"metaxisdata.v1.Feish
 export declare const FeishuIdentityProviderConfigSchema: GenMessage<FeishuIdentityProviderConfig>;
 
 /**
+ * @generated from message metaxisdata.v1.GetFeishuLinkPreviewStatusRequest
+ */
+export declare type GetFeishuLinkPreviewStatusRequest = Message<"metaxisdata.v1.GetFeishuLinkPreviewStatusRequest"> & {
+  /**
+   * Format: idps/{idp}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.GetFeishuLinkPreviewStatusRequest.
+ * Use `create(GetFeishuLinkPreviewStatusRequestSchema)` to create a new message.
+ */
+export declare const GetFeishuLinkPreviewStatusRequestSchema: GenMessage<GetFeishuLinkPreviewStatusRequest>;
+
+/**
+ * FeishuLinkPreviewStatus is the process-local runtime state of one Feishu
+ * identity provider's link-preview connection. It is not stored and is not a
+ * promise about another replica.
+ *
+ * @generated from message metaxisdata.v1.FeishuLinkPreviewStatus
+ */
+export declare type FeishuLinkPreviewStatus = Message<"metaxisdata.v1.FeishuLinkPreviewStatus"> & {
+  /**
+   * Format: idps/{idp}
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * Whether the preview long connection is currently established.
+   *
+   * @generated from field: bool connected = 2;
+   */
+  connected: boolean;
+
+  /**
+   * The last connection failure. Empty when connected, and also empty when no
+   * failure was recorded in this process.
+   *
+   * @generated from field: string connection_error = 3;
+   */
+  connectionError: string;
+
+  /**
+   * When the connection state last changed.
+   *
+   * @generated from field: google.protobuf.Timestamp connection_time = 4;
+   */
+  connectionTime?: Timestamp;
+
+  /**
+   * When the last url.preview.get callback was handled in this process.
+   *
+   * @generated from field: google.protobuf.Timestamp last_preview_time = 5;
+   */
+  lastPreviewTime?: Timestamp;
+
+  /**
+   * The last callback's result label: ok, unlinked, denied, unknown, error,
+   * timeout or overloaded.
+   *
+   * @generated from field: string last_preview_result = 6;
+   */
+  lastPreviewResult: string;
+
+  /**
+   * The last callback's link kind: issue, report or other.
+   *
+   * @generated from field: string last_preview_kind = 7;
+   */
+  lastPreviewKind: string;
+};
+
+/**
+ * Describes the message metaxisdata.v1.FeishuLinkPreviewStatus.
+ * Use `create(FeishuLinkPreviewStatusSchema)` to create a new message.
+ */
+export declare const FeishuLinkPreviewStatusSchema: GenMessage<FeishuLinkPreviewStatus>;
+
+/**
  * @generated from enum metaxisdata.v1.IdentityProviderType
  */
 export enum IdentityProviderType {
@@ -496,6 +580,20 @@ export declare const IdentityProviderService: GenService<{
     methodKind: "unary";
     input: typeof UpdateIdentityProviderRequestSchema;
     output: typeof IdentityProviderSchema;
+  },
+  /**
+   * Get the process-local link-preview runtime state of a Feishu identity
+   * provider: whether its preview long connection is established, the last
+   * connection error, and the last url.preview.get callback it handled. This is
+   * operational status, not configuration; it resets when the server restarts
+   * and is served by the replica handling the request.
+   *
+   * @generated from rpc metaxisdata.v1.IdentityProviderService.GetFeishuLinkPreviewStatus
+   */
+  getFeishuLinkPreviewStatus: {
+    methodKind: "unary";
+    input: typeof GetFeishuLinkPreviewStatusRequestSchema;
+    output: typeof FeishuLinkPreviewStatusSchema;
   },
   /**
    * Delete an identity provider.
