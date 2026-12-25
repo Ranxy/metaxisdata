@@ -394,6 +394,22 @@
             <p class="text-xs text-muted-foreground">
               {{ t("identityProviderSettings.feishuMappingHint") }}
             </p>
+
+            <div class="flex items-start gap-3 rounded-md border p-3">
+              <Checkbox
+                id="idp-link-preview"
+                :checked="form.linkPreviewEnabled"
+                @update:checked="form.linkPreviewEnabled = $event === true"
+              />
+              <div class="grid gap-1">
+                <Label for="idp-link-preview">
+                  {{ t("identityProviderSettings.fieldLinkPreviewEnabled") }}
+                </Label>
+                <p class="text-xs text-muted-foreground">
+                  {{ t("identityProviderSettings.fieldLinkPreviewEnabledHint") }}
+                </p>
+              </div>
+            </div>
           </template>
 
           <div class="rounded-md border bg-muted/40 p-3 text-xs">
@@ -555,6 +571,7 @@ interface ProviderForm {
   oauthDomain: string;
   baseDomain: string;
   feishuScopes: string;
+  linkPreviewEnabled: boolean;
 }
 
 function emptyForm(): ProviderForm {
@@ -580,6 +597,7 @@ function emptyForm(): ProviderForm {
     oauthDomain: "",
     baseDomain: "",
     feishuScopes: "",
+    linkPreviewEnabled: false,
   };
 }
 
@@ -706,6 +724,7 @@ function startEdit(identityProvider: IdentityProvider) {
     oauthDomain: feishu?.oauthDomain ?? "",
     baseDomain: feishu?.baseDomain ?? "",
     feishuScopes: (feishu?.scopes ?? []).join(" "),
+    linkPreviewEnabled: feishu?.linkPreviewEnabled ?? false,
   };
   showForm.value = true;
 }
@@ -807,6 +826,7 @@ function buildConfig() {
           oauthDomain: form.value.oauthDomain.trim(),
           baseDomain: form.value.baseDomain.trim(),
           scopes: splitScopes(form.value.feishuScopes),
+          linkPreviewEnabled: form.value.linkPreviewEnabled,
         },
       },
     };

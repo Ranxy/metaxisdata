@@ -94,6 +94,9 @@ func (s *IdentityProviderService) CreateIdentityProvider(ctx context.Context, re
 	if err := validateIdentityProviderConfig(identityProvider.GetType(), identityProvider.GetConfig(), true); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	if err := s.validateLinkPreviewEnablement(ctx, identityProvider.GetConfig()); err != nil {
+		return nil, err
+	}
 
 	created, err := s.store.CreateIdentityProvider(ctx, &store.IdentityProviderMessage{
 		ResourceID: idpID,
@@ -151,6 +154,9 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 			}
 			if err := validateIdentityProviderConfig(toV1IdentityProviderType(current.Type), config, true); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err)
+			}
+			if err := s.validateLinkPreviewEnablement(ctx, config); err != nil {
+				return nil, err
 			}
 			patch.Config = convertIdentityProviderConfigToStore(config)
 		default:
@@ -289,11 +295,12 @@ func convertIdentityProviderConfigFromStore(config *storepb.IdentityProviderConf
 		return &v1pb.IdentityProviderConfig{
 			Config: &v1pb.IdentityProviderConfig_FeishuConfig{
 				FeishuConfig: &v1pb.FeishuIdentityProviderConfig{
-					AppId:       feishuConfig.GetAppId(),
-					AppSecret:   "",
-					OauthDomain: feishuConfig.GetOauthDomain(),
-					BaseDomain:  feishuConfig.GetBaseDomain(),
-					Scopes:      feishuConfig.GetScopes(),
+					AppId:              feishuConfig.GetAppId(),
+					AppSecret:          "",
+					OauthDomain:        feishuConfig.GetOauthDomain(),
+					BaseDomain:         feishuConfig.GetBaseDomain(),
+					Scopes:             feishuConfig.GetScopes(),
+					LinkPreviewEnabled: feishuConfig.GetLinkPreviewEnabled(),
 				},
 			},
 		}
@@ -323,11 +330,12 @@ func convertIdentityProviderConfigToStore(config *v1pb.IdentityProviderConfig) *
 		return &storepb.IdentityProviderConfig{
 			Config: &storepb.IdentityProviderConfig_FeishuConfig{
 				FeishuConfig: &storepb.FeishuIdentityProviderConfig{
-					AppId:       feishuConfig.GetAppId(),
-					AppSecret:   feishuConfig.GetAppSecret(),
-					OauthDomain: feishuConfig.GetOauthDomain(),
-					BaseDomain:  feishuConfig.GetBaseDomain(),
-					Scopes:      feishuConfig.GetScopes(),
+					AppId:              feishuConfig.GetAppId(),
+					AppSecret:          feishuConfig.GetAppSecret(),
+					OauthDomain:        feishuConfig.GetOauthDomain(),
+					BaseDomain:         feishuConfig.GetBaseDomain(),
+					Scopes:             feishuConfig.GetScopes(),
+					LinkPreviewEnabled: feishuConfig.GetLinkPreviewEnabled(),
 				},
 			},
 		}

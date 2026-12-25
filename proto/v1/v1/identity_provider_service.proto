@@ -275,4 +275,10 @@ message FeishuIdentityProviderConfig {
   // "contact:user.email:readonly" so the provider returns the email claim used
   // by automatic account claiming.
   repeated string scopes = 5;
+
+  // Whether this Feishu application also serves the workspace-level link
+  // preview connection. The app is independent of every Agent channel app; it
+  // must be published with the link preview capability and own the workspace
+  // External URL's URL rule in the Feishu console.
+  bool link_preview_enabled = 6;
 }

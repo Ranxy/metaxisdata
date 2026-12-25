@@ -934,6 +934,11 @@ func (s *Store) UpdateQualityRule(ctx context.Context, resourceID string, patch 
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit quality rule transaction")
 	}
+	// A title change changes what every issue preview of this rule renders; the
+	// revision and any other field do not. Best-effort like the issue hooks.
+	if updated.Title != current.Title {
+		s.markFeishuLinkPreviewRefreshHook(ctx, feishuLinkPreviewMarkForRule, updated.ID)
+	}
 	return updated, nil
 }
 

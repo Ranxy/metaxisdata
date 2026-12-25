@@ -321,14 +321,20 @@ func (x *OAuth2IdentityProviderConfig) GetAuthStyle() OAuth2AuthStyle {
 // OAuth sign-in. app_secret is encrypted in place by the store before it reaches
 // the JSONB column.
 type FeishuIdentityProviderConfig struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
-	AppSecret     string                 `protobuf:"bytes,2,opt,name=app_secret,json=appSecret,proto3" json:"app_secret,omitempty"`
-	OauthDomain   string                 `protobuf:"bytes,3,opt,name=oauth_domain,json=oauthDomain,proto3" json:"oauth_domain,omitempty"`
-	BaseDomain    string                 `protobuf:"bytes,4,opt,name=base_domain,json=baseDomain,proto3" json:"base_domain,omitempty"`
-	Scopes        []string               `protobuf:"bytes,5,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	AppId       string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	AppSecret   string                 `protobuf:"bytes,2,opt,name=app_secret,json=appSecret,proto3" json:"app_secret,omitempty"`
+	OauthDomain string                 `protobuf:"bytes,3,opt,name=oauth_domain,json=oauthDomain,proto3" json:"oauth_domain,omitempty"`
+	BaseDomain  string                 `protobuf:"bytes,4,opt,name=base_domain,json=baseDomain,proto3" json:"base_domain,omitempty"`
+	Scopes      []string               `protobuf:"bytes,5,rep,name=scopes,proto3" json:"scopes,omitempty"`
+	// Enables the workspace-level Feishu link preview connection: the app's long
+	// connection answers url.preview.get callbacks for this workspace. The app is
+	// independent of every Agent channel app, must be published with the link
+	// preview capability and own the workspace External URL's URL rule in the
+	// Feishu console.
+	LinkPreviewEnabled bool `protobuf:"varint,6,opt,name=link_preview_enabled,json=linkPreviewEnabled,proto3" json:"link_preview_enabled,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *FeishuIdentityProviderConfig) Reset() {
@@ -394,6 +400,13 @@ func (x *FeishuIdentityProviderConfig) GetScopes() []string {
 		return x.Scopes
 	}
 	return nil
+}
+
+func (x *FeishuIdentityProviderConfig) GetLinkPreviewEnabled() bool {
+	if x != nil {
+		return x.LinkPreviewEnabled
+	}
+	return false
 }
 
 // FieldMapping maps the field names of the identity provider user info response
@@ -597,7 +610,7 @@ const file_store_idp_proto_rawDesc = "" +
 	"\rfield_mapping\x18\a \x01(\v2\x1f.metaxisdata.store.FieldMappingR\ffieldMapping\x12&\n" +
 	"\x0fskip_tls_verify\x18\b \x01(\bR\rskipTlsVerify\x12A\n" +
 	"\n" +
-	"auth_style\x18\t \x01(\x0e2\".metaxisdata.store.OAuth2AuthStyleR\tauthStyle\"\xb0\x01\n" +
+	"auth_style\x18\t \x01(\x0e2\".metaxisdata.store.OAuth2AuthStyleR\tauthStyle\"\xe2\x01\n" +
 	"\x1cFeishuIdentityProviderConfig\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
 	"\n" +
@@ -605,7 +618,8 @@ const file_store_idp_proto_rawDesc = "" +
 	"\foauth_domain\x18\x03 \x01(\tR\voauthDomain\x12\x1f\n" +
 	"\vbase_domain\x18\x04 \x01(\tR\n" +
 	"baseDomain\x12\x16\n" +
-	"\x06scopes\x18\x05 \x03(\tR\x06scopes\"\x9f\x01\n" +
+	"\x06scopes\x18\x05 \x03(\tR\x06scopes\x120\n" +
+	"\x14link_preview_enabled\x18\x06 \x01(\bR\x12linkPreviewEnabled\"\x9f\x01\n" +
 	"\fFieldMapping\x12\x1e\n" +
 	"\n" +
 	"identifier\x18\x01 \x01(\tR\n" +

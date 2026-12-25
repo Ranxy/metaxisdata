@@ -4410,6 +4410,7 @@ the JSONB column.
 | oauth_domain | [string](#string) |  |  |
 | base_domain | [string](#string) |  |  |
 | scopes | [string](#string) | repeated |  |
+| link_preview_enabled | [bool](#bool) |  | Enables the workspace-level Feishu link preview connection: the app&#39;s long connection answers url.preview.get callbacks for this workspace. The app is independent of every Agent channel app, must be published with the link preview capability and own the workspace External URL&#39;s URL rule in the Feishu console. |
 
 
 

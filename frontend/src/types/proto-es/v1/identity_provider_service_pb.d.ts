@@ -385,6 +385,16 @@ export declare type FeishuIdentityProviderConfig = Message<"metaxisdata.v1.Feish
    * @generated from field: repeated string scopes = 5;
    */
   scopes: string[];
+
+  /**
+   * Whether this Feishu application also serves the workspace-level link
+   * preview connection. The app is independent of every Agent channel app; it
+   * must be published with the link preview capability and own the workspace
+   * External URL's URL rule in the Feishu console.
+   *
+   * @generated from field: bool link_preview_enabled = 6;
+   */
+  linkPreviewEnabled: boolean;
 };
 
 /**

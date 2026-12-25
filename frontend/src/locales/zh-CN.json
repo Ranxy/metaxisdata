@@ -2523,6 +2523,8 @@
     "fieldIdentifier": "标识声明",
     "fieldIdentifierHint": "用于命名账号。该值可变，因此它本身不标识账号。",
     "fieldIdentifierPlaceholder": "email",
+    "fieldLinkPreviewEnabled": "链接预览",
+    "fieldLinkPreviewEnabledHint": "需要工作区外部地址为带顶级域名的 HTTPS 主机名，飞书应用已发布并配置链接预览与对应主机的 URL 规则，且用户通过该飞书应用登录或关联后才能看到个性化预览。该应用不能同时作为 Agent 渠道应用。",
     "fieldMappingDescription": "用户信息响应中承载各字段的声明。声明路径可以带点，例如 realm_access.roles。",
     "fieldMappingTitle": "声明映射",
     "fieldOauthDomain": "账号域名覆盖",

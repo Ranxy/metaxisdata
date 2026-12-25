@@ -13897,6 +13897,13 @@ components:
                         Optional additional OAuth scopes to request, for example
                          "contact:user.email:readonly" so the provider returns the email claim used
                          by automatic account claiming.
+                linkPreviewEnabled:
+                    type: boolean
+                    description: |-
+                        Whether this Feishu application also serves the workspace-level link
+                         preview connection. The app is independent of every Agent channel app; it
+                         must be published with the link preview capability and own the workspace
+                         External URL's URL rule in the Feishu console.
             description: |-
                 FeishuIdentityProviderConfig configures a Feishu self-built application for
                  web OAuth sign-in. The app is independent of every Agent channel app; a user's

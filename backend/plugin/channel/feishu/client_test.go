@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	tokenPath   = "/open-apis/auth/v3/tenant_access_token/internal"
-	messagePath = "/open-apis/im/v1/messages"
-	filesPath   = "/open-apis/im/v1/files"
+	tokenPath                 = "/open-apis/auth/v3/tenant_access_token/internal"
+	messagePath               = "/open-apis/im/v1/messages"
+	filesPath                 = "/open-apis/im/v1/files"
+	urlPreviewBatchUpdatePath = "/open-apis/im/v2/url_previews/batch_update"
 )
 
 var testClock = time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
@@ -1597,4 +1598,125 @@ func TestClientListChatsStopsAfterMaxPages(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, chats)
 	assert.Equal(t, int32(maxChatsPages), listCalls.Load(), "pagination must stop after the page bound")
+}
+
+func TestClientBatchUpdateURLPreviewSendsRequest(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var bodies []map[string]any
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case tokenPath:
+			writeJSON(t, w, tokenOK())
+		case urlPreviewBatchUpdatePath:
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "Bearer t-token-1", r.Header.Get("Authorization"))
+			assert.Equal(t, "application/json; charset=utf-8", r.Header.Get("Content-Type"))
+			assert.Empty(t, r.URL.RawQuery)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(readRequestBody(t, r), &body))
+			mu.Lock()
+			bodies = append(bodies, body)
+			mu.Unlock()
+			writeJSON(t, w, map[string]any{"code": 0, "msg": "ok"})
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	require.NoError(t, client.BatchUpdateURLPreview(context.Background(), []string{" preview_token_1 ", "preview_token_2"}, []string{"ou_a", "ou_b"}))
+	require.NoError(t, client.BatchUpdateURLPreview(context.Background(), []string{"preview_token_3"}, nil))
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, bodies, 2)
+	assert.Equal(t, []any{"preview_token_1", "preview_token_2"}, bodies[0]["preview_tokens"])
+	assert.Equal(t, []any{"ou_a", "ou_b"}, bodies[0]["open_ids"])
+	assert.Equal(t, []any{"preview_token_3"}, bodies[1]["preview_tokens"])
+	assert.NotContains(t, bodies[1], "open_ids")
+}
+
+func TestClientBatchUpdateURLPreviewRejectsEmptyTokensWithoutHTTPRequest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		tokens  []string
+		openIDs []string
+	}{
+		{name: "no tokens", tokens: nil},
+		{name: "empty token list", tokens: []string{}},
+		{name: "blank token", tokens: []string{"preview_token_1", "  "}, openIDs: []string{"ou_a"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(http.StatusInternalServerError)
+			})
+			err := client.BatchUpdateURLPreview(context.Background(), test.tokens, test.openIDs)
+			require.Error(t, err)
+			var apiErr *APIError
+			require.ErrorAs(t, err, &apiErr)
+			assert.Equal(t, http.StatusBadRequest, apiErr.HTTPStatus)
+			assert.Equal(t, ErrorKindInvalid, ClassifyError(err))
+			assert.False(t, IsRetryable(err))
+			assert.Equal(t, int32(0), requests.Load(), "invalid input must be rejected before any HTTP request")
+		})
+	}
+}
+
+func TestClientBatchUpdateURLPreviewMapsAPIError(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		status    int
+		body      string
+		wantKind  ErrorKind
+		retryable bool
+	}{
+		{
+			name:     "invalid parameter",
+			status:   http.StatusBadRequest,
+			body:     `{"code":230001,"msg":"param is invalid"}`,
+			wantKind: ErrorKindInvalid,
+		},
+		{
+			name:      "rate limited",
+			status:    http.StatusTooManyRequests,
+			body:      `{"code":99991400,"msg":"rate limited"}`,
+			wantKind:  ErrorKindRateLimited,
+			retryable: true,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var apiCalls atomic.Int32
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case tokenPath:
+					writeJSON(t, w, tokenOK())
+				case urlPreviewBatchUpdatePath:
+					apiCalls.Add(1)
+					w.Header().Set("Content-Type", "application/json; charset=utf-8")
+					w.WriteHeader(test.status)
+					_, _ = io.WriteString(w, test.body)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			err := client.BatchUpdateURLPreview(context.Background(), []string{"preview_token_1"}, []string{"ou_a"})
+			require.Error(t, err)
+			var apiErr *APIError
+			require.ErrorAs(t, err, &apiErr)
+			assert.Equal(t, test.status, apiErr.HTTPStatus)
+			assert.Equal(t, test.wantKind, ClassifyError(err))
+			assert.Equal(t, test.retryable, IsRetryable(err))
+			assert.Equal(t, int32(1), apiCalls.Load(), "non-auth failures must not be retried")
+		})
+	}
 }

@@ -171,6 +171,11 @@ func TestRegisteredInstruments(t *testing.T) {
 		"metaxisdata_report_public_link_created_total": nil,
 		"metaxisdata_report_public_read_total":         {"result"},
 		"metaxisdata_report_content_read_total":        {"viewer"},
+		// Feishu link previews: callback outcomes, duration, concurrency and refresh attempts.
+		"metaxisdata_feishu_link_preview_requests_total":   {"result", "kind"},
+		"metaxisdata_feishu_link_preview_duration_seconds": {"kind"},
+		"metaxisdata_feishu_link_preview_inflight":         nil,
+		"metaxisdata_feishu_link_preview_refresh_total":    {"outcome"},
 	}
 
 	names := make([]string, 0, len(got))

@@ -1,0 +1,114 @@
+package linkpreviewrunner
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/Ranxy/metaxisdata/backend/store"
+)
+
+func rowsWithViewers(count, viewers int) []*store.DueFeishuLinkPreview {
+	rows := make([]*store.DueFeishuLinkPreview, 0, count)
+	for i := range count {
+		row := &store.DueFeishuLinkPreview{
+			ID:      int64(i + 1),
+			AppID:   "cli_app",
+			Token:   fmt.Sprintf("token-%d", i),
+			Viewers: make([]string, 0, viewers),
+		}
+		for j := range viewers {
+			row.Viewers = append(row.Viewers, fmt.Sprintf("ou_%d_%d", i, j))
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func TestPlanRefreshBatchesPacksAtMostTenTokens(t *testing.T) {
+	t.Parallel()
+	batches := planRefreshBatches(rowsWithViewers(11, 1))
+	if len(batches) != 2 {
+		t.Fatalf("batches = %d, want 2", len(batches))
+	}
+	if len(batches[0].tokens) != maxRefreshTokens || len(batches[1].tokens) != 1 {
+		t.Fatalf("token counts = %d then %d", len(batches[0].tokens), len(batches[1].tokens))
+	}
+	if len(batches[0].openIDs) != maxRefreshTokens {
+		t.Fatalf("open_ids = %d, want %d", len(batches[0].openIDs), maxRefreshTokens)
+	}
+}
+
+func TestPlanRefreshBatchesSplitsOnViewerUnion(t *testing.T) {
+	t.Parallel()
+	first := &store.DueFeishuLinkPreview{ID: 1, Token: "t1", Viewers: make([]string, 0, 60)}
+	for i := range 60 {
+		first.Viewers = append(first.Viewers, fmt.Sprintf("ou_%d", i))
+	}
+	// Second row shares half of the first row's viewers and adds 60 new ones:
+	// 90 distinct under one token, then 30 more would cross 100.
+	second := &store.DueFeishuLinkPreview{ID: 2, Token: "t2", Viewers: make([]string, 0, 90)}
+	for i := range 30 {
+		second.Viewers = append(second.Viewers, fmt.Sprintf("ou_%d", i))
+	}
+	for i := 60; i < 120; i++ {
+		second.Viewers = append(second.Viewers, fmt.Sprintf("ou_%d", i))
+	}
+	batches := planRefreshBatches([]*store.DueFeishuLinkPreview{first, second})
+	if len(batches) != 2 {
+		t.Fatalf("batches = %d, want 2", len(batches))
+	}
+	if len(batches[0].openIDs) != 60 || len(batches[1].openIDs) != 90 {
+		t.Fatalf("open_ids = %d then %d", len(batches[0].openIDs), len(batches[1].openIDs))
+	}
+}
+
+func TestPlanRefreshBatchesDeduplicatesViewers(t *testing.T) {
+	t.Parallel()
+	shared := make([]string, 0, 50)
+	for i := range 50 {
+		shared = append(shared, fmt.Sprintf("ou_%d", i))
+	}
+	rows := []*store.DueFeishuLinkPreview{
+		{ID: 1, Token: "t1", Viewers: shared},
+		{ID: 2, Token: "t2", Viewers: shared},
+	}
+	batches := planRefreshBatches(rows)
+	if len(batches) != 1 {
+		t.Fatalf("batches = %d, want 1", len(batches))
+	}
+	if len(batches[0].tokens) != 2 || len(batches[0].openIDs) != 50 {
+		t.Fatalf("tokens/open_ids = %d/%d, want 2/50", len(batches[0].tokens), len(batches[0].openIDs))
+	}
+}
+
+func TestPlanRefreshBatchesSkipsRowsWithoutViewersAndCapsViewers(t *testing.T) {
+	t.Parallel()
+	empty := &store.DueFeishuLinkPreview{ID: 1, Token: "none"}
+	large := &store.DueFeishuLinkPreview{ID: 2, Token: "t2", Viewers: make([]string, 0, 120)}
+	for i := range 120 {
+		large.Viewers = append(large.Viewers, fmt.Sprintf("ou_%d", i))
+	}
+	batches := planRefreshBatches([]*store.DueFeishuLinkPreview{empty, large})
+	if len(batches) != 1 {
+		t.Fatalf("batches = %d, want 1", len(batches))
+	}
+	if len(batches[0].rows) != 1 || batches[0].rows[0].ID != 2 {
+		t.Fatalf("rows = %+v", batches[0].rows)
+	}
+	if len(batches[0].openIDs) != maxRefreshViewers {
+		t.Fatalf("open_ids = %d, want %d", len(batches[0].openIDs), maxRefreshViewers)
+	}
+}
+
+func TestPreviewFingerprintTracksCredentials(t *testing.T) {
+	t.Parallel()
+	a := previewFingerprint("app", "secret-a", "https://open.feishu.cn")
+	b := previewFingerprint("app", "secret-b", "https://open.feishu.cn")
+	c := previewFingerprint("app", "secret-a", "https://open.larksuite.com")
+	if a == b || a == c || b == c {
+		t.Fatalf("fingerprints did not change with credentials: %q %q %q", a, b, c)
+	}
+	if a == "" || len(a) != 64 {
+		t.Fatalf("fingerprint = %q", a)
+	}
+}

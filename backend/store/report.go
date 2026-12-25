@@ -171,6 +171,7 @@ func (s *Store) SoftDeleteReport(ctx context.Context, reportID int64, now time.T
 		reportID, now); err != nil {
 		return errors.Wrap(err, "failed to delete the report")
 	}
+	s.markFeishuLinkPreviewRefreshHook(ctx, feishuLinkPreviewMarkForReport, reportID)
 	return nil
 }
 

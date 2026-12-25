@@ -227,3 +227,36 @@ func TestConvertToIdentityProviderHidesSecrets(t *testing.T) {
 	require.Equal(t, v1pb.IdentityProviderType_FEISHU, feishu.GetType())
 	require.Empty(t, feishu.GetConfig().GetFeishuConfig().GetAppSecret())
 }
+
+func TestValidateLinkPreviewPrerequisites(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		external   string
+		appID      string
+		channelApp bool
+		wantErr    string
+	}{
+		{"valid", "https://tunnel-test.metaxisdata.com", "cli_ok", false, ""},
+		{"no external URL", "", "cli_ok", false, "external URL that Feishu can register"},
+		{"loopback external URL", "http://localhost:8083", "cli_ok", false, "external URL that Feishu can register"},
+		{"IP external URL", "https://10.0.0.5", "cli_ok", false, "external URL that Feishu can register"},
+		{"app is a channel", "https://tunnel-test.metaxisdata.com", "cli_channel", true, "already used by an Agent channel"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			channels := map[string]bool{}
+			if tc.channelApp {
+				channels[tc.appID] = true
+			}
+			err := validateLinkPreviewPrerequisites(tc.external, tc.appID, channels)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}
