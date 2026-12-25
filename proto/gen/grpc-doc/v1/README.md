@@ -745,6 +745,8 @@
     - [CreateIdentityProviderRequest](#metaxisdata-v1-CreateIdentityProviderRequest)
     - [DeleteIdentityProviderRequest](#metaxisdata-v1-DeleteIdentityProviderRequest)
     - [FeishuIdentityProviderConfig](#metaxisdata-v1-FeishuIdentityProviderConfig)
+    - [FeishuLinkPreviewStatus](#metaxisdata-v1-FeishuLinkPreviewStatus)
+    - [GetFeishuLinkPreviewStatusRequest](#metaxisdata-v1-GetFeishuLinkPreviewStatusRequest)
     - [GetIdentityProviderRequest](#metaxisdata-v1-GetIdentityProviderRequest)
     - [IdentityProvider](#metaxisdata-v1-IdentityProvider)
     - [IdentityProviderConfig](#metaxisdata-v1-IdentityProviderConfig)
@@ -13764,6 +13766,44 @@ app-scoped.
 
 
 
+<a name="metaxisdata-v1-FeishuLinkPreviewStatus"></a>
+
+### FeishuLinkPreviewStatus
+FeishuLinkPreviewStatus is the process-local runtime state of one Feishu
+identity provider&#39;s link-preview connection. It is not stored and is not a
+promise about another replica.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: idps/{idp} |
+| connected | [bool](#bool) |  | Whether the preview long connection is currently established. |
+| connection_error | [string](#string) |  | The last connection failure. Empty when connected, and also empty when no failure was recorded in this process. |
+| connection_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the connection state last changed. |
+| last_preview_time | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  | When the last url.preview.get callback was handled in this process. |
+| last_preview_result | [string](#string) |  | The last callback&#39;s result label: ok, unlinked, denied, unknown, error, timeout or overloaded. |
+| last_preview_kind | [string](#string) |  | The last callback&#39;s link kind: issue, report or other. |
+
+
+
+
+
+
+<a name="metaxisdata-v1-GetFeishuLinkPreviewStatusRequest"></a>
+
+### GetFeishuLinkPreviewStatusRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| name | [string](#string) |  | Format: idps/{idp} |
+
+
+
+
+
+
 <a name="metaxisdata-v1-GetIdentityProviderRequest"></a>
 
 ### GetIdentityProviderRequest
@@ -13945,6 +13985,7 @@ client id, scopes, mapping) is what an anonymous caller can see.
 The `permission` annotation is kept beside `allow_without_credential`, as on `SettingService.GetWorkspaceProfileSetting`: the latter wins in the interceptor, and the annotation is what records the permission this read belongs to in the catalog. |
 | CreateIdentityProvider | [CreateIdentityProviderRequest](#metaxisdata-v1-CreateIdentityProviderRequest) | [IdentityProvider](#metaxisdata-v1-IdentityProvider) | Create an identity provider. The id becomes the final segment of the resource name and is immutable, so it is derived from the title by the client and checked here. |
 | UpdateIdentityProvider | [UpdateIdentityProviderRequest](#metaxisdata-v1-UpdateIdentityProviderRequest) | [IdentityProvider](#metaxisdata-v1-IdentityProvider) | Update an identity provider. Only title, domain and config are mutable; the resource name is not. An empty secret in the config means &#34;keep the stored one&#34;, because the read path never hands the stored secret back. |
+| GetFeishuLinkPreviewStatus | [GetFeishuLinkPreviewStatusRequest](#metaxisdata-v1-GetFeishuLinkPreviewStatusRequest) | [FeishuLinkPreviewStatus](#metaxisdata-v1-FeishuLinkPreviewStatus) | Get the process-local link-preview runtime state of a Feishu identity provider: whether its preview long connection is established, the last connection error, and the last url.preview.get callback it handled. This is operational status, not configuration; it resets when the server restarts and is served by the replica handling the request. |
 | DeleteIdentityProvider | [DeleteIdentityProviderRequest](#metaxisdata-v1-DeleteIdentityProviderRequest) | [.google.protobuf.Empty](#google-protobuf-Empty) | Delete an identity provider.
 
 Accounts bound to it keep their binding rows but can no longer sign in through it: the binding records the subject the provider assigned, which no longer resolves to a configured provider. Re-creating the provider with the same id makes those accounts reachable again, which is why the id matters. |

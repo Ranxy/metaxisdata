@@ -20,12 +20,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	IdentityProviderService_GetIdentityProvider_FullMethodName       = "/metaxisdata.v1.IdentityProviderService/GetIdentityProvider"
-	IdentityProviderService_ListIdentityProviders_FullMethodName     = "/metaxisdata.v1.IdentityProviderService/ListIdentityProviders"
-	IdentityProviderService_CreateIdentityProvider_FullMethodName    = "/metaxisdata.v1.IdentityProviderService/CreateIdentityProvider"
-	IdentityProviderService_UpdateIdentityProvider_FullMethodName    = "/metaxisdata.v1.IdentityProviderService/UpdateIdentityProvider"
-	IdentityProviderService_DeleteIdentityProvider_FullMethodName    = "/metaxisdata.v1.IdentityProviderService/DeleteIdentityProvider"
-	IdentityProviderService_StartIdentityProviderTest_FullMethodName = "/metaxisdata.v1.IdentityProviderService/StartIdentityProviderTest"
+	IdentityProviderService_GetIdentityProvider_FullMethodName        = "/metaxisdata.v1.IdentityProviderService/GetIdentityProvider"
+	IdentityProviderService_ListIdentityProviders_FullMethodName      = "/metaxisdata.v1.IdentityProviderService/ListIdentityProviders"
+	IdentityProviderService_CreateIdentityProvider_FullMethodName     = "/metaxisdata.v1.IdentityProviderService/CreateIdentityProvider"
+	IdentityProviderService_UpdateIdentityProvider_FullMethodName     = "/metaxisdata.v1.IdentityProviderService/UpdateIdentityProvider"
+	IdentityProviderService_GetFeishuLinkPreviewStatus_FullMethodName = "/metaxisdata.v1.IdentityProviderService/GetFeishuLinkPreviewStatus"
+	IdentityProviderService_DeleteIdentityProvider_FullMethodName     = "/metaxisdata.v1.IdentityProviderService/DeleteIdentityProvider"
+	IdentityProviderService_StartIdentityProviderTest_FullMethodName  = "/metaxisdata.v1.IdentityProviderService/StartIdentityProviderTest"
 )
 
 // IdentityProviderServiceClient is the client API for IdentityProviderService service.
@@ -61,6 +62,12 @@ type IdentityProviderServiceClient interface {
 	// resource name is not. An empty secret in the config means "keep the stored
 	// one", because the read path never hands the stored secret back.
 	UpdateIdentityProvider(ctx context.Context, in *UpdateIdentityProviderRequest, opts ...grpc.CallOption) (*IdentityProvider, error)
+	// Get the process-local link-preview runtime state of a Feishu identity
+	// provider: whether its preview long connection is established, the last
+	// connection error, and the last url.preview.get callback it handled. This is
+	// operational status, not configuration; it resets when the server restarts
+	// and is served by the replica handling the request.
+	GetFeishuLinkPreviewStatus(ctx context.Context, in *GetFeishuLinkPreviewStatusRequest, opts ...grpc.CallOption) (*FeishuLinkPreviewStatus, error)
 	// Delete an identity provider.
 	//
 	// Accounts bound to it keep their binding rows but can no longer sign in
@@ -125,6 +132,16 @@ func (c *identityProviderServiceClient) UpdateIdentityProvider(ctx context.Conte
 	return out, nil
 }
 
+func (c *identityProviderServiceClient) GetFeishuLinkPreviewStatus(ctx context.Context, in *GetFeishuLinkPreviewStatusRequest, opts ...grpc.CallOption) (*FeishuLinkPreviewStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FeishuLinkPreviewStatus)
+	err := c.cc.Invoke(ctx, IdentityProviderService_GetFeishuLinkPreviewStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *identityProviderServiceClient) DeleteIdentityProvider(ctx context.Context, in *DeleteIdentityProviderRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
@@ -178,6 +195,12 @@ type IdentityProviderServiceServer interface {
 	// resource name is not. An empty secret in the config means "keep the stored
 	// one", because the read path never hands the stored secret back.
 	UpdateIdentityProvider(context.Context, *UpdateIdentityProviderRequest) (*IdentityProvider, error)
+	// Get the process-local link-preview runtime state of a Feishu identity
+	// provider: whether its preview long connection is established, the last
+	// connection error, and the last url.preview.get callback it handled. This is
+	// operational status, not configuration; it resets when the server restarts
+	// and is served by the replica handling the request.
+	GetFeishuLinkPreviewStatus(context.Context, *GetFeishuLinkPreviewStatusRequest) (*FeishuLinkPreviewStatus, error)
 	// Delete an identity provider.
 	//
 	// Accounts bound to it keep their binding rows but can no longer sign in
@@ -213,6 +236,9 @@ func (UnimplementedIdentityProviderServiceServer) CreateIdentityProvider(context
 }
 func (UnimplementedIdentityProviderServiceServer) UpdateIdentityProvider(context.Context, *UpdateIdentityProviderRequest) (*IdentityProvider, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateIdentityProvider not implemented")
+}
+func (UnimplementedIdentityProviderServiceServer) GetFeishuLinkPreviewStatus(context.Context, *GetFeishuLinkPreviewStatusRequest) (*FeishuLinkPreviewStatus, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetFeishuLinkPreviewStatus not implemented")
 }
 func (UnimplementedIdentityProviderServiceServer) DeleteIdentityProvider(context.Context, *DeleteIdentityProviderRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteIdentityProvider not implemented")
@@ -314,6 +340,24 @@ func _IdentityProviderService_UpdateIdentityProvider_Handler(srv interface{}, ct
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IdentityProviderService_GetFeishuLinkPreviewStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetFeishuLinkPreviewStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IdentityProviderServiceServer).GetFeishuLinkPreviewStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IdentityProviderService_GetFeishuLinkPreviewStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IdentityProviderServiceServer).GetFeishuLinkPreviewStatus(ctx, req.(*GetFeishuLinkPreviewStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _IdentityProviderService_DeleteIdentityProvider_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DeleteIdentityProviderRequest)
 	if err := dec(in); err != nil {
@@ -372,6 +416,10 @@ var IdentityProviderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateIdentityProvider",
 			Handler:    _IdentityProviderService_UpdateIdentityProvider_Handler,
+		},
+		{
+			MethodName: "GetFeishuLinkPreviewStatus",
+			Handler:    _IdentityProviderService_GetFeishuLinkPreviewStatus_Handler,
 		},
 		{
 			MethodName: "DeleteIdentityProvider",

@@ -2233,6 +2233,137 @@
       "providerMismatch": "事件提供商与渠道提供商不一致"
     }
   },
+  "feishuLinkPreview": {
+    "description": "使用你自己的飞书自建应用，在飞书中分享质量问题或报告链接时显示其标题。",
+    "empty": {
+      "action": "前往身份提供商",
+      "description": "链接预览需要一个配置为飞书身份提供商的飞书自建应用。",
+      "title": "尚未配置飞书身份提供商"
+    },
+    "externalUrl": {
+      "configure": "去配置",
+      "warning": "链接预览需要有效的外部地址。请将工作区外部地址设置为带顶级域名的 HTTPS 地址，例如 https://metaxisdata.example.com。IP 地址、localhost 或 HTTP 地址无法注册为飞书 URL 规则。"
+    },
+    "guide": {
+      "externalUrlMissing": "尚未配置外部地址。",
+      "externalUrlTitle": "外部地址前提",
+      "intro": "链接预览使用你自己的飞书自建应用，因此飞书后台配置和应用可用范围都留在你的租户内。该应用同时也是工作区的飞书登录身份提供商：用户只有通过该应用登录或关联账号（在「关联账号」中）后才能看到预览标题；未关联的查看者会看到通用引导。该应用不能同时作为 Agent 渠道应用。",
+      "step1": {
+        "body": "在飞书开发者后台打开该自建应用。如果工作区尚未将它配置为飞书身份提供商，请先在身份提供商中填写 App ID 和 App Secret 并运行「测试连接」；该应用同时也是工作区的飞书登录身份提供商。",
+        "missingAppId": "请先在身份提供商中填写 App ID，再返回此页面。",
+        "openApp": "在飞书后台打开应用",
+        "openAppList": "打开飞书开发者后台",
+        "openIdentityProviders": "前往身份提供商",
+        "title": "打开你的飞书应用"
+      },
+      "step2": {
+        "body": "在应用的能力页面中添加并开启「链接预览」能力。",
+        "open": "打开能力页面",
+        "title": "添加链接预览能力"
+      },
+      "step3": {
+        "body": "在「链接预览 → URL 规则」中添加以下两条规则。保留 /** 后缀以匹配子路径，选择需要预览的链接类型，并在发布版本后确认每条规则的状态为「已生效」（Active）。",
+        "issueRule": "质量问题 URL 规则",
+        "needsExternalUrl": "请先设置有效的外部地址，再添加这些规则。",
+        "open": "打开链接预览",
+        "reportRule": "报告 URL 规则",
+        "title": "添加两条 URL 规则"
+      },
+      "step4": {
+        "body": "在「事件与回调」设置中，选择长连接模式，订阅下方回调事件，并移除消息、群聊或卡片交互等事件订阅。这条连接只服务链接预览。",
+        "eventLabel": "回调事件",
+        "open": "打开事件与回调",
+        "title": "通过长连接订阅 url.preview.get"
+      },
+      "step5": {
+        "body": "服务端使用该权限在质量问题或报告变化时刷新预览。请在「权限管理」中添加。",
+        "open": "打开权限管理",
+        "scopeLabel": "权限",
+        "title": "添加 im:url_preview.update 权限"
+      },
+      "step6": {
+        "body": "将该地址注册为重定向 URL。飞书登录和身份提供商的连接测试复用同一回调。",
+        "label": "重定向 URL",
+        "needsExternalUrl": "请先设置工作区外部地址，再添加重定向 URL。",
+        "open": "打开安全设置",
+        "title": "添加重定向 URL"
+      },
+      "step7": {
+        "body": "发布一个版本，并将所有需要看到预览的用户加入应用可用范围。只有正式发布的版本才能注册 URL 规则，可用范围之外的查看者始终只能看到通用引导。",
+        "open": "打开版本管理",
+        "title": "发布版本并设置可用范围"
+      },
+      "step8": {
+        "body": "返回本页面，打开上方的「启用链接预览」开关。开关会立即保存。",
+        "title": "启用链接预览"
+      },
+      "step9": {
+        "body": "从「验证设置」复制测试链接，粘贴到已关联查看者可以看到的飞书会话中，然后选择「刷新状态」。",
+        "title": "验证并刷新状态"
+      },
+      "stepsTitle": "飞书后台配置",
+      "title": "连接你自己的飞书应用"
+    },
+    "loadFailed": "加载飞书身份提供商失败",
+    "noPermission": "你没有查看飞书链接预览的权限。",
+    "provider": {
+      "appId": "App ID：{appId}",
+      "edit": "编辑身份提供商",
+      "label": "飞书身份提供商",
+      "selectPlaceholder": "选择飞书身份提供商"
+    },
+    "status": {
+      "connected": "已连接",
+      "connection": "预览连接",
+      "connectionError": "连接错误：{error}",
+      "connectionSince": "自 {time}",
+      "description": "当前服务器进程的预览连接及最后一次处理的回调。",
+      "kind": {
+        "issue": "质量问题",
+        "other": "其他链接",
+        "report": "报告"
+      },
+      "lastPreview": "最近预览",
+      "lastPreviewNone": "尚未处理预览请求",
+      "loadFailed": "加载链接预览状态失败",
+      "notConnected": "未连接",
+      "outcome": {
+        "denied": "无法读取",
+        "error": "错误",
+        "ok": "已解析",
+        "other": "其他结果",
+        "overloaded": "服务过载",
+        "timeout": "超时",
+        "unknown": "未知链接",
+        "unlinked": "查看者未关联"
+      },
+      "processNote": "状态来自当前服务器进程，重启后会重置。",
+      "refresh": "刷新状态",
+      "title": "连接状态"
+    },
+    "switch": {
+      "disabled": "已停用链接预览",
+      "enabled": "已启用链接预览",
+      "hint": "为通过该应用关联的查看者在飞书中显示质量问题和报告标题。详细的后台步骤见下方指南。",
+      "label": "启用链接预览",
+      "readOnly": "你可以查看这些设置，但没有更改链接预览的权限。",
+      "saveFailed": "保存链接预览失败",
+      "title": "链接预览"
+    },
+    "title": "飞书链接预览",
+    "verify": {
+      "copied": "已复制！",
+      "copy": "复制链接",
+      "description": "复制测试链接，粘贴到已关联查看者可以看到的飞书会话中，然后刷新上方状态。",
+      "issueLabel": "最近质量问题链接",
+      "noIssues": "暂无质量问题。",
+      "noReports": "暂无报告。",
+      "openIssues": "打开质量问题",
+      "openReports": "打开报告",
+      "reportLabel": "最近报告链接",
+      "title": "验证设置"
+    }
+  },
   "generalSettings": {
     "aboutSection": "关于",
     "aboutSectionDescription": "当前页面对应的服务端构建信息。",
@@ -2523,8 +2654,6 @@
     "fieldIdentifier": "标识声明",
     "fieldIdentifierHint": "用于命名账号。该值可变，因此它本身不标识账号。",
     "fieldIdentifierPlaceholder": "email",
-    "fieldLinkPreviewEnabled": "链接预览",
-    "fieldLinkPreviewEnabledHint": "需要工作区外部地址为带顶级域名的 HTTPS 主机名，飞书应用已发布并配置链接预览与对应主机的 URL 规则，且用户通过该飞书应用登录或关联后才能看到个性化预览。该应用不能同时作为 Agent 渠道应用。",
     "fieldMappingDescription": "用户信息响应中承载各字段的声明。声明路径可以带点，例如 realm_access.roles。",
     "fieldMappingTitle": "声明映射",
     "fieldOauthDomain": "账号域名覆盖",
@@ -2557,6 +2686,9 @@
     "invalidTitle": "请填写名称。",
     "invalidTokenUrl": "请填写令牌地址。",
     "invalidUserInfoUrl": "请填写用户信息地址。",
+    "linkPreviewNote": "链接预览在「飞书链接预览」页面启用；编辑此提供商不会改变当前设置。",
+    "linkPreviewSettings": "打开飞书链接预览",
+    "linkPreviewsAction": "链接预览",
     "loadFailed": "加载身份提供商失败",
     "noPermission": "你没有查看身份提供商的权限。",
     "none": "无",
@@ -2954,6 +3086,7 @@
     "databases": "数据库",
     "environments": "环境",
     "explainSQL": "SQL 解释",
+    "feishuLinkPreview": "飞书链接预览",
     "generalSettings": "通用设置",
     "groups": "用户组",
     "home": "首页",

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
+	"github.com/Ranxy/metaxisdata/backend/component/linkpreview"
 	"github.com/Ranxy/metaxisdata/backend/component/state"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
 	v1pb "github.com/Ranxy/metaxisdata/backend/generated-go/v1"
@@ -30,14 +31,22 @@ var identityProviderIDMatcher = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-
 // only be configured by hand-written SQL.
 type IdentityProviderService struct {
 	v1connect.UnimplementedIdentityProviderServiceHandler
-	store    *store.Store
-	stateCfg *state.State
+	store             *store.Store
+	stateCfg          *state.State
+	linkPreviewStatus *linkpreview.StatusBoard
 }
 
 // NewIdentityProviderService creates a new IdentityProviderService. stateCfg
 // holds the pending OAuth flows StartIdentityProviderTest starts.
 func NewIdentityProviderService(stores *store.Store, stateCfg *state.State) *IdentityProviderService {
 	return &IdentityProviderService{store: stores, stateCfg: stateCfg}
+}
+
+// SetLinkPreviewStatus supplies the process-local status board the link-preview
+// worker and service write to; the settings page reads it through
+// GetFeishuLinkPreviewStatus.
+func (s *IdentityProviderService) SetLinkPreviewStatus(status *linkpreview.StatusBoard) {
+	s.linkPreviewStatus = status
 }
 
 var _ v1connect.IdentityProviderServiceHandler = (*IdentityProviderService)(nil)

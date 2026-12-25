@@ -3075,6 +3075,14 @@
                 </li>
               
                 <li>
+                  <a href="#metaxisdata.v1.FeishuLinkPreviewStatus"><span class="badge">M</span>FeishuLinkPreviewStatus</a>
+                </li>
+              
+                <li>
+                  <a href="#metaxisdata.v1.GetFeishuLinkPreviewStatusRequest"><span class="badge">M</span>GetFeishuLinkPreviewStatusRequest</a>
+                </li>
+              
+                <li>
                   <a href="#metaxisdata.v1.GetIdentityProviderRequest"><span class="badge">M</span>GetIdentityProviderRequest</a>
                 </li>
               
@@ -40540,6 +40548,98 @@ External URL&#39;s URL rule in the Feishu console. </p></td>
 
         
       
+        <h3 id="metaxisdata.v1.FeishuLinkPreviewStatus">FeishuLinkPreviewStatus</h3>
+        <p>FeishuLinkPreviewStatus is the process-local runtime state of one Feishu</p><p>identity provider's link-preview connection. It is not stored and is not a</p><p>promise about another replica.</p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: idps/{idp} </p></td>
+                </tr>
+              
+                <tr>
+                  <td>connected</td>
+                  <td><a href="#bool">bool</a></td>
+                  <td></td>
+                  <td><p>Whether the preview long connection is currently established. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>connection_error</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The last connection failure. Empty when connected, and also empty when no
+failure was recorded in this process. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>connection_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the connection state last changed. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>last_preview_time</td>
+                  <td><a href="#google.protobuf.Timestamp">google.protobuf.Timestamp</a></td>
+                  <td></td>
+                  <td><p>When the last url.preview.get callback was handled in this process. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>last_preview_result</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The last callback&#39;s result label: ok, unlinked, denied, unknown, error,
+timeout or overloaded. </p></td>
+                </tr>
+              
+                <tr>
+                  <td>last_preview_kind</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>The last callback&#39;s link kind: issue, report or other. </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
+        <h3 id="metaxisdata.v1.GetFeishuLinkPreviewStatusRequest">GetFeishuLinkPreviewStatusRequest</h3>
+        <p></p>
+
+        
+          <table class="field-table">
+            <thead>
+              <tr><td>Field</td><td>Type</td><td>Label</td><td>Description</td></tr>
+            </thead>
+            <tbody>
+              
+                <tr>
+                  <td>name</td>
+                  <td><a href="#string">string</a></td>
+                  <td></td>
+                  <td><p>Format: idps/{idp} </p></td>
+                </tr>
+              
+            </tbody>
+          </table>
+
+          
+
+        
+      
         <h3 id="metaxisdata.v1.GetIdentityProviderRequest">GetIdentityProviderRequest</h3>
         <p></p>
 
@@ -40944,6 +41044,17 @@ one&#34;, because the read path never hands the stored secret back.</p></td>
               </tr>
             
               <tr>
+                <td>GetFeishuLinkPreviewStatus</td>
+                <td><a href="#metaxisdata.v1.GetFeishuLinkPreviewStatusRequest">GetFeishuLinkPreviewStatusRequest</a></td>
+                <td><a href="#metaxisdata.v1.FeishuLinkPreviewStatus">FeishuLinkPreviewStatus</a></td>
+                <td><p>Get the process-local link-preview runtime state of a Feishu identity
+provider: whether its preview long connection is established, the last
+connection error, and the last url.preview.get callback it handled. This is
+operational status, not configuration; it resets when the server restarts
+and is served by the replica handling the request.</p></td>
+              </tr>
+            
+              <tr>
                 <td>DeleteIdentityProvider</td>
                 <td><a href="#metaxisdata.v1.DeleteIdentityProviderRequest">DeleteIdentityProviderRequest</a></td>
                 <td><a href="#google.protobuf.Empty">.google.protobuf.Empty</a></td>
@@ -41022,6 +41133,16 @@ no extra callback has to be registered with the provider.</p></td>
                 <td>PATCH</td>
                 <td>/v1/{identity_provider.name=idps/*}</td>
                 <td>identity_provider</td>
+              </tr>
+              
+            
+              
+              
+              <tr>
+                <td>GetFeishuLinkPreviewStatus</td>
+                <td>GET</td>
+                <td>/v1/{name=idps/*}/feishuLinkPreviewStatus</td>
+                <td></td>
               </tr>
               
             

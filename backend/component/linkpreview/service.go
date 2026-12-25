@@ -80,17 +80,20 @@ type Service struct {
 	iam      iam.PermissionChecker
 	reports  ReportAccess
 	metrics  *metrics.Metrics
+	status   *StatusBoard
 	now      func() time.Time
 	inflight chan struct{}
 }
 
-// NewService builds the preview service.
-func NewService(stores Store, checker iam.PermissionChecker, reports ReportAccess, m *metrics.Metrics) *Service {
+// NewService builds the preview service. status is optional and receives the
+// last callback outcome for the settings page's verification view.
+func NewService(stores Store, checker iam.PermissionChecker, reports ReportAccess, m *metrics.Metrics, status *StatusBoard) *Service {
 	return &Service{
 		store:    stores,
 		iam:      checker,
 		reports:  reports,
 		metrics:  m,
+		status:   status,
 		now:      func() time.Time { return time.Now().UTC() },
 		inflight: make(chan struct{}, maxInflight),
 	}
@@ -109,6 +112,7 @@ func (s *Service) Handle(ctx context.Context, req Request) Response {
 		defer func() { <-s.inflight }()
 	default:
 		s.observe("overloaded", "other", started)
+		s.recordStatus(req.AppID, "overloaded", "other")
 		return genericResponse()
 	}
 	if s.metrics != nil {
@@ -118,6 +122,7 @@ func (s *Service) Handle(ctx context.Context, req Request) Response {
 
 	outcome, kind, response := s.resolve(ctx, req)
 	s.observe(outcome, kind, started)
+	s.recordStatus(req.AppID, outcome, kind)
 	if outcome == "error" || outcome == "timeout" {
 		slog.Warn("feishu link preview degraded", slog.String("outcome", outcome), slog.String("kind", kind))
 	}
@@ -132,6 +137,13 @@ func (s *Service) observe(outcome, kind string, started time.Time) {
 		return
 	}
 	s.metrics.ObserveFeishuLinkPreview(outcome, kind, s.now().Sub(started))
+}
+
+func (s *Service) recordStatus(appID, outcome, kind string) {
+	if s.status == nil || strings.TrimSpace(appID) == "" {
+		return
+	}
+	s.status.RecordPreview(appID, outcome, kind, s.now())
 }
 
 func (s *Service) resolve(ctx context.Context, req Request) (outcome, kind string, response Response) {

@@ -46,6 +46,9 @@ const (
 	// IdentityProviderServiceUpdateIdentityProviderProcedure is the fully-qualified name of the
 	// IdentityProviderService's UpdateIdentityProvider RPC.
 	IdentityProviderServiceUpdateIdentityProviderProcedure = "/metaxisdata.v1.IdentityProviderService/UpdateIdentityProvider"
+	// IdentityProviderServiceGetFeishuLinkPreviewStatusProcedure is the fully-qualified name of the
+	// IdentityProviderService's GetFeishuLinkPreviewStatus RPC.
+	IdentityProviderServiceGetFeishuLinkPreviewStatusProcedure = "/metaxisdata.v1.IdentityProviderService/GetFeishuLinkPreviewStatus"
 	// IdentityProviderServiceDeleteIdentityProviderProcedure is the fully-qualified name of the
 	// IdentityProviderService's DeleteIdentityProvider RPC.
 	IdentityProviderServiceDeleteIdentityProviderProcedure = "/metaxisdata.v1.IdentityProviderService/DeleteIdentityProvider"
@@ -74,6 +77,12 @@ type IdentityProviderServiceClient interface {
 	// resource name is not. An empty secret in the config means "keep the stored
 	// one", because the read path never hands the stored secret back.
 	UpdateIdentityProvider(context.Context, *connect.Request[v1.UpdateIdentityProviderRequest]) (*connect.Response[v1.IdentityProvider], error)
+	// Get the process-local link-preview runtime state of a Feishu identity
+	// provider: whether its preview long connection is established, the last
+	// connection error, and the last url.preview.get callback it handled. This is
+	// operational status, not configuration; it resets when the server restarts
+	// and is served by the replica handling the request.
+	GetFeishuLinkPreviewStatus(context.Context, *connect.Request[v1.GetFeishuLinkPreviewStatusRequest]) (*connect.Response[v1.FeishuLinkPreviewStatus], error)
 	// Delete an identity provider.
 	//
 	// Accounts bound to it keep their binding rows but can no longer sign in
@@ -125,6 +134,12 @@ func NewIdentityProviderServiceClient(httpClient connect.HTTPClient, baseURL str
 			connect.WithSchema(identityProviderServiceMethods.ByName("UpdateIdentityProvider")),
 			connect.WithClientOptions(opts...),
 		),
+		getFeishuLinkPreviewStatus: connect.NewClient[v1.GetFeishuLinkPreviewStatusRequest, v1.FeishuLinkPreviewStatus](
+			httpClient,
+			baseURL+IdentityProviderServiceGetFeishuLinkPreviewStatusProcedure,
+			connect.WithSchema(identityProviderServiceMethods.ByName("GetFeishuLinkPreviewStatus")),
+			connect.WithClientOptions(opts...),
+		),
 		deleteIdentityProvider: connect.NewClient[v1.DeleteIdentityProviderRequest, emptypb.Empty](
 			httpClient,
 			baseURL+IdentityProviderServiceDeleteIdentityProviderProcedure,
@@ -142,12 +157,13 @@ func NewIdentityProviderServiceClient(httpClient connect.HTTPClient, baseURL str
 
 // identityProviderServiceClient implements IdentityProviderServiceClient.
 type identityProviderServiceClient struct {
-	getIdentityProvider       *connect.Client[v1.GetIdentityProviderRequest, v1.IdentityProvider]
-	listIdentityProviders     *connect.Client[v1.ListIdentityProvidersRequest, v1.ListIdentityProvidersResponse]
-	createIdentityProvider    *connect.Client[v1.CreateIdentityProviderRequest, v1.IdentityProvider]
-	updateIdentityProvider    *connect.Client[v1.UpdateIdentityProviderRequest, v1.IdentityProvider]
-	deleteIdentityProvider    *connect.Client[v1.DeleteIdentityProviderRequest, emptypb.Empty]
-	startIdentityProviderTest *connect.Client[v1.StartIdentityProviderTestRequest, v1.StartOAuthResponse]
+	getIdentityProvider        *connect.Client[v1.GetIdentityProviderRequest, v1.IdentityProvider]
+	listIdentityProviders      *connect.Client[v1.ListIdentityProvidersRequest, v1.ListIdentityProvidersResponse]
+	createIdentityProvider     *connect.Client[v1.CreateIdentityProviderRequest, v1.IdentityProvider]
+	updateIdentityProvider     *connect.Client[v1.UpdateIdentityProviderRequest, v1.IdentityProvider]
+	getFeishuLinkPreviewStatus *connect.Client[v1.GetFeishuLinkPreviewStatusRequest, v1.FeishuLinkPreviewStatus]
+	deleteIdentityProvider     *connect.Client[v1.DeleteIdentityProviderRequest, emptypb.Empty]
+	startIdentityProviderTest  *connect.Client[v1.StartIdentityProviderTestRequest, v1.StartOAuthResponse]
 }
 
 // GetIdentityProvider calls metaxisdata.v1.IdentityProviderService.GetIdentityProvider.
@@ -168,6 +184,12 @@ func (c *identityProviderServiceClient) CreateIdentityProvider(ctx context.Conte
 // UpdateIdentityProvider calls metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider.
 func (c *identityProviderServiceClient) UpdateIdentityProvider(ctx context.Context, req *connect.Request[v1.UpdateIdentityProviderRequest]) (*connect.Response[v1.IdentityProvider], error) {
 	return c.updateIdentityProvider.CallUnary(ctx, req)
+}
+
+// GetFeishuLinkPreviewStatus calls
+// metaxisdata.v1.IdentityProviderService.GetFeishuLinkPreviewStatus.
+func (c *identityProviderServiceClient) GetFeishuLinkPreviewStatus(ctx context.Context, req *connect.Request[v1.GetFeishuLinkPreviewStatusRequest]) (*connect.Response[v1.FeishuLinkPreviewStatus], error) {
+	return c.getFeishuLinkPreviewStatus.CallUnary(ctx, req)
 }
 
 // DeleteIdentityProvider calls metaxisdata.v1.IdentityProviderService.DeleteIdentityProvider.
@@ -201,6 +223,12 @@ type IdentityProviderServiceHandler interface {
 	// resource name is not. An empty secret in the config means "keep the stored
 	// one", because the read path never hands the stored secret back.
 	UpdateIdentityProvider(context.Context, *connect.Request[v1.UpdateIdentityProviderRequest]) (*connect.Response[v1.IdentityProvider], error)
+	// Get the process-local link-preview runtime state of a Feishu identity
+	// provider: whether its preview long connection is established, the last
+	// connection error, and the last url.preview.get callback it handled. This is
+	// operational status, not configuration; it resets when the server restarts
+	// and is served by the replica handling the request.
+	GetFeishuLinkPreviewStatus(context.Context, *connect.Request[v1.GetFeishuLinkPreviewStatusRequest]) (*connect.Response[v1.FeishuLinkPreviewStatus], error)
 	// Delete an identity provider.
 	//
 	// Accounts bound to it keep their binding rows but can no longer sign in
@@ -248,6 +276,12 @@ func NewIdentityProviderServiceHandler(svc IdentityProviderServiceHandler, opts 
 		connect.WithSchema(identityProviderServiceMethods.ByName("UpdateIdentityProvider")),
 		connect.WithHandlerOptions(opts...),
 	)
+	identityProviderServiceGetFeishuLinkPreviewStatusHandler := connect.NewUnaryHandler(
+		IdentityProviderServiceGetFeishuLinkPreviewStatusProcedure,
+		svc.GetFeishuLinkPreviewStatus,
+		connect.WithSchema(identityProviderServiceMethods.ByName("GetFeishuLinkPreviewStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
 	identityProviderServiceDeleteIdentityProviderHandler := connect.NewUnaryHandler(
 		IdentityProviderServiceDeleteIdentityProviderProcedure,
 		svc.DeleteIdentityProvider,
@@ -270,6 +304,8 @@ func NewIdentityProviderServiceHandler(svc IdentityProviderServiceHandler, opts 
 			identityProviderServiceCreateIdentityProviderHandler.ServeHTTP(w, r)
 		case IdentityProviderServiceUpdateIdentityProviderProcedure:
 			identityProviderServiceUpdateIdentityProviderHandler.ServeHTTP(w, r)
+		case IdentityProviderServiceGetFeishuLinkPreviewStatusProcedure:
+			identityProviderServiceGetFeishuLinkPreviewStatusHandler.ServeHTTP(w, r)
 		case IdentityProviderServiceDeleteIdentityProviderProcedure:
 			identityProviderServiceDeleteIdentityProviderHandler.ServeHTTP(w, r)
 		case IdentityProviderServiceStartIdentityProviderTestProcedure:
@@ -297,6 +333,10 @@ func (UnimplementedIdentityProviderServiceHandler) CreateIdentityProvider(contex
 
 func (UnimplementedIdentityProviderServiceHandler) UpdateIdentityProvider(context.Context, *connect.Request[v1.UpdateIdentityProviderRequest]) (*connect.Response[v1.IdentityProvider], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.IdentityProviderService.UpdateIdentityProvider is not implemented"))
+}
+
+func (UnimplementedIdentityProviderServiceHandler) GetFeishuLinkPreviewStatus(context.Context, *connect.Request[v1.GetFeishuLinkPreviewStatusRequest]) (*connect.Response[v1.FeishuLinkPreviewStatus], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("metaxisdata.v1.IdentityProviderService.GetFeishuLinkPreviewStatus is not implemented"))
 }
 
 func (UnimplementedIdentityProviderServiceHandler) DeleteIdentityProvider(context.Context, *connect.Request[v1.DeleteIdentityProviderRequest]) (*connect.Response[emptypb.Empty], error) {

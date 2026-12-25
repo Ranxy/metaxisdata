@@ -457,9 +457,11 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	var dataQualityService *apiv1.DataQualityService
 	var previewReportService *apiv1.ReportService
 	var previewIAM *iam.Manager
-	if err := configureGrpcRouters(ctx, s.echoServer, s.store, s.profile, s.stateCfg, s.profile.Secret, dbFactory, s.schemaSync, s.qualityRunner, s.llmRegistry, suggester, llmQuota, lineageEngines, s.notifier, sessionEngine, s.metrics, fileStore, func(reportService *apiv1.ReportService, manager *iam.Manager) {
+	var previewStatus *linkpreview.StatusBoard
+	if err := configureGrpcRouters(ctx, s.echoServer, s.store, s.profile, s.stateCfg, s.profile.Secret, dbFactory, s.schemaSync, s.qualityRunner, s.llmRegistry, suggester, llmQuota, lineageEngines, s.notifier, sessionEngine, s.metrics, fileStore, func(reportService *apiv1.ReportService, manager *iam.Manager, status *linkpreview.StatusBoard) {
 		previewReportService = reportService
 		previewIAM = manager
+		previewStatus = status
 	}, func(service *apiv1.DataQualityService) {
 		dataQualityService = service
 	}); err != nil {
@@ -468,8 +470,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	if previewReportService != nil && previewIAM != nil {
 		s.linkPreviewRunner = linkpreviewrunner.NewRunner(
 			stores,
-			linkpreview.NewService(stores, previewIAM, previewReportService, s.metrics),
+			linkpreview.NewService(stores, previewIAM, previewReportService, s.metrics, previewStatus),
 			s.metrics,
+			previewStatus,
 		)
 	}
 	if dataQualityService != nil {

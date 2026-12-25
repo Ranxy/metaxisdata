@@ -129,7 +129,7 @@ func newTestService(t *testing.T) (*Service, *fakeStore, *fakeChecker, *fakeRepo
 	}
 	checker := &fakeChecker{allowed: true}
 	reports := &fakeReportAccess{allowed: true}
-	return NewService(fs, checker, reports, nil), fs, checker, reports
+	return NewService(fs, checker, reports, nil, nil), fs, checker, reports
 }
 
 func testRequest(url string) Request {
@@ -140,6 +140,33 @@ func testRequest(url string) Request {
 		OperatorTenantKey: "tenant-1",
 		URL:               url,
 		PreviewToken:      "preview-token",
+	}
+}
+
+func TestServiceRecordsPreviewStatus(t *testing.T) {
+	t.Parallel()
+	service, _, checker, reports := newTestService(t)
+	board := NewStatusBoard()
+	service.status = board
+
+	service.Handle(context.Background(), testRequest(testIssueURL))
+	got := board.LastPreview("cli_app")
+	if got.Outcome != "ok" || got.Kind != "issue" || got.At.IsZero() {
+		t.Fatalf("after issue preview = %+v", got)
+	}
+
+	checker.allowed = false
+	service.Handle(context.Background(), testRequest(testIssueURL))
+	got = board.LastPreview("cli_app")
+	if got.Outcome != "denied" || got.Kind != "issue" {
+		t.Fatalf("after denied preview = %+v", got)
+	}
+
+	reports.allowed = false
+	service.Handle(context.Background(), testRequest(testReportURL))
+	got = board.LastPreview("cli_app")
+	if got.Outcome != "denied" || got.Kind != "report" {
+		t.Fatalf("after denied report = %+v", got)
 	}
 }
 

@@ -2233,6 +2233,137 @@
       "providerMismatch": "Event provider differs from the channel provider"
     }
   },
+  "feishuLinkPreview": {
+    "description": "Use your own Feishu self-built app to show the title of a data quality issue or report when its link is shared in Feishu.",
+    "empty": {
+      "action": "Go to Identity providers",
+      "description": "Link previews need a Feishu self-built app configured as a Feishu identity provider.",
+      "title": "No Feishu identity provider yet"
+    },
+    "externalUrl": {
+      "configure": "Configure external URL",
+      "warning": "Link previews need a valid external URL. Set the workspace External URL to an HTTPS address with a top-level domain, such as https://metaxisdata.example.com. An IP address, localhost or an HTTP URL cannot be registered as a Feishu URL rule."
+    },
+    "guide": {
+      "externalUrlMissing": "No external URL is configured.",
+      "externalUrlTitle": "External URL prerequisite",
+      "intro": "Link previews use your own Feishu self-built app, so the Feishu console configuration and the app's users stay in your tenant. This app is also the workspace's Feishu sign-in provider: people see a preview title only after they sign in or connect the account through this app under Linked accounts. Viewers who are not linked see a generic prompt. The app must not be an Agent channel app.",
+      "step1": {
+        "body": "Open the self-built app in the Feishu developer console. If the workspace does not use it as a Feishu identity provider yet, enter its App ID and App secret under Identity providers and run Test connection first; the same app is also the workspace's Feishu sign-in provider.",
+        "missingAppId": "Enter the App ID under Identity providers first, then come back to this page.",
+        "openApp": "Open app in Feishu console",
+        "openAppList": "Open Feishu developer console",
+        "openIdentityProviders": "Go to Identity providers",
+        "title": "Open your Feishu app"
+      },
+      "step2": {
+        "body": "In the app's Capability page, add the Link preview capability and turn it on.",
+        "open": "Open Capability",
+        "title": "Add the Link preview capability"
+      },
+      "step3": {
+        "body": "In Link preview → URL rules, add both rules below. Keep the /** suffix so sub-paths match, select the link types that should preview, and confirm each rule shows Active after publishing a version.",
+        "issueRule": "Issues URL rule",
+        "needsExternalUrl": "Set a valid external URL before adding these rules.",
+        "open": "Open Link preview",
+        "reportRule": "Reports URL rule",
+        "title": "Add the two URL rules"
+      },
+      "step4": {
+        "body": "In Event & callback settings, choose the long connection mode, subscribe to the event below, and remove any message, chat or card-action event subscriptions. This connection only serves link previews.",
+        "eventLabel": "Callback event",
+        "open": "Open callbacks",
+        "title": "Subscribe to url.preview.get over a long connection"
+      },
+      "step5": {
+        "body": "The server uses this scope to refresh previews when an issue or report changes. Add it under Permissions & scopes.",
+        "open": "Open scopes",
+        "scopeLabel": "Permission",
+        "title": "Add the im:url_preview.update permission"
+      },
+      "step6": {
+        "body": "Register this address as the redirect URL. Feishu sign-in and the identity provider's test connection reuse the same callback.",
+        "label": "Redirect URL",
+        "needsExternalUrl": "Set the workspace external URL before adding the redirect URL.",
+        "open": "Open security settings",
+        "title": "Add the redirect URL"
+      },
+      "step7": {
+        "body": "Publish a version and include every intended viewer in the app's availability. Only a published version can register URL rules, and viewers outside the availability always get the generic prompt.",
+        "open": "Open versions",
+        "title": "Publish a version and set availability"
+      },
+      "step8": {
+        "body": "Return to this page and turn on the Enable link previews switch above. The switch saves immediately.",
+        "title": "Enable link previews"
+      },
+      "step9": {
+        "body": "Copy a test link from Verify the setup, paste it into a Feishu chat where a linked viewer can see it, then select Refresh status.",
+        "title": "Verify and refresh status"
+      },
+      "stepsTitle": "Feishu console setup",
+      "title": "Connect your own Feishu app"
+    },
+    "loadFailed": "Failed to load Feishu identity providers",
+    "noPermission": "You do not have permission to view Feishu link previews.",
+    "provider": {
+      "appId": "App ID: {appId}",
+      "edit": "Edit identity provider",
+      "label": "Feishu identity provider",
+      "selectPlaceholder": "Select a Feishu identity provider"
+    },
+    "status": {
+      "connected": "Connected",
+      "connection": "Preview connection",
+      "connectionError": "Connection error: {error}",
+      "connectionSince": "Since {time}",
+      "description": "The preview connection and the last callback handled by this server process.",
+      "kind": {
+        "issue": "Issue",
+        "other": "Other link",
+        "report": "Report"
+      },
+      "lastPreview": "Last preview",
+      "lastPreviewNone": "No preview request handled yet",
+      "loadFailed": "Failed to load link preview status",
+      "notConnected": "Not connected",
+      "outcome": {
+        "denied": "Cannot read",
+        "error": "Error",
+        "ok": "Resolved",
+        "other": "Other result",
+        "overloaded": "Server overloaded",
+        "timeout": "Timed out",
+        "unknown": "Unknown link",
+        "unlinked": "Viewer not linked"
+      },
+      "processNote": "Status is from this server process and resets on restart.",
+      "refresh": "Refresh status",
+      "title": "Connection status"
+    },
+    "switch": {
+      "disabled": "Link previews disabled",
+      "enabled": "Link previews enabled",
+      "hint": "Shows issue and report titles in Feishu for viewers linked through this app. The guide below covers the Feishu console steps.",
+      "label": "Enable link previews",
+      "readOnly": "You can view these settings, but you do not have permission to change link previews.",
+      "saveFailed": "Failed to save link previews",
+      "title": "Link previews"
+    },
+    "title": "Feishu link previews",
+    "verify": {
+      "copied": "Copied!",
+      "copy": "Copy link",
+      "description": "Copy a test link, paste it into a Feishu chat where a viewer linked through this app can see it, then refresh the status above.",
+      "issueLabel": "Latest issue link",
+      "noIssues": "No issues yet.",
+      "noReports": "No reports yet.",
+      "openIssues": "Open issues",
+      "openReports": "Open reports",
+      "reportLabel": "Latest report link",
+      "title": "Verify the setup"
+    }
+  },
   "generalSettings": {
     "aboutSection": "About",
     "aboutSectionDescription": "The build metadata of the server that served this page.",
@@ -2523,8 +2654,6 @@
     "fieldIdentifier": "Address claim",
     "fieldIdentifierHint": "Names the account. It is mutable, so it never identifies one by itself.",
     "fieldIdentifierPlaceholder": "email",
-    "fieldLinkPreviewEnabled": "Link previews",
-    "fieldLinkPreviewEnabledHint": "Requires the workspace external URL to be an HTTPS hostname with a top-level domain, a published Feishu app configured with Link preview and URL rules for that host, and users who sign in or connect through this Feishu app to see personalized previews. The app must not also be an Agent channel app.",
     "fieldMappingDescription": "Which claim of the user info response carries each field. A claim path may be dotted, e.g. realm_access.roles.",
     "fieldMappingTitle": "Claim mapping",
     "fieldOauthDomain": "Accounts host override",
@@ -2557,6 +2686,9 @@
     "invalidTitle": "Enter a title.",
     "invalidTokenUrl": "Enter the token URL.",
     "invalidUserInfoUrl": "Enter the user info URL.",
+    "linkPreviewNote": "Link previews are enabled on the Feishu link previews page; editing this provider keeps the current setting.",
+    "linkPreviewSettings": "Open Feishu link previews",
+    "linkPreviewsAction": "Link previews",
     "loadFailed": "Failed to load the identity providers",
     "noPermission": "You do not have permission to view the identity providers.",
     "none": "None",
@@ -2954,6 +3086,7 @@
     "databases": "Databases",
     "environments": "Environments",
     "explainSQL": "Explain SQL",
+    "feishuLinkPreview": "Feishu link previews",
     "generalSettings": "General",
     "groups": "Groups",
     "home": "Home",

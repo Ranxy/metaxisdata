@@ -3,7 +3,9 @@ package linkpreviewrunner
 import (
 	"fmt"
 	"testing"
+	"time"
 
+	"github.com/Ranxy/metaxisdata/backend/component/linkpreview"
 	"github.com/Ranxy/metaxisdata/backend/store"
 )
 
@@ -110,5 +112,26 @@ func TestPreviewFingerprintTracksCredentials(t *testing.T) {
 	}
 	if a == "" || len(a) != 64 {
 		t.Fatalf("fingerprint = %q", a)
+	}
+}
+
+func TestConnectionExitMarksStatusDisconnectedAndKeepsError(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	board := linkpreview.NewStatusBoard()
+	board.SetConnection("idp", false, "websocket closed", at)
+	runner := &Runner{
+		status:      board,
+		now:         func() time.Time { return at.Add(time.Second) },
+		connections: map[string]*previewConnection{"idp": {fingerprint: "fp"}},
+		retry:       map[string]retryState{},
+	}
+	runner.connectionExited("idp", runner.connections["idp"])
+	got := board.Connection("idp")
+	if got.Connected || got.Error != "websocket closed" || !got.At.Equal(at.Add(time.Second)) {
+		t.Fatalf("connection after exit = %+v", got)
+	}
+	if _, ok := runner.retry["idp"]; !ok {
+		t.Fatal("a failed connection should schedule a retry")
 	}
 }

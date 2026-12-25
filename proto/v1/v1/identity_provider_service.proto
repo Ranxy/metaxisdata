@@ -8,6 +8,7 @@ import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
 import "v1/annotation.proto";
 import "v1/auth_service.proto";
 import "v1/identity_types.proto";
@@ -70,6 +71,17 @@ service IdentityProviderService {
     option (google.api.method_signature) = "identity_provider,update_mask";
     option (metaxisdata.v1.permission) = "metaxisdata.identityProviders.update";
     option (metaxisdata.v1.audit) = true;
+  }
+
+  // Get the process-local link-preview runtime state of a Feishu identity
+  // provider: whether its preview long connection is established, the last
+  // connection error, and the last url.preview.get callback it handled. This is
+  // operational status, not configuration; it resets when the server restarts
+  // and is served by the replica handling the request.
+  rpc GetFeishuLinkPreviewStatus(GetFeishuLinkPreviewStatusRequest) returns (FeishuLinkPreviewStatus) {
+    option (google.api.http) = {get: "/v1/{name=idps/*}/feishuLinkPreviewStatus"};
+    option (google.api.method_signature) = "name";
+    option (metaxisdata.v1.permission) = "metaxisdata.identityProviders.get";
   }
 
   // Delete an identity provider.
@@ -281,4 +293,37 @@ message FeishuIdentityProviderConfig {
   // must be published with the link preview capability and own the workspace
   // External URL's URL rule in the Feishu console.
   bool link_preview_enabled = 6;
+}
+
+message GetFeishuLinkPreviewStatusRequest {
+  // Format: idps/{idp}
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// FeishuLinkPreviewStatus is the process-local runtime state of one Feishu
+// identity provider's link-preview connection. It is not stored and is not a
+// promise about another replica.
+message FeishuLinkPreviewStatus {
+  // Format: idps/{idp}
+  string name = 1;
+
+  // Whether the preview long connection is currently established.
+  bool connected = 2;
+
+  // The last connection failure. Empty when connected, and also empty when no
+  // failure was recorded in this process.
+  string connection_error = 3;
+
+  // When the connection state last changed.
+  google.protobuf.Timestamp connection_time = 4;
+
+  // When the last url.preview.get callback was handled in this process.
+  google.protobuf.Timestamp last_preview_time = 5;
+
+  // The last callback's result label: ok, unlinked, denied, unknown, error,
+  // timeout or overloaded.
+  string last_preview_result = 6;
+
+  // The last callback's link kind: issue, report or other.
+  string last_preview_kind = 7;
 }
