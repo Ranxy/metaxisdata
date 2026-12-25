@@ -91,6 +91,7 @@ func configureGrpcRouters(
 	sessionEngine *agentrunner.Engine,
 	m *metrics.Metrics,
 	fileStore *filestore.Registry,
+	onLinkPreviewServices func(*apiv1.ReportService, *iam.Manager),
 	onDataQualityService func(*apiv1.DataQualityService),
 ) error {
 	// Note: the gateway response modifier takes the token duration on server startup. If the value is changed,
@@ -230,6 +231,9 @@ func configureGrpcRouters(
 	// The quality export renderer is the one SaveQualityReport stores, so a saved
 	// report and a downloaded one cannot differ.
 	reportService.SetQualityReportSource(dataQualityService)
+	if onLinkPreviewServices != nil {
+		onLinkPreviewServices(reportService, iamManager)
+	}
 
 	onPanic := func(_ context.Context, s connect.Spec, _ http.Header, p any) error {
 		stack := stacktrace.TakeStacktrace(20 /* n */, 5 /* skip */)

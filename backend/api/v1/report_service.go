@@ -267,17 +267,28 @@ func (s *ReportService) reportWorkspace(ctx context.Context, workspace string) (
 // workspace permission: reports.read is in the member baseline so the RPC is
 // callable, and this decision is what makes a report readable.
 func (s *ReportService) canViewReport(ctx context.Context, message *store.ReportMessage) (bool, error) {
-	if message == nil {
+	user, ok := GetUserFromContext(ctx)
+	if !ok || user == nil {
 		return false, nil
 	}
-	admin, err := s.callerIsReportAdmin(ctx)
+	return s.CanViewReportForPrincipal(ctx, user, message)
+}
+
+// CanViewReportForPrincipal is the object-level read gate for a caller that is
+// not carried in the request context, such as a Feishu link-preview viewer. It
+// must stay identical to canViewReport; both use this decision.
+func (s *ReportService) CanViewReportForPrincipal(ctx context.Context, user *store.UserMessage, message *store.ReportMessage) (bool, error) {
+	if user == nil || message == nil {
+		return false, nil
+	}
+	admin, err := s.reportAdminFor(ctx, user)
 	if err != nil {
 		return false, err
 	}
 	if admin || message.WorkspaceVisible {
-		return report.CanView(message, int32(currentUserID(ctx)), admin, false), nil
+		return report.CanView(message, int32(user.ID), admin, false), nil
 	}
-	members, err := s.callerReportMembers(ctx)
+	members, err := s.reportMembersFor(ctx, user.ID)
 	if err != nil {
 		return false, err
 	}
@@ -285,14 +296,19 @@ func (s *ReportService) canViewReport(ctx context.Context, message *store.Report
 	if err != nil {
 		return false, err
 	}
-	return report.CanView(message, int32(currentUserID(ctx)), false, shared), nil
+	return report.CanView(message, int32(user.ID), false, shared), nil
 }
 
 // callerReportMembers is the caller's canonical member set for the share
-// predicate: the user principal plus every group the caller currently belongs
-// to. Group membership is read live; a share never materializes it.
+// predicate.
 func (s *ReportService) callerReportMembers(ctx context.Context) ([]string, error) {
-	userID := currentUserID(ctx)
+	return s.reportMembersFor(ctx, currentUserID(ctx))
+}
+
+// reportMembersFor is the caller's canonical member set: the user principal plus
+// every group the caller currently belongs to. Group membership is read live; a
+// share never materializes it.
+func (s *ReportService) reportMembersFor(ctx context.Context, userID int) ([]string, error) {
 	if userID == 0 {
 		return nil, nil
 	}
@@ -323,11 +339,16 @@ func (s *ReportService) callerCanManageReport(ctx context.Context, message *stor
 
 // callerIsReportAdmin answers whether the caller may manage every report.
 func (s *ReportService) callerIsReportAdmin(ctx context.Context) (bool, error) {
-	if s.iam == nil {
-		return false, nil
-	}
 	user, ok := GetUserFromContext(ctx)
 	if !ok || user == nil {
+		return false, nil
+	}
+	return s.reportAdminFor(ctx, user)
+}
+
+// reportAdminFor is callerIsReportAdmin for an explicit principal.
+func (s *ReportService) reportAdminFor(ctx context.Context, user *store.UserMessage) (bool, error) {
+	if s.iam == nil || user == nil {
 		return false, nil
 	}
 	allowed, err := s.iam.CheckPermission(ctx, permission.ReportsManageAll, user)
@@ -744,6 +765,15 @@ func (s *ReportService) SetReportSharing(ctx context.Context, req *connect.Reque
 	}
 	s.metrics.ObserveReportShared(scope)
 	s.notifyNewShares(ctx, workspaceID, message, added)
+	// A sharing change can remove or add a viewer's access; refresh existing
+	// Feishu link previews so the next pull reflects the new rule. This is
+	// best-effort and never fails the sharing write; a disconnecting client must
+	// not drop it.
+	hookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if _, refreshErr := s.store.MarkFeishuLinkPreviewRefresh(hookCtx, "report", message.ResourceID); refreshErr != nil {
+		slog.Warn("failed to request link preview refresh after sharing change", log.WithError(refreshErr))
+	}
 	view, err := s.convertReport(ctx, workspaceID, message)
 	if err != nil {
 		return nil, err

@@ -305,6 +305,30 @@ func (c *Client) UpdateCard(ctx context.Context, messageID, cardJSON string) err
 	return c.call(ctx, http.MethodPatch, path, nil, request, nil)
 }
 
+// BatchUpdateURLPreview asks Feishu to refresh existing link previews for the
+// given preview tokens, targeting openIDs when non-empty. The caller owns the
+// API limits (1-10 tokens, at most 100 open ids, 5 requests/s, one update per
+// token every 5s); omitting openIDs updates every member of the link's chat.
+// At least one non-empty token is required.
+func (c *Client) BatchUpdateURLPreview(ctx context.Context, previewTokens, openIDs []string) error {
+	if len(previewTokens) == 0 {
+		return &APIError{HTTPStatus: http.StatusBadRequest, Msg: "batch update url preview needs at least one preview token"}
+	}
+	tokens := make([]string, 0, len(previewTokens))
+	for _, token := range previewTokens {
+		trimmed := strings.TrimSpace(token)
+		if trimmed == "" {
+			return &APIError{HTTPStatus: http.StatusBadRequest, Msg: "preview token is empty"}
+		}
+		tokens = append(tokens, trimmed)
+	}
+	request := struct {
+		PreviewTokens []string `json:"preview_tokens"`
+		OpenIDs       []string `json:"open_ids,omitempty"`
+	}{PreviewTokens: tokens, OpenIDs: openIDs}
+	return c.call(ctx, http.MethodPost, "/open-apis/im/v2/url_previews/batch_update", nil, request, nil)
+}
+
 // UploadFile uploads data as a stream file and returns its file_key. Caller
 // mistakes are reported as an *APIError with HTTP 400 so the outbox treats
 // them as invalid and permanent.

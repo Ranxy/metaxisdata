@@ -747,9 +747,14 @@ type FeishuIdentityProviderConfig struct {
 	// Optional additional OAuth scopes to request, for example
 	// "contact:user.email:readonly" so the provider returns the email claim used
 	// by automatic account claiming.
-	Scopes        []string `protobuf:"bytes,5,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Scopes []string `protobuf:"bytes,5,rep,name=scopes,proto3" json:"scopes,omitempty"`
+	// Whether this Feishu application also serves the workspace-level link
+	// preview connection. The app is independent of every Agent channel app; it
+	// must be published with the link preview capability and own the workspace
+	// External URL's URL rule in the Feishu console.
+	LinkPreviewEnabled bool `protobuf:"varint,6,opt,name=link_preview_enabled,json=linkPreviewEnabled,proto3" json:"link_preview_enabled,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *FeishuIdentityProviderConfig) Reset() {
@@ -817,6 +822,13 @@ func (x *FeishuIdentityProviderConfig) GetScopes() []string {
 	return nil
 }
 
+func (x *FeishuIdentityProviderConfig) GetLinkPreviewEnabled() bool {
+	if x != nil {
+		return x.LinkPreviewEnabled
+	}
+	return false
+}
+
 var File_v1_identity_provider_service_proto protoreflect.FileDescriptor
 
 const file_v1_identity_provider_service_proto_rawDesc = "" +
@@ -867,7 +879,7 @@ const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\rfield_mapping\x18\a \x01(\v2\x1c.metaxisdata.v1.FieldMappingB\x03\xe0A\x02R\ffieldMapping\x12&\n" +
 	"\x0fskip_tls_verify\x18\b \x01(\bR\rskipTlsVerify\x12>\n" +
 	"\n" +
-	"auth_style\x18\t \x01(\x0e2\x1f.metaxisdata.v1.OAuth2AuthStyleR\tauthStyle\"\xb5\x01\n" +
+	"auth_style\x18\t \x01(\x0e2\x1f.metaxisdata.v1.OAuth2AuthStyleR\tauthStyle\"\xe7\x01\n" +
 	"\x1cFeishuIdentityProviderConfig\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\"\n" +
 	"\n" +
@@ -875,7 +887,8 @@ const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\foauth_domain\x18\x03 \x01(\tR\voauthDomain\x12\x1f\n" +
 	"\vbase_domain\x18\x04 \x01(\tR\n" +
 	"baseDomain\x12\x16\n" +
-	"\x06scopes\x18\x05 \x03(\tR\x06scopes*h\n" +
+	"\x06scopes\x18\x05 \x03(\tR\x06scopes\x120\n" +
+	"\x14link_preview_enabled\x18\x06 \x01(\bR\x12linkPreviewEnabled*h\n" +
 	"\x14IdentityProviderType\x12&\n" +
 	"\"IDENTITY_PROVIDER_TYPE_UNSPECIFIED\x10\x00\x12\n" +
 	"\n" +

@@ -37,6 +37,7 @@ type Metrics struct {
 	Notification       notificationMetrics
 	Agent              agentMetrics
 	Report             reportMetrics
+	LinkPreview        linkPreviewMetrics
 }
 
 // New builds every instrument without registering it. A test that wants
@@ -59,6 +60,7 @@ func New() *Metrics {
 		Notification:       newNotificationMetrics(),
 		Agent:              newAgentMetrics(),
 		Report:             newReportMetrics(),
+		LinkPreview:        newLinkPreviewMetrics(),
 	}
 }
 
@@ -92,5 +94,6 @@ func (m *Metrics) collectors() []prometheus.Collector {
 	collectors = append(collectors, m.Notification.collectors()...)
 	collectors = append(collectors, m.Agent.collectors()...)
 	collectors = append(collectors, m.Report.collectors()...)
+	collectors = append(collectors, m.LinkPreview.collectors()...)
 	return collectors
 }

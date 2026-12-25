@@ -56,6 +56,13 @@ message FeishuIdentityProviderConfig {
   string oauth_domain = 3;
   string base_domain = 4;
   repeated string scopes = 5;
+
+  // Enables the workspace-level Feishu link preview connection: the app's long
+  // connection answers url.preview.get callbacks for this workspace. The app is
+  // independent of every Agent channel app, must be published with the link
+  // preview capability and own the workspace External URL's URL rule in the
+  // Feishu console.
+  bool link_preview_enabled = 6;
 }
 
 // FieldMapping maps the field names of the identity provider user info response

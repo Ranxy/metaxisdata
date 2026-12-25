@@ -556,6 +556,7 @@ func (s *Store) ResolveQualityIssue(ctx context.Context, issueID int64, reason s
 		return errors.Wrapf(err, "failed to report the resolved quality issue %d", issueID)
 	}
 	if affected > 0 {
+		s.markFeishuLinkPreviewRefreshHook(ctx, feishuLinkPreviewMarkForIssue, issueID)
 		return nil
 	}
 	return s.qualityIssueEnsureResolved(ctx, issueID)
@@ -599,6 +600,7 @@ func (s *Store) AcknowledgeQualityIssue(ctx context.Context, issueID int64, prin
 		return errors.Wrapf(err, "failed to report the acknowledged quality issue %d", issueID)
 	}
 	if affected > 0 {
+		s.markFeishuLinkPreviewRefreshHook(ctx, feishuLinkPreviewMarkForIssue, issueID)
 		return nil
 	}
 	return s.qualityIssueEnsureResolved(ctx, issueID)
@@ -753,6 +755,7 @@ func (s *Store) UpdateQualityIssue(ctx context.Context, resourceID string, patch
 	if err := tx.Commit(); err != nil {
 		return nil, errors.Wrap(err, "failed to commit the quality issue update transaction")
 	}
+	s.markFeishuLinkPreviewRefreshBestEffort(ctx, feishuLinkPreviewResourceIssue, resourceID)
 	return msg, nil
 }
 

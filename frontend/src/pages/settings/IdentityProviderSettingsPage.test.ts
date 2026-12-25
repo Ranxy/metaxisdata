@@ -91,7 +91,7 @@ function oauth2Provider() {
   });
 }
 
-function feishuProvider() {
+function feishuProvider(linkPreviewEnabled = false) {
   return create(IdentityProviderSchema, {
     name: "idps/feishu-login",
     title: "Feishu login",
@@ -103,6 +103,7 @@ function feishuProvider() {
           appId: "cli_123",
           oauthDomain: "https://accounts.feishu.cn",
           scopes: ["contact:user.email:readonly"],
+          linkPreviewEnabled,
         }),
       },
     }),
@@ -350,6 +351,65 @@ describe("IdentityProviderSettingsPage", () => {
     ];
     expect(provider.type).toBe(IdentityProviderType.FEISHU);
     expect(provider.config?.config?.case).toBe("feishuConfig");
+  });
+
+  it("saves Link previews when toggled on for a Feishu provider", async () => {
+    const wrapper = await mountPage();
+    await openCreate(wrapper);
+    await selectType(wrapper, "FEISHU");
+
+    setInput("#idp-title", "Feishu Login");
+    setInput("#idp-app-id", "cli_123");
+    setInput("#idp-app-secret", "app-secret");
+    await flushPromises();
+
+    const toggle = document.querySelector("#idp-link-preview") as HTMLElement;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    toggle.click();
+    await flushPromises();
+    expect(
+      document.querySelector("#idp-link-preview")?.getAttribute("aria-checked")
+    ).toBe("true");
+
+    dialogButton("Save")?.click();
+    await flushPromises();
+
+    expect(mocks.createIdentityProvider).toHaveBeenCalledTimes(1);
+    const [, provider] = mocks.createIdentityProvider.mock.calls[0] as [
+      string,
+      { config?: { config?: { case?: string; value?: unknown } } },
+    ];
+    expect(provider.config?.config?.case).toBe("feishuConfig");
+    expect(provider.config?.config?.value).toMatchObject({
+      appId: "cli_123",
+      linkPreviewEnabled: true,
+    });
+  });
+
+  it("shows Link previews checked when a Feishu provider has it enabled", async () => {
+    mocks.listIdentityProviders.mockResolvedValue([feishuProvider(true)]);
+    const wrapper = await mountPage();
+
+    await wrapper
+      .find('button[aria-label="Edit Feishu login"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(
+      document.querySelector("#idp-link-preview")?.getAttribute("aria-checked")
+    ).toBe("true");
+
+    dialogButton("Save")?.click();
+    await flushPromises();
+
+    expect(mocks.updateIdentityProvider).toHaveBeenCalledTimes(1);
+    const [provider] = mocks.updateIdentityProvider.mock.calls[0] as [
+      { config?: { config?: { case?: string; value?: unknown } } },
+    ];
+    expect(provider.config?.config?.case).toBe("feishuConfig");
+    expect(provider.config?.config?.value).toMatchObject({
+      linkPreviewEnabled: true,
+    });
   });
 
   it("starts a provider test through the server and leaves for the provider", async () => {

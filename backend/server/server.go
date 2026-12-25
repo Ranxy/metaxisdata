@@ -28,6 +28,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/component/dbfactory"
 	"github.com/Ranxy/metaxisdata/backend/component/filestore"
 	"github.com/Ranxy/metaxisdata/backend/component/iam"
+	"github.com/Ranxy/metaxisdata/backend/component/linkpreview"
 	llmcomp "github.com/Ranxy/metaxisdata/backend/component/llm"
 	"github.com/Ranxy/metaxisdata/backend/component/notification"
 	reportcomponent "github.com/Ranxy/metaxisdata/backend/component/report"
@@ -44,6 +45,7 @@ import (
 	"github.com/Ranxy/metaxisdata/backend/runner/agentimrunner"
 	"github.com/Ranxy/metaxisdata/backend/runner/lineageanalyzer"
 	"github.com/Ranxy/metaxisdata/backend/runner/lineagevalidation"
+	"github.com/Ranxy/metaxisdata/backend/runner/linkpreviewrunner"
 	"github.com/Ranxy/metaxisdata/backend/runner/maintenance"
 	"github.com/Ranxy/metaxisdata/backend/runner/notificationdispatcher"
 	"github.com/Ranxy/metaxisdata/backend/runner/qualityagentrunner"
@@ -163,6 +165,9 @@ type Server struct {
 	dispatcher *notificationdispatcher.Runner
 	// agentIMRunner runs the external agent-channel bridge and outbound queue.
 	agentIMRunner *agentimrunner.Runner
+	// linkPreviewRunner owns the workspace-level Feishu link-preview connections
+	// and refresh work; it is independent of agent channels.
+	linkPreviewRunner *linkpreviewrunner.Runner
 	// approvalRunner executes owner-approved frozen action plans.
 	approvalRunner *qualityapprovalrunner.Runner
 	// digestRunner sends the weekly data quality digest on its schedule.
@@ -450,10 +455,22 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	s.echoServer = newEchoServer()
 
 	var dataQualityService *apiv1.DataQualityService
-	if err := configureGrpcRouters(ctx, s.echoServer, s.store, s.profile, s.stateCfg, s.profile.Secret, dbFactory, s.schemaSync, s.qualityRunner, s.llmRegistry, suggester, llmQuota, lineageEngines, s.notifier, sessionEngine, s.metrics, fileStore, func(service *apiv1.DataQualityService) {
+	var previewReportService *apiv1.ReportService
+	var previewIAM *iam.Manager
+	if err := configureGrpcRouters(ctx, s.echoServer, s.store, s.profile, s.stateCfg, s.profile.Secret, dbFactory, s.schemaSync, s.qualityRunner, s.llmRegistry, suggester, llmQuota, lineageEngines, s.notifier, sessionEngine, s.metrics, fileStore, func(reportService *apiv1.ReportService, manager *iam.Manager) {
+		previewReportService = reportService
+		previewIAM = manager
+	}, func(service *apiv1.DataQualityService) {
 		dataQualityService = service
 	}); err != nil {
 		return nil, errors.Wrapf(err, "failed to configure gRPC routers")
+	}
+	if previewReportService != nil && previewIAM != nil {
+		s.linkPreviewRunner = linkpreviewrunner.NewRunner(
+			stores,
+			linkpreview.NewService(stores, previewIAM, previewReportService, s.metrics),
+			s.metrics,
+		)
 	}
 	if dataQualityService != nil {
 		s.agentIMRunner = agentimrunner.NewRunner(stores, dataQualityService)
@@ -471,6 +488,9 @@ func NewServer(ctx context.Context, profile *config.Profile) (*Server, error) {
 	runners := []runner.Runner{s.lineageAnalyzer, s.schemaSync, s.qualityRunner, s.sessionRunner, s.enrollmentRunner, s.agentReportRunner, s.digestRunner, s.lineageValidate, s.maintenance, s.dispatcher}
 	if s.agentIMRunner != nil {
 		runners = append(runners, s.agentIMRunner)
+	}
+	if s.linkPreviewRunner != nil {
+		runners = append(runners, s.linkPreviewRunner)
 	}
 	if s.approvalRunner != nil {
 		runners = append(runners, s.approvalRunner)

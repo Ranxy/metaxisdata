@@ -2523,6 +2523,8 @@
     "fieldIdentifier": "Address claim",
     "fieldIdentifierHint": "Names the account. It is mutable, so it never identifies one by itself.",
     "fieldIdentifierPlaceholder": "email",
+    "fieldLinkPreviewEnabled": "Link previews",
+    "fieldLinkPreviewEnabledHint": "Requires the workspace external URL to be an HTTPS hostname with a top-level domain, a published Feishu app configured with Link preview and URL rules for that host, and users who sign in or connect through this Feishu app to see personalized previews. The app must not also be an Agent channel app.",
     "fieldMappingDescription": "Which claim of the user info response carries each field. A claim path may be dotted, e.g. realm_access.roles.",
     "fieldMappingTitle": "Claim mapping",
     "fieldOauthDomain": "Accounts host override",
