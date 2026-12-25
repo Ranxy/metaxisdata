@@ -19,16 +19,20 @@ import (
 )
 
 const (
-	// previewTimeout is the internal deadline. Feishu allows three seconds for
-	// the whole callback; leave headroom for transport and response encoding.
-	previewTimeout = 2500 * time.Millisecond
+	// previewTimeout is the internal deadline for resolving and authorizing a
+	// callback. Feishu allows three seconds and the transport gives the handler
+	// 2.5s; keep enough headroom for the best-effort token write and response
+	// encoding so a slow persistence write cannot make the transport send the
+	// generic fallback while this service records an ok outcome.
+	previewTimeout = 2000 * time.Millisecond
 	// maxInflight bounds concurrent callback resolutions. Over the bound a
 	// callback degrades to the generic title instead of queueing past the
 	// deadline.
 	maxInflight = 64
 	// persistenceTimeout bounds the best-effort preview-token write. The
-	// response does not depend on it.
-	persistenceTimeout  = 750 * time.Millisecond
+	// response does not depend on it; together with previewTimeout it stays
+	// under the 2.5s transport budget.
+	persistenceTimeout  = 300 * time.Millisecond
 	maxLabelRunes       = 80
 	maxInlineTitleRunes = 200
 )

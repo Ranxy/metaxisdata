@@ -1,12 +1,16 @@
 <template>
   <div class="space-y-4">
+    <span
+      class="sr-only"
+      aria-live="polite"
+    >{{ copiedLink ? t("common.copied") : "" }}</span>
     <PageHeader
       :title="t('feishuLinkPreview.title')"
       :description="t('feishuLinkPreview.description')"
     />
 
     <Alert
-      v-if="profileLoaded && !externalUrlValid"
+      v-if="canList && profileLoaded && !externalUrlValid"
       variant="warning"
     >
       <AlertTriangle
@@ -262,7 +266,7 @@
         </Card>
 
         <!-- Test links are absolute and only exist for a valid external URL. -->
-        <Card v-if="externalUrlValid && (canListIssues || canReadReports)">
+        <Card v-if="externalUrlValid && (canShowIssues || canReadReports)">
           <CardHeader>
             <CardTitle>{{ t("feishuLinkPreview.verify.title") }}</CardTitle>
             <CardDescription>
@@ -271,7 +275,7 @@
           </CardHeader>
           <CardContent class="space-y-4">
             <div
-              v-if="canListIssues"
+              v-if="canShowIssues"
               class="space-y-2"
             >
               <p class="text-sm font-medium">
@@ -468,6 +472,14 @@ const canUpdate = computed(() =>
 const canListIssues = computed(() =>
   authStore.hasPermission("metaxisdata.dataQuality.issues.list")
 );
+// A preview is authorized by dataQuality.issues.get. A role that can list but
+// not get would see a test link whose preview and page are denied, so both
+// permissions are required before offering an Issue test link.
+const canShowIssues = computed(
+  () =>
+    canListIssues.value &&
+    authStore.hasPermission("metaxisdata.dataQuality.issues.get")
+);
 const canReadReports = computed(() =>
   authStore.hasPermission("metaxisdata.reports.read")
 );
@@ -620,15 +632,25 @@ async function loadStatus() {
     statusError.value = "";
     return;
   }
+  const requestedName = provider.name;
   isLoadingStatus.value = true;
   statusError.value = "";
   try {
-    status.value = await getFeishuLinkPreviewStatus(provider.name);
+    const next = await getFeishuLinkPreviewStatus(requestedName);
+    // A slow answer for a provider that is no longer selected must not replace
+    // the current provider's status.
+    if (selectedProvider.value?.name === requestedName) {
+      status.value = next;
+    }
   } catch (error) {
-    status.value = undefined;
-    statusError.value = `${t("feishuLinkPreview.status.loadFailed")}: ${formatError(error)}`;
+    if (selectedProvider.value?.name === requestedName) {
+      status.value = undefined;
+      statusError.value = `${t("feishuLinkPreview.status.loadFailed")}: ${formatError(error)}`;
+    }
   } finally {
-    isLoadingStatus.value = false;
+    if (selectedProvider.value?.name === requestedName) {
+      isLoadingStatus.value = false;
+    }
   }
 }
 
@@ -659,7 +681,7 @@ async function loadTestLinks() {
   isLoadingTestLinks.value = true;
   try {
     const [issue, report] = await Promise.all([
-      canListIssues.value ? loadLatestIssue() : Promise.resolve(undefined),
+      canShowIssues.value ? loadLatestIssue() : Promise.resolve(undefined),
       canReadReports.value ? loadLatestReport() : Promise.resolve(undefined),
     ]);
     latestIssue.value = issue;
@@ -686,6 +708,10 @@ function selectProvider(value: unknown) {
     return;
   }
   selectedName.value = value;
+  // Drop the previous provider's answer immediately; the new request owns the
+  // card until it resolves.
+  status.value = undefined;
+  statusError.value = "";
   void loadStatus();
 }
 

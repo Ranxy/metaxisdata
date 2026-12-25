@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -96,4 +97,14 @@ func buildFeishuLinkPreviewStatus(current *store.IdentityProviderMessage, board 
 		status.LastPreviewKind = preview.Kind
 	}
 	return status
+}
+
+// preserveLinkPreviewEnabled implements the optional-field update contract: an
+// unset link_preview_enabled keeps the stored value, while an explicit false
+// turns previews off.
+func preserveLinkPreviewEnabled(current *storepb.FeishuIdentityProviderConfig, next *v1pb.FeishuIdentityProviderConfig) {
+	if current == nil || next == nil || next.LinkPreviewEnabled != nil {
+		return
+	}
+	next.LinkPreviewEnabled = proto.Bool(current.GetLinkPreviewEnabled())
 }

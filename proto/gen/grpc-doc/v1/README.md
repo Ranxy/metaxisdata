@@ -13759,7 +13759,7 @@ app-scoped.
 | oauth_domain | [string](#string) |  | Override the accounts host. Empty uses https://accounts.feishu.cn. |
 | base_domain | [string](#string) |  | Override the open API host. Empty uses https://open.feishu.cn. |
 | scopes | [string](#string) | repeated | Optional additional OAuth scopes to request, for example &#34;contact:user.email:readonly&#34; so the provider returns the email claim used by automatic account claiming. |
-| link_preview_enabled | [bool](#bool) |  | Whether this Feishu application also serves the workspace-level link preview connection. The app is independent of every Agent channel app; it must be published with the link preview capability and own the workspace External URL&#39;s URL rule in the Feishu console. |
+| link_preview_enabled | [bool](#bool) | optional | Whether this Feishu application also serves the workspace-level link preview connection. The app is independent of every Agent channel app; it must be published with the link preview capability and own the workspace External URL&#39;s URL rule in the Feishu console. On update, unset keeps the stored value; set false explicitly to turn previews off. |
 
 
 

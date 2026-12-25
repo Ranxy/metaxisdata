@@ -135,7 +135,7 @@ func TestFeishuLinkPreviewTokenLifecycle(t *testing.T) {
 	require.NoError(t, testEnv.Store.RecordFeishuLinkPreviewRefresh(ctx, id, succeededAt, ""))
 	_, requestedAt, attempts, lastAttempt, lastRefresh, errText = feishuLinkPreviewRow(t, appID, "issue", resourceID)
 	require.False(t, requestedAt.Valid, "a success clears the pending request")
-	require.Equal(t, int32(2), attempts)
+	require.Zero(t, attempts, "a successful refresh resets the consecutive attempt count")
 	require.True(t, lastAttempt.Valid)
 	require.WithinDuration(t, succeededAt, lastAttempt.Time, time.Millisecond)
 	require.True(t, lastRefresh.Valid)
@@ -156,7 +156,7 @@ func TestFeishuLinkPreviewTokenLifecycle(t *testing.T) {
 	require.NoError(t, testEnv.Store.RecordFeishuLinkPreviewRefresh(ctx, id, racedAttemptAt, ""))
 	_, requestedAt, attempts, _, _, errText = feishuLinkPreviewRow(t, appID, "issue", resourceID)
 	require.True(t, requestedAt.Valid, "a newer request is not swallowed by an older success")
-	require.Equal(t, int32(1), attempts, "the new state change reset the attempt counter")
+	require.Zero(t, attempts, "a successful attempt resets the counter even when a newer request survives it")
 	require.Empty(t, errText)
 
 	due, err = testEnv.Store.ListDueFeishuLinkPreviews(ctx, requestedAt.Time, 100)
@@ -464,4 +464,49 @@ func TestFeishuLinkPreviewRefreshHooks(t *testing.T) {
 	seedFailure("report", report.ResourceID)
 	require.NoError(t, testEnv.Store.SoftDeleteReport(ctx, report.ID, time.Now().UTC()))
 	requireMarked("report", report.ResourceID, true)
+}
+
+func TestFeishuLinkPreviewUndecryptableRowDoesNotStarveRefresh(t *testing.T) {
+	ctx := context.Background()
+	workspaceID := externalTestWorkspaceID(t)
+	sequence := fixtureSequence.Add(1)
+	appID := fmt.Sprintf("cli_preview_bad_%d", sequence)
+	db := testEnv.Store.GetDB()
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), `DELETE FROM feishu_link_preview WHERE app_id = $1`, appID)
+	})
+
+	for _, resourceID := range []string{"bad", "good"} {
+		require.NoError(t, testEnv.Store.UpsertFeishuLinkPreview(ctx, &store.UpsertFeishuLinkPreviewInput{
+			WorkspaceID:  workspaceID,
+			AppID:        appID,
+			ResourceKind: "issue",
+			ResourceID:   resourceID,
+			Token:        fmt.Sprintf("token-%s-%d", resourceID, sequence),
+			ViewerOpenID: fmt.Sprintf("ou_%s_%d", resourceID, sequence),
+		}))
+	}
+	badID, _, _, _, _, _ := feishuLinkPreviewRow(t, appID, "issue", "bad")
+	goodID, _, _, _, _, _ := feishuLinkPreviewRow(t, appID, "issue", "good")
+	// Corrupt the older row's ciphertext and make both due; the bad row must not
+	// consume the scan forever.
+	_, err := db.ExecContext(ctx, `
+		UPDATE feishu_link_preview
+		SET token_ciphertext = 'not-a-valid-token',
+		    refresh_requested_at = NOW() - INTERVAL '2 minutes'
+		WHERE id = $1`, badID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `
+		UPDATE feishu_link_preview
+		SET refresh_requested_at = NOW() - INTERVAL '1 minute'
+		WHERE id = $1`, goodID)
+	require.NoError(t, err)
+
+	due, err := testEnv.Store.ListDueFeishuLinkPreviews(ctx, time.Now().UTC(), 20)
+	require.NoError(t, err)
+	require.NotNil(t, dueFeishuLinkPreviewByID(due, goodID), "a healthy due row is still returned")
+	require.Nil(t, dueFeishuLinkPreviewByID(due, badID), "an undecryptable row is skipped")
+	_, requestedAt, _, _, _, errText := feishuLinkPreviewRow(t, appID, "issue", "bad")
+	require.False(t, requestedAt.Valid, "the undecryptable row no longer occupies the due scan")
+	require.Contains(t, errText, "could not be decrypted")
 }

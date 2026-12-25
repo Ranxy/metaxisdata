@@ -40534,11 +40534,12 @@ by automatic account claiming. </p></td>
                 <tr>
                   <td>link_preview_enabled</td>
                   <td><a href="#bool">bool</a></td>
-                  <td></td>
+                  <td>optional</td>
                   <td><p>Whether this Feishu application also serves the workspace-level link
 preview connection. The app is independent of every Agent channel app; it
 must be published with the link preview capability and own the workspace
-External URL&#39;s URL rule in the Feishu console. </p></td>
+External URL&#39;s URL rule in the Feishu console. On update, unset keeps the
+stored value; set false explicitly to turn previews off. </p></td>
                 </tr>
               
             </tbody>

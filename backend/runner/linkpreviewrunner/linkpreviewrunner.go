@@ -14,9 +14,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Ranxy/metaxisdata/backend/common/log"
@@ -40,6 +42,14 @@ const (
 	maxRefreshTokens  = 10
 	maxRefreshViewers = 100
 )
+
+// feishuIdentifierPattern catches the app-scoped identifiers Feishu includes in
+// some error messages. They must not reach logs or the stored refresh error.
+var feishuIdentifierPattern = regexp.MustCompile(`\b(?:ou|on|om|oc)_[A-Za-z0-9_-]+\b`)
+
+func redactFeishuIDs(text string) string {
+	return feishuIdentifierPattern.ReplaceAllString(text, "[redacted]")
+}
 
 type connectionOpener func(ctx context.Context, cfg feishu.Config, handler feishu.PreviewHandler) error
 
@@ -71,6 +81,7 @@ type Runner struct {
 	clients          map[string]cachedClient
 	problemMu        sync.Mutex
 	problems         map[string]string
+	refreshing       atomic.Bool
 	wg               sync.WaitGroup
 }
 
@@ -130,7 +141,7 @@ func (r *Runner) Run(ctx context.Context) {
 	defer ticker.Stop()
 	var lastCleanup time.Time
 	r.reconcile(ctx)
-	r.refreshOnce(ctx)
+	r.startRefresh(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -138,13 +149,29 @@ func (r *Runner) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			r.reconcile(ctx)
-			r.refreshOnce(ctx)
+			r.startRefresh(ctx)
 			if now := r.now(); lastCleanup.IsZero() || now.Sub(lastCleanup) >= r.cleanupInterval {
 				r.cleanup(ctx)
 				lastCleanup = r.now()
 			}
 		}
 	}
+}
+
+// startRefresh runs the refresh pass beside reconcile. A slow batch_update (or
+// slow result recording) must not delay cancellation of a connection whose app
+// was just disabled or replaced. Only one refresh pass runs at a time; ticks
+// that arrive while it is busy are skipped and picked up by the next tick.
+func (r *Runner) startRefresh(ctx context.Context) {
+	if !r.refreshing.CompareAndSwap(false, true) {
+		return
+	}
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		defer r.refreshing.Store(false)
+		r.refreshOnce(ctx)
+	}()
 }
 
 // reconcile opens a connection for every usable preview app, restarts one whose
@@ -254,7 +281,7 @@ func (r *Runner) allowedApps(ctx context.Context, apps []previewApp) map[string]
 func (r *Runner) runConnection(ctx context.Context, key string, conn *previewConnection, app previewApp) {
 	defer r.wg.Done()
 	defer r.connectionExited(key, conn)
-	r.setConnection(key, false, "")
+	r.setConnectionIfCurrent(key, conn, false, "")
 	handler := func(handlerCtx context.Context, req feishu.PreviewRequest) feishu.PreviewResponse {
 		if req.AppID != app.appID {
 			return feishu.PreviewResponse{Title: "Metaxisdata", I18nTitle: map[string]string{"zh_cn": "Metaxisdata", "en_us": "Metaxisdata"}}
@@ -277,24 +304,23 @@ func (r *Runner) runConnection(ctx context.Context, key string, conn *previewCon
 		AppSecret:  app.appSecret,
 		BaseDomain: app.baseDomain,
 		OnReady: func() {
-			if !r.isCurrentConnection(key, conn) {
+			if !r.setConnectionIfCurrent(key, conn, true, "") {
 				return
 			}
-			r.setConnection(key, true, "")
 			slog.Info("the Feishu link preview connection is ready", slog.String("idp", key), slog.String("app_id", app.appID))
 		},
 		OnError: func(err error) {
-			if !r.isCurrentConnection(key, conn) {
+			message := redactFeishuIDs(err.Error())
+			if !r.setConnectionIfCurrent(key, conn, false, message) {
 				return
 			}
-			r.setConnection(key, false, err.Error())
-			slog.Warn("the Feishu link preview connection reported an error", slog.String("idp", key), slog.String("app_id", app.appID), log.WithError(err))
+			slog.Warn("the Feishu link preview connection reported an error", slog.String("idp", key), slog.String("app_id", app.appID), slog.String("error", message))
 		},
 	}
 	if err := r.openConnection(ctx, cfg, handler); err != nil && ctx.Err() == nil {
-		if r.isCurrentConnection(key, conn) {
-			r.setConnection(key, false, err.Error())
-			slog.Warn("the Feishu link preview connection stopped", slog.String("idp", key), slog.String("app_id", app.appID), log.WithError(err))
+		message := redactFeishuIDs(err.Error())
+		if r.setConnectionIfCurrent(key, conn, false, message) {
+			slog.Warn("the Feishu link preview connection stopped", slog.String("idp", key), slog.String("app_id", app.appID), slog.String("error", message))
 		}
 	}
 }
@@ -319,13 +345,17 @@ func (r *Runner) setConnection(key string, connected bool, errText string) {
 	}
 }
 
-// isCurrentConnection reports whether conn is still the installed connection
-// for the provider. A callback from a connection that was already replaced must
+// setConnectionIfCurrent atomically checks that conn is still installed and
+// records its transition. A callback from a connection that was replaced must
 // not overwrite the new connection's status.
-func (r *Runner) isCurrentConnection(key string, conn *previewConnection) bool {
+func (r *Runner) setConnectionIfCurrent(key string, conn *previewConnection, connected bool, errText string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.connections[key] == conn
+	if r.connections[key] != conn {
+		return false
+	}
+	r.setConnection(key, connected, errText)
+	return true
 }
 
 func (r *Runner) stopAllConnections() {
@@ -488,18 +518,26 @@ func (r *Runner) refreshOnce(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
+			// The attempt time must be taken when the call starts, not when the
+			// tick began: several batches and paced sleeps can separate the two.
+			// A success uses the start time for the race guard; a failure uses the
+			// completion time so the retry backoff counts from the failure.
+			attemptedAt := r.now()
 			callCtx, cancel := context.WithTimeout(ctx, refreshCallTimeout)
 			err := updater.BatchUpdateURLPreview(callCtx, batch.tokens, batch.openIDs)
 			cancel()
+			timestamp := attemptedAt
 			if err != nil {
+				timestamp = r.now()
+				message := redactFeishuIDs(err.Error())
 				slog.Warn("failed to refresh Feishu link previews",
-					slog.String("app_id", appID), slog.Int("tokens", len(batch.tokens)), log.WithError(err))
+					slog.String("app_id", appID), slog.Int("tokens", len(batch.tokens)), slog.String("error", message))
 				for _, row := range batch.rows {
-					r.recordRefresh(ctx, row, now, err.Error(), "failed")
+					r.recordRefresh(ctx, row, timestamp, message, "failed")
 				}
 			} else {
 				for _, row := range batch.rows {
-					r.recordRefresh(ctx, row, now, "", "refreshed")
+					r.recordRefresh(ctx, row, timestamp, "", "refreshed")
 				}
 			}
 			if r.refreshPace > 0 {

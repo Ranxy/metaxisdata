@@ -86,6 +86,12 @@ describe("buildFeishuLinkPreviewSetup", () => {
     ["a query string", "https://metaxis.example.com?debug=1"],
     ["a fragment", "https://metaxis.example.com#section"],
     ["a bare hostname", "https://intranet"],
+    ["a parent path segment", "https://metaxis.example.com/a/../b"],
+    [
+      "an encoded parent path segment",
+      "https://metaxis.example.com/a/%2e%2e/b",
+    ],
+    ["a trailing parent path segment", "https://metaxis.example.com/.."],
     ["a control character", "https://metaxis.example.com\n"],
   ];
 
@@ -137,5 +143,23 @@ describe("buildFeishuLinkPreviewSetup", () => {
     expect(setup.links.versions).toBe(
       "https://open.larksuite.com/app/cli_a1b2c3d4/version"
     );
+  });
+
+  it("never emits a relative console link for a bare or malformed baseDomain", () => {
+    const bare = buildFeishuLinkPreviewSetup(
+      "https://metaxis.example.com",
+      APP_ID,
+      "open.larksuite.com"
+    );
+    expect(bare.consoleBase).toBe("https://open.larksuite.com");
+    expect(bare.links.app).toBe("https://open.larksuite.com/app/cli_a1b2c3d4");
+
+    const malformed = buildFeishuLinkPreviewSetup(
+      "https://metaxis.example.com",
+      APP_ID,
+      "not a host"
+    );
+    expect(malformed.consoleBase).toBe("https://open.feishu.cn");
+    expect(malformed.links.app).toBe("https://open.feishu.cn/app/cli_a1b2c3d4");
   });
 });

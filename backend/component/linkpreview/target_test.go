@@ -20,16 +20,17 @@ func TestValidatePreviewExternalURL(t *testing.T) {
 		})
 	}
 	invalid := map[string]string{
-		"empty":       "",
-		"http":        "http://metaxisdata.com",
-		"localhost":   "https://localhost:8083",
-		"ip":          "https://10.0.0.5",
-		"bare host":   "https://metaxisdata",
-		"credentials": "https://user:pass@metaxisdata.com",
-		"query":       "https://metaxisdata.com?x=1",
-		"fragment":    "https://metaxisdata.com#x",
-		"parent path": "https://metaxisdata.com/a/../b",
-		"control":     "https://metaxisdata.com/\n",
+		"empty":               "",
+		"http":                "http://metaxisdata.com",
+		"localhost":           "https://localhost:8083",
+		"localhost subdomain": "https://preview.localhost",
+		"ip":                  "https://10.0.0.5",
+		"bare host":           "https://metaxisdata",
+		"credentials":         "https://user:pass@metaxisdata.com",
+		"query":               "https://metaxisdata.com?x=1",
+		"fragment":            "https://metaxisdata.com#x",
+		"parent path":         "https://metaxisdata.com/a/../b",
+		"control":             "https://metaxisdata.com/\n",
 	}
 	for name, raw := range invalid {
 		t.Run(name, func(t *testing.T) {

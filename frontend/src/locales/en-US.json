@@ -2249,7 +2249,7 @@
       "externalUrlTitle": "External URL prerequisite",
       "intro": "Link previews use your own Feishu self-built app, so the Feishu console configuration and the app's users stay in your tenant. This app is also the workspace's Feishu sign-in provider: people see a preview title only after they sign in or connect the account through this app under Linked accounts. Viewers who are not linked see a generic prompt. The app must not be an Agent channel app.",
       "step1": {
-        "body": "Open the self-built app in the Feishu developer console. If the workspace does not use it as a Feishu identity provider yet, enter its App ID and App secret under Identity providers and run Test connection first; the same app is also the workspace's Feishu sign-in provider.",
+        "body": "Open the self-built app in the Feishu developer console. If the workspace does not use it as a Feishu identity provider yet, enter its App ID and App secret under Identity providers; run Test connection after the redirect URL is registered and a version is published (steps 6–7).",
         "missingAppId": "Enter the App ID under Identity providers first, then come back to this page.",
         "openApp": "Open app in Feishu console",
         "openAppList": "Open Feishu developer console",
@@ -2262,7 +2262,7 @@
         "title": "Add the Link preview capability"
       },
       "step3": {
-        "body": "In Link preview → URL rules, add both rules below. Keep the /** suffix so sub-paths match, select the link types that should preview, and confirm each rule shows Active after publishing a version.",
+        "body": "In Link preview → URL rules, add both rules below. Keep the /** suffix so sub-paths match. After publishing, confirm each rule shows Active; a rule can stay To be published after the first publish—publish again if needed.",
         "issueRule": "Issues URL rule",
         "needsExternalUrl": "Set a valid external URL before adding these rules.",
         "open": "Open Link preview",
@@ -2289,7 +2289,7 @@
         "title": "Add the redirect URL"
       },
       "step7": {
-        "body": "Publish a version and include every intended viewer in the app's availability. Only a published version can register URL rules, and viewers outside the availability always get the generic prompt.",
+        "body": "Publish a production version (test versions cannot configure link previews) and include every intended viewer in the app's availability. Viewers outside the availability always get the generic prompt. If a rule is still To be published, publish again and confirm it is Active.",
         "open": "Open versions",
         "title": "Publish a version and set availability"
       },

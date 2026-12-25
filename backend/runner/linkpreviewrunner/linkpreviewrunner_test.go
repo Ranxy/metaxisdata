@@ -2,6 +2,7 @@ package linkpreviewrunner
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -133,5 +134,42 @@ func TestConnectionExitMarksStatusDisconnectedAndKeepsError(t *testing.T) {
 	}
 	if _, ok := runner.retry["idp"]; !ok {
 		t.Fatal("a failed connection should schedule a retry")
+	}
+}
+
+func TestSetConnectionIfCurrentRejectsAReplacedConnection(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	board := linkpreview.NewStatusBoard()
+	current := &previewConnection{fingerprint: "current"}
+	replaced := &previewConnection{fingerprint: "old"}
+	runner := &Runner{
+		status:      board,
+		now:         func() time.Time { return at },
+		connections: map[string]*previewConnection{"idp": current},
+	}
+	if runner.setConnectionIfCurrent("idp", replaced, true, "") {
+		t.Fatal("a replaced connection must not update status")
+	}
+	if got := board.Connection("idp"); got.Connected || !got.At.IsZero() {
+		t.Fatalf("status changed by a stale connection: %+v", got)
+	}
+	if !runner.setConnectionIfCurrent("idp", current, true, "") {
+		t.Fatal("the current connection should update status")
+	}
+	if got := board.Connection("idp"); !got.Connected || !got.At.Equal(at) {
+		t.Fatalf("current connection status = %+v", got)
+	}
+}
+
+func TestRedactFeishuIDs(t *testing.T) {
+	t.Parallel()
+	const raw = "batch_update rejected for open_id=ou_abc123, chat=oc_chat_1, message=om_msg_1, union=on_union_1, app=cli_keep"
+	got := redactFeishuIDs(raw)
+	if strings.Contains(got, "ou_abc123") || strings.Contains(got, "oc_chat_1") || strings.Contains(got, "om_msg_1") || strings.Contains(got, "on_union_1") {
+		t.Fatalf("identifiers were not redacted: %q", got)
+	}
+	if !strings.Contains(got, "[redacted]") || !strings.Contains(got, "cli_keep") {
+		t.Fatalf("redaction result = %q", got)
 	}
 }

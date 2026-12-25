@@ -61,6 +61,7 @@ const ALL_PERMISSIONS = [
   "metaxisdata.identityProviders.get",
   "metaxisdata.identityProviders.update",
   "metaxisdata.dataQuality.issues.list",
+  "metaxisdata.dataQuality.issues.get",
   "metaxisdata.reports.read",
 ];
 
@@ -505,5 +506,126 @@ describe("FeishuLinkPreviewSettingsPage", () => {
         'a[href="https://open.feishu.cn/app/cli_b/capability"]'
       )
     ).not.toBeNull();
+  });
+
+  it("reports a refused enable and keeps the switch off", async () => {
+    mocks.updateIdentityProvider.mockRejectedValueOnce(
+      new Error(
+        "Feishu link previews need a workspace external URL that Feishu can register"
+      )
+    );
+    await mountPage();
+
+    const toggle = document.querySelector<HTMLElement>(
+      "#feishu-link-preview-enabled"
+    );
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    toggle?.click();
+    await flushPromises();
+
+    expect(mocks.updateIdentityProvider).toHaveBeenCalledTimes(1);
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.error).toHaveBeenCalledTimes(1);
+    expect(mocks.error.mock.calls[0]?.[0]).toContain(
+      "Failed to save link previews"
+    );
+    expect(mocks.error.mock.calls[0]?.[0]).toContain(
+      "workspace external URL that Feishu can register"
+    );
+    expect(
+      document
+        .querySelector("#feishu-link-preview-enabled")
+        ?.getAttribute("aria-checked")
+    ).toBe("false");
+  });
+
+  it("shows a status read failure without hiding the setup guide", async () => {
+    mocks.getFeishuLinkPreviewStatus.mockRejectedValueOnce(
+      new Error("status unavailable")
+    );
+    await mountPage();
+
+    expect(document.body.textContent).toContain(
+      "Failed to load link preview status: status unavailable"
+    );
+    expect(document.body.textContent).toContain("Connect your own Feishu app");
+  });
+
+  it("keeps the selected provider's answer when a slower earlier status response arrives", async () => {
+    let resolveA!: (value: unknown) => void;
+    let resolveB!: (value: unknown) => void;
+    mocks.listIdentityProviders.mockResolvedValue([
+      feishuProvider({
+        name: "idps/feishu-a",
+        title: "Feishu A",
+        appId: "cli_a",
+      }),
+      feishuProvider({
+        name: "idps/feishu-b",
+        title: "Feishu B",
+        appId: "cli_b",
+      }),
+    ]);
+    mocks.getFeishuLinkPreviewStatus.mockImplementation((name: string) => {
+      return new Promise((resolve) => {
+        if (name === "idps/feishu-a") {
+          resolveA = resolve;
+        } else {
+          resolveB = resolve;
+        }
+      });
+    });
+    const wrapper = await mountPage();
+
+    const select = wrapper
+      .findAllComponents(Select)
+      .find((candidate) =>
+        candidate
+          .findAllComponents(SelectTrigger)
+          .some(
+            (trigger) =>
+              trigger.attributes("id") === "feishu-link-preview-provider"
+          )
+      );
+    select?.vm.$emit("update:modelValue", "idps/feishu-b");
+    await flushPromises();
+
+    resolveB(
+      create(FeishuLinkPreviewStatusSchema, {
+        name: "idps/feishu-b",
+        connected: true,
+        lastPreviewTime: timestampFromDate(new Date("2026-12-25T11:00:00Z")),
+        lastPreviewResult: "ok",
+        lastPreviewKind: "issue",
+      })
+    );
+    await flushPromises();
+    expect(document.body.textContent).toContain("Connected");
+    expect(document.body.textContent).toContain("Resolved");
+
+    // The slower answer for A must not replace B's card.
+    resolveA(
+      create(FeishuLinkPreviewStatusSchema, {
+        name: "idps/feishu-a",
+        connected: false,
+        connectionError: "stale provider error",
+      })
+    );
+    await flushPromises();
+
+    expect(document.body.textContent).toContain("Connected");
+    expect(document.body.textContent).not.toContain("stale provider error");
+  });
+
+  it("does not offer an Issue test link when the caller can list but cannot get issues", async () => {
+    await mountPage(
+      ALL_PERMISSIONS.filter(
+        (permission) => permission !== "metaxisdata.dataQuality.issues.get"
+      )
+    );
+
+    expect(document.body.textContent).toContain("Latest report link");
+    expect(document.body.textContent).not.toContain("Latest issue link");
+    expect(mocks.listQualityIssues).not.toHaveBeenCalled();
   });
 });

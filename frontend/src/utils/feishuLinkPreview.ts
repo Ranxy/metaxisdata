@@ -15,6 +15,9 @@
 const DEFAULT_CONSOLE_BASE = "https://open.feishu.cn";
 const CONTROL_CHARACTERS = /[\r\n\t]/;
 const IPV4_HOSTNAME = /^\d{1,3}(\.\d{1,3}){3}$/;
+// Match the raw URL because the URL parser normalizes `/../` away before the
+// server's path-segment check could see it.
+const PARENT_SEGMENT = /(^|\/)(?:\.\.|%2e%2e)(?=\/|$|\?|#)/i;
 
 export interface FeishuLinkPreviewConsoleLinks {
   /** The developer console's app list. */
@@ -58,7 +61,7 @@ export interface FeishuLinkPreviewSetup {
  * refused too, matching the server's check.
  */
 function parseExternalUrl(raw: string): URL | null {
-  if (CONTROL_CHARACTERS.test(raw)) {
+  if (CONTROL_CHARACTERS.test(raw) || PARENT_SEGMENT.test(raw)) {
     return null;
   }
   const trimmed = raw.trim();
@@ -101,6 +104,21 @@ function basePathOf(url: URL): string {
   return url.pathname.replace(/\/+$/, "");
 }
 
+/** The console base is always an absolute URL, even for a bare host value. */
+function consoleBaseOf(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (trimmed === "") {
+    return DEFAULT_CONSOLE_BASE;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^[A-Za-z0-9.-]+(?::\d+)?$/.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return DEFAULT_CONSOLE_BASE;
+}
+
 /**
  * Builds every copyable console value for one Feishu app. `externalUrl` is the
  * workspace External URL as configured; an invalid one yields no URL rules and
@@ -122,8 +140,7 @@ export function buildFeishuLinkPreviewSetup(
         `${host}${basePath}/reports/**`,
       ]
     : [];
-  const consoleBase =
-    baseDomain.trim().replace(/\/+$/, "") || DEFAULT_CONSOLE_BASE;
+  const consoleBase = consoleBaseOf(baseDomain);
   const app = appId.trim();
   const appList = `${consoleBase}/app`;
   const appUrl = app === "" ? appList : `${appList}/${app}`;

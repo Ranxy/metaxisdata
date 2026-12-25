@@ -1,5 +1,9 @@
 <template>
   <Card>
+    <span
+      class="sr-only"
+      aria-live="polite"
+    >{{ copiedKey ? t("common.copied") : "" }}</span>
     <CardHeader>
       <CardTitle class="flex items-center gap-2">
         <Eye
@@ -39,7 +43,10 @@
         </p>
         <p
           v-if="currentExternalUrl"
-          class="whitespace-normal break-all font-mono text-xs"
+          :class="[
+            'whitespace-normal break-all font-mono text-xs',
+            setup.externalUrlValid ? '' : 'text-destructive',
+          ]"
         >
           {{ currentExternalUrl }}
         </p>
