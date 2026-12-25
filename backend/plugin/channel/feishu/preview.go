@@ -70,7 +70,13 @@ func RunPreviewConnection(ctx context.Context, cfg Config, handler PreviewHandle
 		larkws.WithLogLevel(larkcore.LogLevelWarn),
 	}
 	if cfg.OnReady != nil {
-		options = append(options, larkws.WithOnReady(cfg.OnReady))
+		// The SDK fires OnReady only for the first connection and OnReconnected
+		// after an automatic reconnect. Status must clear a previous error when
+		// the long connection comes back without the runner reopening it.
+		options = append(options,
+			larkws.WithOnReady(cfg.OnReady),
+			larkws.WithOnReconnected(cfg.OnReady),
+		)
 	}
 	if cfg.OnError != nil {
 		options = append(options, larkws.WithOnError(cfg.OnError))

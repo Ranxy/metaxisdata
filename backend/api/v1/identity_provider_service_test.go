@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Ranxy/metaxisdata/backend/component/linkpreview"
 	storepb "github.com/Ranxy/metaxisdata/backend/generated-go/store"
@@ -289,4 +290,24 @@ func TestBuildFeishuLinkPreviewStatus(t *testing.T) {
 	require.False(t, empty.GetConnected())
 	require.Nil(t, empty.GetConnectionTime())
 	require.Nil(t, empty.GetLastPreviewTime())
+}
+
+func TestPreserveLinkPreviewEnabled(t *testing.T) {
+	t.Parallel()
+	current := &storepb.FeishuIdentityProviderConfig{AppId: "cli_a", LinkPreviewEnabled: true}
+
+	unset := &v1pb.FeishuIdentityProviderConfig{AppId: "cli_a"}
+	preserveLinkPreviewEnabled(current, unset)
+	require.NotNil(t, unset.LinkPreviewEnabled)
+	require.True(t, *unset.LinkPreviewEnabled)
+
+	explicitOff := &v1pb.FeishuIdentityProviderConfig{AppId: "cli_a", LinkPreviewEnabled: proto.Bool(false)}
+	preserveLinkPreviewEnabled(current, explicitOff)
+	require.NotNil(t, explicitOff.LinkPreviewEnabled)
+	require.False(t, *explicitOff.LinkPreviewEnabled, "an explicit false must still turn previews off")
+
+	disabled := &storepb.FeishuIdentityProviderConfig{AppId: "cli_a"}
+	unsetAgain := &v1pb.FeishuIdentityProviderConfig{AppId: "cli_a"}
+	preserveLinkPreviewEnabled(disabled, unsetAgain)
+	require.False(t, unsetAgain.GetLinkPreviewEnabled())
 }

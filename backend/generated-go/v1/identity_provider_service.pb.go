@@ -752,8 +752,9 @@ type FeishuIdentityProviderConfig struct {
 	// Whether this Feishu application also serves the workspace-level link
 	// preview connection. The app is independent of every Agent channel app; it
 	// must be published with the link preview capability and own the workspace
-	// External URL's URL rule in the Feishu console.
-	LinkPreviewEnabled bool `protobuf:"varint,6,opt,name=link_preview_enabled,json=linkPreviewEnabled,proto3" json:"link_preview_enabled,omitempty"`
+	// External URL's URL rule in the Feishu console. On update, unset keeps the
+	// stored value; set false explicitly to turn previews off.
+	LinkPreviewEnabled *bool `protobuf:"varint,6,opt,name=link_preview_enabled,json=linkPreviewEnabled,proto3,oneof" json:"link_preview_enabled,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -824,8 +825,8 @@ func (x *FeishuIdentityProviderConfig) GetScopes() []string {
 }
 
 func (x *FeishuIdentityProviderConfig) GetLinkPreviewEnabled() bool {
-	if x != nil {
-		return x.LinkPreviewEnabled
+	if x != nil && x.LinkPreviewEnabled != nil {
+		return *x.LinkPreviewEnabled
 	}
 	return false
 }
@@ -1029,7 +1030,7 @@ const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\rfield_mapping\x18\a \x01(\v2\x1c.metaxisdata.v1.FieldMappingB\x03\xe0A\x02R\ffieldMapping\x12&\n" +
 	"\x0fskip_tls_verify\x18\b \x01(\bR\rskipTlsVerify\x12>\n" +
 	"\n" +
-	"auth_style\x18\t \x01(\x0e2\x1f.metaxisdata.v1.OAuth2AuthStyleR\tauthStyle\"\xe7\x01\n" +
+	"auth_style\x18\t \x01(\x0e2\x1f.metaxisdata.v1.OAuth2AuthStyleR\tauthStyle\"\x8a\x02\n" +
 	"\x1cFeishuIdentityProviderConfig\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\"\n" +
 	"\n" +
@@ -1037,8 +1038,9 @@ const file_v1_identity_provider_service_proto_rawDesc = "" +
 	"\foauth_domain\x18\x03 \x01(\tR\voauthDomain\x12\x1f\n" +
 	"\vbase_domain\x18\x04 \x01(\tR\n" +
 	"baseDomain\x12\x16\n" +
-	"\x06scopes\x18\x05 \x03(\tR\x06scopes\x120\n" +
-	"\x14link_preview_enabled\x18\x06 \x01(\bR\x12linkPreviewEnabled\"<\n" +
+	"\x06scopes\x18\x05 \x03(\tR\x06scopes\x12:\n" +
+	"\x14link_preview_enabled\x18\x06 \x01(\bB\x03\xe0A\x01H\x00R\x12linkPreviewEnabled\x88\x01\x01B\x17\n" +
+	"\x15_link_preview_enabled\"<\n" +
 	"!GetFeishuLinkPreviewStatusRequest\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\"\xdf\x02\n" +
 	"\x17FeishuLinkPreviewStatus\x12\x12\n" +
@@ -1147,6 +1149,7 @@ func file_v1_identity_provider_service_proto_init() {
 		(*IdentityProviderConfig_Oauth2Config)(nil),
 		(*IdentityProviderConfig_FeishuConfig)(nil),
 	}
+	file_v1_identity_provider_service_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

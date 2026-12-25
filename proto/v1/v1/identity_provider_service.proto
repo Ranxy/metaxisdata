@@ -291,8 +291,9 @@ message FeishuIdentityProviderConfig {
   // Whether this Feishu application also serves the workspace-level link
   // preview connection. The app is independent of every Agent channel app; it
   // must be published with the link preview capability and own the workspace
-  // External URL's URL rule in the Feishu console.
-  bool link_preview_enabled = 6;
+  // External URL's URL rule in the Feishu console. On update, unset keeps the
+  // stored value; set false explicitly to turn previews off.
+  optional bool link_preview_enabled = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
 message GetFeishuLinkPreviewStatusRequest {

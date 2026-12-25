@@ -230,7 +230,12 @@ func TestServiceGenericFallbacks(t *testing.T) {
 		{"login disabled", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.viewer.LoginEnabled = false }},
 		{"issuer mismatch", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.viewer.Issuer = "other" }},
 		{"inactive account", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.viewer.AccountActive = false }},
+		{"inactive principal", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.viewer.PrincipalActive = false }},
 		{"deleted principal", testReportURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.user.MemberDeleted = true }},
+		{"non END_USER principal", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) {
+			fs.user.Type = storepb.PrincipalType_SERVICE_ACCOUNT
+		}},
+		{"missing principal", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.user = nil }},
 		{"issue denied", testIssueURL, func(_ *fakeStore, c *fakeChecker, _ *fakeReportAccess) { c.allowed = false }},
 		{"issue missing", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.issue = nil }},
 		{"rule missing", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.rule = nil }},
@@ -238,8 +243,8 @@ func TestServiceGenericFallbacks(t *testing.T) {
 		{"report missing", testReportURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.report = nil }},
 		{"report other workspace", testReportURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.report.WorkspaceID = "other" }},
 		{"invalid external URL", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.externalURL = "http://localhost:8083" }},
-		{"tenant mismatch", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.viewer = nil }},
-		{"operator tenant missing", testIssueURL, func(fs *fakeStore, _ *fakeChecker, _ *fakeReportAccess) { fs.viewer = nil }},
+		{"tenant mismatch", testIssueURL, nil},
+		{"operator tenant missing", testIssueURL, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

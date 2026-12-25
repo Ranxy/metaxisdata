@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/Ranxy/metaxisdata/backend/common"
@@ -161,6 +162,11 @@ func (s *IdentityProviderService) UpdateIdentityProvider(ctx context.Context, re
 			if feishuConfig := config.GetFeishuConfig(); feishuConfig != nil && feishuConfig.GetAppSecret() == "" {
 				feishuConfig.AppSecret = current.Config.GetFeishuConfig().GetAppSecret()
 			}
+			// Same idea for the preview switch: an update that does not carry the
+			// optional field keeps the stored value, while an explicit false turns
+			// previews off. Without presence, any older client would silently disable
+			// the connection by replacing the config.
+			preserveLinkPreviewEnabled(current.Config.GetFeishuConfig(), config.GetFeishuConfig())
 			if err := validateIdentityProviderConfig(toV1IdentityProviderType(current.Type), config, true); err != nil {
 				return nil, connect.NewError(connect.CodeInvalidArgument, err)
 			}
@@ -309,7 +315,7 @@ func convertIdentityProviderConfigFromStore(config *storepb.IdentityProviderConf
 					OauthDomain:        feishuConfig.GetOauthDomain(),
 					BaseDomain:         feishuConfig.GetBaseDomain(),
 					Scopes:             feishuConfig.GetScopes(),
-					LinkPreviewEnabled: feishuConfig.GetLinkPreviewEnabled(),
+					LinkPreviewEnabled: proto.Bool(feishuConfig.GetLinkPreviewEnabled()),
 				},
 			},
 		}

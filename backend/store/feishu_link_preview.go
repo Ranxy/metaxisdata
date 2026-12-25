@@ -404,6 +404,19 @@ func (s *Store) ListDueFeishuLinkPreviews(ctx context.Context, now time.Time, li
 		if err != nil {
 			slog.Warn("Skipping a Feishu link preview whose token cannot be decrypted",
 				"preview_id", row.id, "error", err)
+			// The row can never be refreshed with this key. Clear its pending
+			// request so it cannot starve every other due row behind the scan
+			// limit; the row itself still expires with normal retention.
+			if _, clearErr := s.GetDB().ExecContext(ctx, `
+				UPDATE feishu_link_preview
+				SET refresh_requested_at = NULL,
+				    last_refresh_error = $2,
+				    updated_at = NOW()
+				WHERE id = $1 AND refresh_requested_at IS NOT NULL`,
+				row.id, "the preview token could not be decrypted"); clearErr != nil {
+				slog.Warn("failed to clear an undecryptable Feishu link preview refresh",
+					"preview_id", row.id, "error", clearErr)
+			}
 			continue
 		}
 		previews = append(previews, &DueFeishuLinkPreview{
@@ -446,7 +459,7 @@ func (s *Store) RecordFeishuLinkPreviewRefresh(ctx context.Context, id int64, at
 	if _, err := s.GetDB().ExecContext(ctx, `
 		UPDATE feishu_link_preview
 		SET last_refresh_attempt_at = $2,
-		    refresh_attempts = refresh_attempts + 1,
+		    refresh_attempts = CASE WHEN $3 = '' THEN 0 ELSE refresh_attempts + 1 END,
 		    last_refresh_error = $3,
 		    refresh_requested_at = CASE
 		        WHEN $3 = '' AND refresh_requested_at IS NOT NULL AND refresh_requested_at <= $2 THEN NULL

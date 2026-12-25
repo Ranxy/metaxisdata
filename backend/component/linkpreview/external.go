@@ -45,6 +45,9 @@ func ValidatePreviewExternalURL(raw string) (*url.URL, error) {
 	if net.ParseIP(host) != nil {
 		return nil, errors.New("link previews require a DNS hostname, not an IP address")
 	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return nil, errors.New("link previews require a public DNS hostname, not localhost")
+	}
 	if !strings.Contains(host, ".") {
 		return nil, errors.New("link previews require a hostname with a top-level domain")
 	}
