@@ -177,10 +177,21 @@ func (d *Driver) GetDB() *sql.DB {
 	return d.db
 }
 
+// catalogQueryer is the part of *sql.DB and *sql.Tx the catalog readers use, so
+// a sync can read the whole catalog through its snapshot transaction.
+type catalogQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // getDatabases gets all databases of an instance.
-func (d *Driver) getDatabases(ctx context.Context) ([]*storepb.DatabaseSchemaMetadata, error) {
+func getDatabases(ctx context.Context, q catalogQueryer) ([]*storepb.DatabaseSchemaMetadata, error) {
 	var databases []*storepb.DatabaseSchemaMetadata
-	rows, err := d.db.QueryContext(ctx, "SELECT datname, pg_encoding_to_char(encoding), datcollate, pg_catalog.pg_get_userbyid(datdba) as db_owner FROM pg_database;")
+	// Owner names come from the pg_roles view rather than pg_get_userbyid, which
+	// reads the live role catalog: the sync reads pg_roles as snapshot rows, so a
+	// role renamed while the schema is read cannot mix old and new names in one
+	// observation.
+	rows, err := q.QueryContext(ctx, "SELECT d.datname, pg_encoding_to_char(d.encoding), d.datcollate, r.rolname FROM pg_catalog.pg_database d LEFT JOIN pg_catalog.pg_roles r ON r.oid = d.datdba;")
 	if err != nil {
 		return nil, err
 	}
@@ -202,12 +213,16 @@ func (d *Driver) getDatabases(ctx context.Context) ([]*storepb.DatabaseSchemaMet
 // GetSearchPath gets the current search path of the database.
 // It returns the search path as a raw comma-separated string of schema names.
 func (d *Driver) GetSearchPath(ctx context.Context) (string, error) {
+	return getSearchPath(ctx, d.db)
+}
+
+func getSearchPath(ctx context.Context, q catalogQueryer) (string, error) {
 	// SHOW search_path returns the current search path.
 	// PostgreSQL supports it since 8.2.
 	// https://www.postgresql.org/docs/current/sql-show.html
 	query := "SHOW search_path"
 	var searchPath string
-	if err := d.db.QueryRowContext(ctx, query).Scan(&searchPath); err != nil {
+	if err := q.QueryRowContext(ctx, query).Scan(&searchPath); err != nil {
 		if err == sql.ErrNoRows {
 			return "", common.FormatDBErrorEmptyRowWithQuery(query)
 		}
