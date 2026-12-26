@@ -531,6 +531,14 @@ func (e *ServiceEnv) ExecMySQL(ctx context.Context, statement string) error {
 	return err
 }
 
+// PostgresSourceDSN returns the DSN of a direct connection to the shared
+// PostgreSQL source server, selecting databaseName. A test that needs a
+// session to live longer than one statement (a held lock or transaction)
+// opens its own connection with it.
+func (e *ServiceEnv) PostgresSourceDSN(databaseName string) string {
+	return postgresDSN(e.PostgresHost, e.PostgresPort, databaseName)
+}
+
 // ExecPostgres executes SQL directly against the PostgreSQL server used by the scenario.
 func (e *ServiceEnv) ExecPostgres(ctx context.Context, databaseName, statement string) error {
 	db, err := sql.Open("pgx", postgresDSN(e.PostgresHost, e.PostgresPort, databaseName))
@@ -741,6 +749,15 @@ func (e *ServiceEnv) describeHiddenDatabase(ctx context.Context, fullDatabaseNam
 // the test, for scenarios that drive the failure paths.
 func (e *ServiceEnv) SyncDatabaseRaw(ctx context.Context, databaseName string) error {
 	_, err := e.databaseClient.SyncDatabase(ctx, authorizedRequest(e.token, &v1pb.SyncDatabaseRequest{Name: databaseName}))
+	return err
+}
+
+// SyncDatabaseRawWithTimeout calls SyncDatabase with its own HTTP client
+// timeout, for a scenario that deliberately stalls the server-side sync behind a
+// catalog lock. The shared client's deadline is shorter than such a stall.
+func (e *ServiceEnv) SyncDatabaseRawWithTimeout(ctx context.Context, databaseName string, timeout time.Duration) error {
+	client := v1connect.NewDatabaseServiceClient(&http.Client{Timeout: timeout}, e.BaseURL)
+	_, err := client.SyncDatabase(ctx, authorizedRequest(e.token, &v1pb.SyncDatabaseRequest{Name: databaseName}))
 	return err
 }
 

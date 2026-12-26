@@ -34,7 +34,7 @@ func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error)
 	// }
 
 	// Query db info
-	databases, err := d.getDatabases(ctx)
+	databases, err := getDatabases(ctx, d.db)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get databases")
 	}
@@ -60,14 +60,52 @@ func (d *Driver) SyncInstance(ctx context.Context) (*db.InstanceMetadata, error)
 // SyncDBSchema syncs a single database schema. A database the target no longer
 // has is reported as common.NotFound, which is what tells a caller mirroring the
 // target's inventory apart from a permission or connectivity failure.
-func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSchemaMetadata, err error) {
-	defer func() {
-		if err != nil {
-			err = databaseNotExistError(d.databaseName, err)
+//
+// A schema sync is one observation of the target, so the rows are read from one
+// repeatable-read snapshot. PostgreSQL's definition helpers (pg_get_indexdef,
+// pg_get_triggerdef, pg_get_functiondef, pg_get_viewdef, regclass lookups and
+// the rest) resolve names and open objects in the live catalog regardless of the
+// transaction's isolation level, so the snapshot alone cannot keep an
+// observation coherent. Each read is therefore checked against the live catalog
+// once it finishes; when DDL committed while it was read, the observation is
+// discarded and the catalog is read again from a new snapshot, bounded by
+// schemaObservationAttempts. A concurrent change can cost a retry or, when it
+// does not stop, a failed sync — it cannot produce a torn metadata version.
+func (d *Driver) SyncDBSchema(ctx context.Context) (*storepb.DatabaseSchemaMetadata, error) {
+	var lastErr error
+	for attempt := 1; attempt <= schemaObservationAttempts; attempt++ {
+		metadata, err := d.syncDBSchemaOnce(ctx)
+		if err == nil {
+			return metadata, nil
 		}
-	}()
+		lastErr = err
+		if attempt == schemaObservationAttempts || ctx.Err() != nil || !isSchemaObservationRaceError(err) {
+			break
+		}
+		slog.Debug("Schema sync observed a concurrent catalog change; reading again from a new snapshot",
+			slog.String("database", d.databaseName), slog.Int("attempt", attempt), log.WithError(err))
+	}
+	if lastErr != nil && isSchemaObservationRaceError(lastErr) {
+		lastErr = errors.Wrapf(lastErr, "database %q kept changing while its schema was read (%d attempts)", d.databaseName, schemaObservationAttempts)
+	}
+	return nil, databaseNotExistError(d.databaseName, lastErr)
+}
+
+// syncDBSchemaOnce reads the schema from one snapshot and accepts the result
+// only when the live catalog still matches that snapshot.
+func (d *Driver) syncDBSchemaOnce(ctx context.Context) (*storepb.DatabaseSchemaMetadata, error) {
+	// Row scans share one repeatable-read snapshot, so the table, column, view
+	// and dependency rows the metadata is assembled from all describe the same
+	// instant. The live helpers the metadata also uses are checked after the
+	// read by verifyObservedCatalog.
+	txn, err := d.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer txn.Rollback()
+
 	// Query db info
-	databases, err := d.getDatabases(ctx)
+	databases, err := getDatabases(ctx, txn)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get databases")
 	}
@@ -83,17 +121,11 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 		return nil, common.Errorf(common.NotFound, "database %q not found", d.databaseName)
 	}
 	isAtLeastPG10 := isAtLeastPG10(d.connectionCtx.EngineVersion)
-	searchPath, err := d.GetSearchPath(ctx)
+	searchPath, err := getSearchPath(ctx, txn)
 	if err != nil {
 		return nil, common.Errorf(common.Internal, "failed to get search path for database %q: %v", d.databaseName, err)
 	}
 	databaseMetadata.SearchPath = searchPath
-
-	txn, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer txn.Rollback()
 
 	// We set the search path to empty before the column sync.
 	// The reason is that we can get the expression with default schema name.
@@ -124,7 +156,7 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 			return nil, errors.Wrapf(err, "failed to get index inheritance from database %q", d.databaseName)
 		}
 	}
-	indexMap, err := getIndexes(ctx, txn, indexInheritanceMap)
+	indexMap, indexIdentities, err := getIndexes(ctx, txn, indexInheritanceMap)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get indexes from database %q", d.databaseName)
 	}
@@ -145,8 +177,9 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 		return nil, errors.Wrapf(err, "failed to get tables from database %q", d.databaseName)
 	}
 	var tablePartitionMap map[db.TableKey][]*storepb.TablePartitionMetadata
+	var partitionIdentities []relationIdentity
 	if isAtLeastPG10 {
-		tablePartitionMap, err = getTablePartitions(ctx, txn, indexMap, checksMap, excludesMap)
+		tablePartitionMap, partitionIdentities, err = getTablePartitions(ctx, txn, indexMap, checksMap, excludesMap)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to get table partitions from database %q", d.databaseName)
 		}
@@ -171,7 +204,7 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get functions from database %q", d.databaseName)
 	}
-	sequenceMap, err := getSequences(ctx, txn, tableOidMap, extensionDepend)
+	sequenceMap, sequenceIdentities, err := getSequences(ctx, txn, tableOidMap, extensionDepend)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get sequences from database %q", d.databaseName)
 	}
@@ -191,7 +224,38 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 		return nil, errors.Wrapf(err, "failed to get event triggers from database %q", d.databaseName)
 	}
 
+	foreignIdentities, err := getForeignTableIdentities(ctx, txn)
+	if err != nil {
+		// Foreign tables are experimental here, as in getForeignTables: the
+		// identity check is best effort and never fails the sync.
+		slog.Error("failed to query foreign table identities", log.WithError(err))
+		foreignIdentities = nil
+	}
+	identities := make([]relationIdentity, 0, len(tableOidMap)+len(viewOidMap)+len(materializedViewOidMap)+len(indexIdentities)+len(sequenceIdentities)+len(partitionIdentities)+len(foreignIdentities))
+	for oid, key := range tableOidMap {
+		identities = append(identities, relationIdentity{OID: oid, Schema: key.Schema, Name: key.Table})
+	}
+	for oid, key := range viewOidMap {
+		identities = append(identities, relationIdentity{OID: oid, Schema: key.Schema, Name: key.Table})
+	}
+	for oid, key := range materializedViewOidMap {
+		identities = append(identities, relationIdentity{OID: oid, Schema: key.Schema, Name: key.Table})
+	}
+	identities = append(identities, partitionIdentities...)
+	identities = append(identities, indexIdentities...)
+	identities = append(identities, sequenceIdentities...)
+	identities = append(identities, foreignIdentities...)
+
+	snapshotDigest, err := catalogObservationDigest(ctx, txn, observedRelationOIDs(identities))
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to fingerprint the catalog of database %q", d.databaseName)
+	}
+
 	if err := txn.Commit(); err != nil {
+		return nil, err
+	}
+
+	if err := verifyObservedCatalog(ctx, d.db, identities, snapshotDigest); err != nil {
 		return nil, err
 	}
 
@@ -228,7 +292,7 @@ func (d *Driver) SyncDBSchema(ctx context.Context) (metadata *storepb.DatabaseSc
 	databaseMetadata.Extensions = extensions
 	databaseMetadata.EventTriggers = eventTriggers
 
-	return databaseMetadata, err
+	return databaseMetadata, nil
 }
 
 func warpTablePartitions(m map[db.TableKey][]*storepb.TablePartitionMetadata, schemaName, tableName string) []*storepb.TablePartitionMetadata {
@@ -483,13 +547,14 @@ func formatTableNameFromRegclass(name string) string {
 }
 
 var listSchemaQuery = fmt.Sprintf(`
-SELECT oid, nspname, pg_catalog.pg_get_userbyid(nspowner) as schema_owner,
-       obj_description(oid, 'pg_namespace') as schema_comment
-FROM pg_catalog.pg_namespace
-WHERE nspname NOT IN (%s)
-  AND nspname NOT LIKE 'pg_temp%%'
-  AND nspname NOT LIKE 'pg_toast%%'
-ORDER BY nspname;
+SELECT n.oid, n.nspname, r.rolname AS schema_owner,
+       obj_description(n.oid, 'pg_namespace') AS schema_comment
+FROM pg_catalog.pg_namespace n
+LEFT JOIN pg_catalog.pg_roles r ON r.oid = n.nspowner
+WHERE n.nspname NOT IN (%s)
+  AND n.nspname NOT LIKE 'pg_temp%%'
+  AND n.nspname NOT LIKE 'pg_toast%%'
+ORDER BY n.nspname;
 `, SystemSchemaWhereClause)
 
 func getSchemas(ctx context.Context, txn *sql.Tx, extensionDepend map[int]bool) ([]string, []string, []string, []bool, error) {
@@ -534,24 +599,60 @@ func getListForeignTableQuery() string {
 		foreign_table.foreign_server_name
 	FROM information_schema.foreign_tables AS foreign_table;`
 }
+
+// getForeignTableIdentities lists the foreign tables whose views and expressions
+// may name them from the live catalog (the metadata itself is read from
+// information_schema.foreign_tables).
+func getForeignTableIdentities(ctx context.Context, txn *sql.Tx) ([]relationIdentity, error) {
+	query := fmt.Sprintf(`
+SELECT pc.oid, pn.nspname, pc.relname
+FROM pg_catalog.pg_class pc
+JOIN pg_catalog.pg_namespace pn ON pn.oid = pc.relnamespace
+WHERE pc.relkind = 'f'
+  AND pn.nspname NOT IN (%s)
+  AND pn.nspname NOT LIKE 'pg_temp%%'
+  AND pn.nspname NOT LIKE 'pg_toast%%'
+ORDER BY pn.nspname, pc.relname;`, SystemSchemaWhereClause)
+	rows, err := txn.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	identities := make([]relationIdentity, 0)
+	for rows.Next() {
+		var identity relationIdentity
+		if err := rows.Scan(&identity.OID, &identity.Schema, &identity.Name); err != nil {
+			return nil, err
+		}
+		identities = append(identities, identity)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return identities, nil
+}
+
 func getListTableQuery(isAtLeastPG10 bool) string {
 	relisPartition := ""
 	if isAtLeastPG10 {
 		relisPartition = " AND pc.relispartition IS FALSE"
 	}
 	return `
-	SELECT pc.oid, tbl.schemaname, tbl.tablename,
-		pg_table_size(format('%s.%s', quote_ident(tbl.schemaname), quote_ident(tbl.tablename))::regclass),
-		pg_indexes_size(format('%s.%s', quote_ident(tbl.schemaname), quote_ident(tbl.tablename))::regclass),
+	SELECT pc.oid, pn.nspname AS schemaname, pc.relname AS tablename,
+		pg_table_size(pc.oid::regclass),
+		pg_indexes_size(pc.oid::regclass),
 		GREATEST(pc.reltuples::bigint, 0::BIGINT) AS estimate,
-		obj_description(format('%s.%s', quote_ident(tbl.schemaname), quote_ident(tbl.tablename))::regclass) AS comment,
-		tbl.tableowner
-	FROM pg_catalog.pg_tables tbl
-	LEFT JOIN pg_class as pc ON pc.oid = format('%s.%s', quote_ident(tbl.schemaname), quote_ident(tbl.tablename))::regclass` + fmt.Sprintf(`
-	WHERE tbl.schemaname NOT IN (%s)
-	  AND tbl.schemaname NOT LIKE 'pg_temp%%'
-	  AND tbl.schemaname NOT LIKE 'pg_toast%%'%s
-	ORDER BY tbl.schemaname, tbl.tablename;`, SystemSchemaWhereClause, relisPartition)
+		obj_description(pc.oid, 'pg_class') AS comment,
+		r.rolname AS tableowner
+	FROM pg_catalog.pg_class pc
+	JOIN pg_catalog.pg_namespace pn ON pn.oid = pc.relnamespace
+	LEFT JOIN pg_catalog.pg_roles r ON r.oid = pc.relowner` + fmt.Sprintf(`
+	WHERE pc.relkind IN ('r', 'p')
+	  AND pn.nspname NOT IN (%s)
+	  AND pn.nspname NOT LIKE 'pg_temp%%'
+	  AND pn.nspname NOT LIKE 'pg_toast%%'%s
+	ORDER BY pn.nspname, pc.relname;`, SystemSchemaWhereClause, relisPartition)
 }
 
 // getTables gets all tables of a database.
@@ -658,6 +759,7 @@ func getForeignTables(ctx context.Context, txn *sql.Tx, columnMap map[db.TableKe
 
 var listTablePartitionQuery = `
 SELECT
+	c.oid,
 	n.nspname AS schema_name,
 	c.relname AS table_name,
 	i2.nspname AS inh_schema_name,
@@ -682,22 +784,25 @@ WHERE
 	AND n.nspname NOT LIKE 'pg_toast%%'
 ORDER BY c.oid;`, SystemSchemaWhereClause)
 
-func getTablePartitions(ctx context.Context, txn *sql.Tx, indexMap map[db.TableKey][]*storepb.IndexMetadata, checksMap map[db.TableKey][]*storepb.CheckConstraintMetadata, excludesMap map[db.TableKey][]*storepb.ExcludeConstraintMetadata) (map[db.TableKey][]*storepb.TablePartitionMetadata, error) {
+func getTablePartitions(ctx context.Context, txn *sql.Tx, indexMap map[db.TableKey][]*storepb.IndexMetadata, checksMap map[db.TableKey][]*storepb.CheckConstraintMetadata, excludesMap map[db.TableKey][]*storepb.ExcludeConstraintMetadata) (map[db.TableKey][]*storepb.TablePartitionMetadata, []relationIdentity, error) {
 	result := make(map[db.TableKey][]*storepb.TablePartitionMetadata)
+	identities := make([]relationIdentity, 0)
 	rows, err := txn.QueryContext(ctx, listTablePartitionQuery)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 
 	for rows.Next() {
+		var oid int
 		var schemaName, tableName, inhSchemaName, inhTableName, partitionType, relPartBound, partKeyDef string
-		if err := rows.Scan(&schemaName, &tableName, &inhSchemaName, &inhTableName, &partitionType, &relPartBound, &partKeyDef); err != nil {
-			return nil, err
+		if err := rows.Scan(&oid, &schemaName, &tableName, &inhSchemaName, &inhTableName, &partitionType, &relPartBound, &partKeyDef); err != nil {
+			return nil, nil, err
 		}
 		if IsSystemTable(tableName) || IsSystemTable(inhTableName) {
 			continue
 		}
+		identities = append(identities, relationIdentity{OID: oid, Schema: schemaName, Name: tableName})
 		key := db.TableKey{Schema: schemaName, Table: tableName}
 		inhKey := db.TableKey{Schema: inhSchemaName, Table: inhTableName}
 		metadata := &storepb.TablePartitionMetadata{
@@ -716,15 +821,15 @@ func getTablePartitions(ctx context.Context, txn *sql.Tx, indexMap map[db.TableK
 		case "h":
 			metadata.Type = storepb.TablePartitionMetadata_HASH
 		default:
-			return nil, errors.Errorf("invalid partition type %q", partitionType)
+			return nil, nil, errors.Errorf("invalid partition type %q", partitionType)
 		}
 		result[inhKey] = append(result[inhKey], metadata)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return result, nil
+	return result, identities, nil
 }
 
 var listIndexInheritanceQuery = `
@@ -1326,10 +1431,10 @@ func getEnumTypes(ctx context.Context, txn *sql.Tx, extensionDepend map[int]bool
 }
 
 // getSequences gets all sequences of a database.
-func getSequences(ctx context.Context, txn *sql.Tx, tableOidMap map[int]*db.TableKeyWithColumns, extensionDepend map[int]bool) (map[string][]*storepb.SequenceMetadata, error) {
+func getSequences(ctx context.Context, txn *sql.Tx, tableOidMap map[int]*db.TableKeyWithColumns, extensionDepend map[int]bool) (map[string][]*storepb.SequenceMetadata, []relationIdentity, error) {
 	sequenceOwnerMap, err := getSequenceOwners(ctx, txn)
 	if err != nil {
-		return nil, errors.Wrapf(err, "failed to get sequence owners")
+		return nil, nil, errors.Wrapf(err, "failed to get sequence owners")
 	}
 
 	query := fmt.Sprintf(`
@@ -1354,10 +1459,11 @@ func getSequences(ctx context.Context, txn *sql.Tx, tableOidMap map[int]*db.Tabl
 	ORDER BY schemaname, sequencename;`, SystemSchemaWhereClause)
 	rows, err := txn.QueryContext(ctx, query)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	sequenceMap := make(map[string][]*storepb.SequenceMetadata)
+	identities := make([]relationIdentity, 0)
 	for rows.Next() {
 		var oid int
 		var schemaName, sequenceName, dataType string
@@ -1366,8 +1472,9 @@ func getSequences(ctx context.Context, txn *sql.Tx, tableOidMap map[int]*db.Tabl
 		var cycle bool
 		var lastValue sql.NullInt64
 		if err := rows.Scan(&oid, &schemaName, &sequenceName, &dataType, &startValue, &minValue, &maxValue, &incrementBy, &cycle, &cacheSize, &lastValue, &comment); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		identities = append(identities, relationIdentity{OID: oid, Schema: schemaName, Name: sequenceName})
 		skipDump := false
 		if extensionDepend[oid] {
 			skipDump = true
@@ -1406,10 +1513,10 @@ func getSequences(ctx context.Context, txn *sql.Tx, tableOidMap map[int]*db.Tabl
 		sequenceMap[schemaName] = append(sequenceMap[schemaName], sequence)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return sequenceMap, nil
+	return sequenceMap, identities, nil
 }
 
 type ColumnOidKey struct {
@@ -1596,6 +1703,7 @@ func buildEventTriggerDefinition(et *storepb.EventTriggerMetadata) string {
 
 var listIndexQuery = `
 SELECT 
+    i.oid,
     n.nspname as schema_name,
     t.relname as table_name,
     i.relname as index_name,
@@ -1671,16 +1779,18 @@ func parseIndexOptions(optionsStr string, keyCount int) ([]bool, []bool) {
 }
 
 // getIndexes gets all indices of a database.
-func getIndexes(ctx context.Context, txn *sql.Tx, indexInheritanceMap map[db.IndexKey]*db.IndexKey) (map[db.TableKey][]*storepb.IndexMetadata, error) {
+func getIndexes(ctx context.Context, txn *sql.Tx, indexInheritanceMap map[db.IndexKey]*db.IndexKey) (map[db.TableKey][]*storepb.IndexMetadata, []relationIdentity, error) {
 	indexMap := make(map[db.TableKey][]*storepb.IndexMetadata)
+	identities := make([]relationIdentity, 0)
 
 	rows, err := txn.QueryContext(ctx, listIndexQuery)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		index := &storepb.IndexMetadata{}
+		var oid int
 		var schemaName, tableName, indexMethod, indexDefinition string
 		var isUnique, isPrimary, isConstraint bool
 		var keyExpressions pq.StringArray
@@ -1690,6 +1800,7 @@ func getIndexes(ctx context.Context, txn *sql.Tx, indexInheritanceMap map[db.Ind
 		var comment sql.NullString
 
 		if err := rows.Scan(
+			&oid,
 			&schemaName,
 			&tableName,
 			&index.Name,
@@ -1704,8 +1815,9 @@ func getIndexes(ctx context.Context, txn *sql.Tx, indexInheritanceMap map[db.Ind
 			&comment,
 			&indexOptions, // scan indoption string
 		); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		identities = append(identities, relationIdentity{OID: oid, Schema: schemaName, Name: index.Name})
 
 		// Set index properties from query results
 		index.Type = indexMethod
@@ -1745,10 +1857,10 @@ func getIndexes(ctx context.Context, txn *sql.Tx, indexInheritanceMap map[db.Ind
 		indexMap[key] = append(indexMap[key], index)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return indexMap, nil
+	return indexMap, identities, nil
 }
 
 var listFunctionDependencyTablesQuery = `
