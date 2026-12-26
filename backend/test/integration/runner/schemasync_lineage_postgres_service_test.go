@@ -4,6 +4,7 @@ package runner
 
 import (
 	"context"
+	"database/sql"
 
 	"fmt"
 	"hash/fnv"
@@ -191,6 +192,165 @@ func TestPostgresLineageDeletedWhenViewDroppedRealServerIntegration(t *testing.T
 	history := queryMetaHistorySummary(ctx, t, env, viewGUID, viewType)
 	require.Equal(t, 1, history.Total)
 	require.Equal(t, 0, history.Open)
+}
+
+// A sync observes the target at one instant. Holding a catalog relation the
+// sync reads after the view's columns and before the view's definition stalls
+// it between those two reads; redefining the view while it is stalled used to
+// record a torn version — the old columns with the new definition — and with
+// it a spurious history row. The read has to be discarded and repeated from a
+// new snapshot instead.
+//
+// The test is not parallel: it stalls every sync of its database on a catalog
+// lock, and a concurrent test's instance would enumerate the database and join
+// that stall.
+func TestPostgresRedefinedViewIsNotRecordedTornRealServerIntegration(t *testing.T) {
+	env, _, instanceID, sourceDatabase, databaseName := setupPostgresServiceDatabase(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+
+	viewGUID := waitForMetaGUIDByName(ctx, t, env, fmt.Sprintf("%s;%s", instanceID, sourceDatabase), storepb.MetaType_VIEW, "user_order_view")
+	viewType := storepb.MetaType_VIEW
+
+	// pg_inherits is read by the index-inheritance query, which runs after the
+	// column query that supplies the view's columns and before the query that
+	// lists the views. Replacing a view does not read pg_inherits, so the
+	// redefinition below proceeds while the sync waits for the lock.
+	lockDB, lockTx := lockPostgresCatalog(ctx, t, env, sourceDatabase, "pg_inherits")
+	syncDone := startPostgresSchemaSync(ctx, env, databaseName)
+	waitForStalledPostgresSchemaSync(ctx, t, lockDB, sourceDatabase, "pg_inherits")
+
+	require.NoError(t, env.ExecPostgres(ctx, sourceDatabase, `
+CREATE OR REPLACE VIEW public.user_order_view AS
+SELECT u.id AS user_id, u.name AS user_name, u.age AS user_age
+FROM public.users u;
+`))
+	require.NoError(t, lockTx.Rollback())
+	awaitPostgresSchemaSync(ctx, t, syncDone)
+
+	// One ordinary sync records the redefined view as the next version.
+	env.SyncDatabase(ctx, t, databaseName)
+
+	history := queryMetaHistorySummary(ctx, t, env, viewGUID, viewType)
+	require.Equal(t, 2, history.Total, "the redefinition is one new version, not an older torn one")
+	require.Equal(t, 1, history.Open)
+	require.Equal(t, 1, history.Closed)
+
+	var torn int
+	require.NoError(t, env.Store.GetDB().QueryRowContext(ctx, `
+		SELECT count(*) FROM meta_registry_resource_history
+		WHERE guid = $1 AND object_type = $2
+			AND metadata->'viewMetadata'->>'definition' LIKE '%user_age%'
+			AND jsonb_array_length(COALESCE(metadata->'viewMetadata'->'columns', '[]'::jsonb)) <> 3
+	`, viewGUID, viewType).Scan(&torn))
+	require.Zero(t, torn, "history recorded a torn view: old columns with the new definition")
+}
+
+// Renaming an index or a function while the schema is being read changes what
+// the live catalog resolves, while the snapshot rows still carry the old names.
+// The definition helpers read the live catalog, so the observation has to be
+// rejected and read again instead of recording an index under its old name with
+// its renamed definition (or a function under its old signature).
+//
+// The test is not parallel for the same reason as the redefinition case.
+func TestPostgresRenamedObjectsDuringSyncAreNotRecordedTornRealServerIntegration(t *testing.T) {
+	env, _, instanceID, sourceDatabase, databaseName := setupPostgresServiceDatabase(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+
+	guidPrefix := fmt.Sprintf("%s;%s", instanceID, sourceDatabase)
+	require.NoError(t, env.ExecPostgres(ctx, sourceDatabase, `CREATE FUNCTION public.sync_probe_fn() RETURNS int LANGUAGE sql AS 'SELECT 1';`))
+	env.SyncDatabase(ctx, t, databaseName)
+	tableGUID := waitForMetaGUIDByName(ctx, t, env, guidPrefix, storepb.MetaType_TABLE, "users")
+	functionGUID := waitForMetaGUIDByName(ctx, t, env, guidPrefix, storepb.MetaType_FUNCTION, "sync_probe_fn")
+
+	lockDB, lockTx := lockPostgresCatalog(ctx, t, env, sourceDatabase, "pg_inherits")
+	syncDone := startPostgresSchemaSync(ctx, env, databaseName)
+	waitForStalledPostgresSchemaSync(ctx, t, lockDB, sourceDatabase, "pg_inherits")
+
+	require.NoError(t, env.ExecPostgres(ctx, sourceDatabase, `ALTER INDEX public.users_pkey RENAME TO users_pk_idx;`))
+	require.NoError(t, env.ExecPostgres(ctx, sourceDatabase, `ALTER FUNCTION public.sync_probe_fn() RENAME TO sync_probe_fn_renamed;`))
+	require.NoError(t, lockTx.Rollback())
+	awaitPostgresSchemaSync(ctx, t, syncDone)
+
+	env.SyncDatabase(ctx, t, databaseName)
+
+	tableHistory := queryMetaHistorySummary(ctx, t, env, tableGUID, storepb.MetaType_TABLE)
+	require.Equal(t, 2, tableHistory.Total, "the index rename is one new table version, not an old name with the new definition")
+	require.Equal(t, 1, tableHistory.Open)
+	require.Equal(t, 1, tableHistory.Closed)
+	var tornIndexes int
+	require.NoError(t, env.Store.GetDB().QueryRowContext(ctx, `
+		SELECT count(*) FROM meta_registry_resource_history
+		WHERE guid = $1 AND object_type = $2
+			AND EXISTS (
+				SELECT 1 FROM jsonb_array_elements(COALESCE(metadata->'tableMetadata'->'indexes', '[]'::jsonb)) AS idx
+				WHERE idx->>'definition' NOT LIKE '%' || (idx->>'name') || '%'
+			)
+	`, tableGUID, storepb.MetaType_TABLE).Scan(&tornIndexes))
+	require.Zero(t, tornIndexes, "history recorded an index under its old name with the renamed definition")
+
+	// A function is addressed by its name, so the rename ends the old GUID's one
+	// version and creates the new GUID's one version.
+	oldFunctionHistory := queryMetaHistorySummary(ctx, t, env, functionGUID, storepb.MetaType_FUNCTION)
+	require.Equal(t, 1, oldFunctionHistory.Total, "the renamed function's old GUID keeps only the version it had")
+	require.Equal(t, 1, oldFunctionHistory.Closed)
+	require.Equal(t, 0, oldFunctionHistory.Open)
+	var tornFunctions int
+	require.NoError(t, env.Store.GetDB().QueryRowContext(ctx, `
+		SELECT count(*) FROM meta_registry_resource_history
+		WHERE guid = $1 AND object_type = $2
+			AND metadata->'functionMetadata'->>'signature' LIKE 'sync_probe_fn(%'
+			AND metadata->'functionMetadata'->>'definition' LIKE '%sync_probe_fn_renamed%'
+	`, functionGUID, storepb.MetaType_FUNCTION).Scan(&tornFunctions))
+	require.Zero(t, tornFunctions, "history recorded a function under its old signature with the renamed definition")
+	renamedGUID := waitForMetaGUIDByName(ctx, t, env, guidPrefix, storepb.MetaType_FUNCTION, "sync_probe_fn_renamed")
+	renamedHistory := queryMetaHistorySummary(ctx, t, env, renamedGUID, storepb.MetaType_FUNCTION)
+	require.Equal(t, 1, renamedHistory.Total)
+	require.Equal(t, 1, renamedHistory.Open)
+}
+
+// A view dropped while the schema is being read used to leave a torn version
+// (the view without its dependency columns), and a repeatable-read snapshot
+// alone made the definition query fail on the dropped relation. The sync has to
+// read the catalog again and record the deletion of the version it had.
+//
+// The test is not parallel for the same reason as the redefinition case.
+func TestPostgresViewDropDuringSyncIsRetriedRealServerIntegration(t *testing.T) {
+	env, _, instanceID, sourceDatabase, databaseName := setupPostgresServiceDatabase(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+
+	viewGUID := waitForMetaGUIDByName(ctx, t, env, fmt.Sprintf("%s;%s", instanceID, sourceDatabase), storepb.MetaType_VIEW, "user_order_view")
+	viewType := storepb.MetaType_VIEW
+
+	// The sync reads pg_trigger after the view's columns and before the view
+	// definition; dropping the view does not need a pg_trigger lock, so it lands
+	// inside that window.
+	lockDB, lockTx := lockPostgresCatalog(ctx, t, env, sourceDatabase, "pg_trigger")
+	syncDone := startPostgresSchemaSync(ctx, env, databaseName)
+	waitForStalledPostgresSchemaSync(ctx, t, lockDB, sourceDatabase, "pg_trigger")
+
+	require.NoError(t, env.ExecPostgres(ctx, sourceDatabase, `DROP VIEW public.user_order_view;`))
+	require.NoError(t, lockTx.Rollback())
+	awaitPostgresSchemaSync(ctx, t, syncDone)
+
+	// The retry, or this ordinary sync when the first read finished before the
+	// drop, records the deletion.
+	env.SyncDatabase(ctx, t, databaseName)
+	waitForMetaRegistryDeleted(ctx, t, env, viewGUID, viewType)
+
+	history := queryMetaHistorySummary(ctx, t, env, viewGUID, viewType)
+	require.Equal(t, 1, history.Total, "the dropped view keeps the one version it had")
+	require.Equal(t, 1, history.Closed)
+	require.Equal(t, 0, history.Open)
+	var withoutDependencies int
+	require.NoError(t, env.Store.GetDB().QueryRowContext(ctx, `
+		SELECT count(*) FROM meta_registry_resource_history
+		WHERE guid = $1 AND object_type = $2
+			AND jsonb_array_length(COALESCE(metadata->'viewMetadata'->'dependencyColumns', '[]'::jsonb)) = 0
+	`, viewGUID, viewType).Scan(&withoutDependencies))
+	require.Zero(t, withoutDependencies, "history recorded the view without its dependency columns")
 }
 
 func TestPostgresManualSQLLineageRealServerIntegration(t *testing.T) {
@@ -532,6 +692,80 @@ func postgresServiceDropDatabaseName(t *testing.T) string {
 	hasher := fnv.New32a()
 	_, _ = hasher.Write([]byte(t.Name()))
 	return fmt.Sprintf("it_drop_%08x", hasher.Sum32())
+}
+
+// startPostgresSchemaSync starts a schema sync of the database in the
+// background. A caller that holds a catalog lock on the database first stalls
+// it, so the request gets a client timeout long enough to cover the stall; a
+// connection-limit refusal is contention and is retried while the database
+// stays locked.
+func startPostgresSchemaSync(ctx context.Context, env *integrationenv.ServiceEnv, databaseName string) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		for range 10 {
+			err = env.SyncDatabaseRawWithTimeout(ctx, databaseName, time.Minute)
+			// The instance's background pass can hold every connection slot;
+			// that refusal is contention, not the sync's outcome.
+			if err == nil || !integrationenv.IsInstanceConnectionLimitError(err) {
+				done <- err
+				return
+			}
+			select {
+			case <-ctx.Done():
+				done <- err
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		done <- err
+	}()
+	return done
+}
+
+// awaitPostgresSchemaSync waits for a background sync bound to ctx.
+func awaitPostgresSchemaSync(ctx context.Context, t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		require.FailNowf(t, "schema sync did not finish", "waiting for the schema sync: %v", ctx.Err())
+	}
+}
+
+// lockPostgresCatalog opens a session on the shared source database and takes
+// an ACCESS EXCLUSIVE lock on one system catalog. A schema sync that reaches the
+// query reading that catalog blocks until the returned transaction is rolled
+// back.
+func lockPostgresCatalog(ctx context.Context, t *testing.T, env *integrationenv.ServiceEnv, databaseName, catalog string) (*sql.DB, *sql.Tx) {
+	t.Helper()
+	db, err := sql.Open("pgx", env.PostgresSourceDSN(databaseName))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	_, err = tx.ExecContext(ctx, "LOCK TABLE pg_catalog."+catalog+" IN ACCESS EXCLUSIVE MODE")
+	require.NoError(t, err)
+	return db, tx
+}
+
+// waitForStalledPostgresSchemaSync waits until a schema sync of the database is
+// blocked behind the caller's catalog lock. queryFragment names the locked
+// catalog so an unrelated wait is not mistaken for the stall.
+func waitForStalledPostgresSchemaSync(ctx context.Context, t *testing.T, db *sql.DB, databaseName, queryFragment string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := db.QueryRowContext(ctx, `
+			SELECT count(*) FROM pg_stat_activity
+			WHERE datname = $1 AND pid <> pg_backend_pid()
+				AND wait_event_type = 'Lock'
+				AND query LIKE '%' || $2 || '%'
+		`, databaseName, queryFragment).Scan(&waiting)
+		return err == nil && waiting > 0
+	}, 30*time.Second, 10*time.Millisecond, "the schema sync never blocked on the locked catalog %q", queryFragment)
 }
 
 func quotePostgresIdentifier(name string) string {
